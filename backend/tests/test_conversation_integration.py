@@ -4,6 +4,7 @@ import json
 
 from fastapi.testclient import TestClient
 
+from app.agents.institution_review.prompts import REVIEW_PROMPTS
 from app.core.config import Settings
 from app.main import create_app
 from app.runtime.agent_runtime import AgentRuntime
@@ -289,7 +290,7 @@ def test_cancel_conversation_waits_for_review_chunk_cleanup(
             finally:
                 active[key] -= 1
             return schema()
-        if schema is None and "检查全文" in prompt and "OTHER" in prompt:
+        if messages[0] == REVIEW_PROMPTS["terminology"].messages[0] and "OTHER" in prompt:
             controls["other_terminology"].set()
         return await original_handler(schema, messages)
 

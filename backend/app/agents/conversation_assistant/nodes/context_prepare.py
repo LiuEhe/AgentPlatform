@@ -11,7 +11,7 @@ from app.core.errors import AppError
 from app.nodes.llm.context import ContextBudgetError, ContextItem, build_context
 from app.schemas.conversation_turn import ConversationTurnInput, MaterialReference
 
-COVERAGE_NOTE = "上下文仅包含部分历史和材料；不要声称已阅读所有原文。审核可独立取完整材料。"
+COVERAGE_NOTE = "上下文仅包含部分历史和材料。"
 
 
 def build_memory_context(

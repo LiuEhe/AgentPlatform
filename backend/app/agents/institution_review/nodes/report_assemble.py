@@ -7,7 +7,7 @@ from langchain_core.language_models.chat_models import BaseChatModel
 
 from app.agents.institution_review.graph.state import ReviewState
 from app.agents.institution_review.nodes._llm import invoke_markdown, invoke_structured
-from app.agents.institution_review.prompts import REVIEW_PROMPTS
+from app.agents.institution_review.prompts import REVIEW_INPUT_FORMATS, REVIEW_PROMPTS
 from app.agents.institution_review.schemas import ClauseReview, ReviewMode, ReviewOverviewOutput
 from app.schemas.review import ReviewReference
 
@@ -159,11 +159,12 @@ def create_report_sections_node(
             model,
             ReviewOverviewOutput,
             REVIEW_PROMPTS["overview"],
-            f"制度标题：{state['title']}\n"
-            f"已拆分并审核条款数：{len(state.get('clauses', []))}\n"
-            f"逐条审查摘要：\n{summary_data}\n"
-            f"全文术语检测结果：\n{state.get('terminology_markdown', '')}\n"
-            "请按结构化格式只返回关注类别。",
+            REVIEW_INPUT_FORMATS["overview"].format(
+                title=state["title"],
+                clause_count=len(state.get("clauses", [])),
+                summary=summary_data,
+                terminology=state.get("terminology_markdown", ""),
+            ),
         )
         overview_markdown = _render_overview(
             overview, rows, names, is_standard=is_standard, has_references=bool(references),
@@ -175,7 +176,9 @@ def create_report_sections_node(
             conflict = await invoke_markdown(
                 model,
                 REVIEW_PROMPTS["conflicts"],
-                f"逐条审查结构化结果：\n{review_data}\n{source_label}文件名：\n{source_data}",
+                REVIEW_INPUT_FORMATS["conflicts"].format(
+                    review_data=review_data, source_label=source_label, source_data=source_data,
+                ),
                 source_label=source_label,
             )
         return {

@@ -4,6 +4,48 @@ from types import SimpleNamespace
 import pytest
 
 
+def test_local_prompt_catalog_renders_with_stable_variables():
+    from app.nodes.llm.prompts import PromptResolver
+    from scripts.sync_langfuse_prompts import prompt_specs
+
+    expected = {
+        "conversation/summary": {"content"},
+        "conversation/intent": {"content"},
+        "conversation/chat": {"content"},
+        "institution-review/knowledge-base-clause": {"content"},
+        "institution-review/standard-clause": {"content"},
+        "institution-review/terminology": {"content"},
+        "institution-review/overview": {"content"},
+        "institution-review/conflicts": {"content", "source_label"},
+        "institution-review/suggestions": {"content"},
+    }
+    values = {"content": '{"材料": "原文包含 {括号}"}', "source_label": "上传标准文档"}
+
+    async def run():
+        specs = prompt_specs()
+        assert len(specs) == len(expected)
+        assert {spec.name for spec in specs} == expected.keys()
+        resolver = PromptResolver()
+        async with resolver.session():
+            for spec in specs:
+                resolved = await resolver.resolve(spec)
+                fields = expected[spec.name]
+                assert resolved.name == spec.name and resolved.version is None
+                assert set(resolved.template.input_variables) == fields
+                system, human = resolved.template.format_messages(
+                    **{field: values[field] for field in fields}
+                )
+                assert system.type == "system" and human.type == "human"
+                sections = ("【角色】", "【任务】", "【输出契约】")
+                assert all(section in system.content for section in sections)
+                assert values["content"] in human.content
+                assert values["content"] not in system.content
+                if "source_label" in fields:
+                    assert values["source_label"] in system.content
+
+    asyncio.run(run())
+
+
 def test_remote_label_cache_and_fallback():
     from app.infrastructure.langfuse.prompts import LangfusePromptResolver
     from app.nodes.llm.prompts import PromptSpec

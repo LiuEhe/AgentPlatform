@@ -183,7 +183,7 @@ DOCX 接收按实际请求体计量。会话上传最多接收一份文件的额
 - Token 用供应商 usage；美元费用按 Langfuse 模型价表估算，缺价格或用量为未知，不统计 RAGFlow 内部不可见费用。
 - 人民币估算需精确匹配 `LANGFUSE_COST_MODEL`，并填输入、输出、缓存输入的 `LANGFUSE_*_CNY_PER_MILLION` 价格；写入 metadata 的 `estimated_cost_cny`，不替代美元 `cost_details`。服务不自动同步价格或汇率，历史费用不补算。
 
-当前共 9 个 Prompt，覆盖摘要、意图、回答及审核。追踪和 `LANGFUSE_PROMPTS_ENABLED` 都开启时，按 `LANGFUSE_PROMPT_LABEL`（默认 production）读取远端模板，同一轮固定版本。普通请求读取失败回退本地模板，固定版本实验则失败；通过标签发布或回滚。
+当前共 9 个 Prompt，覆盖摘要、意图、回答及审核。本地模板由 [会话提示词](app/agents/conversation_assistant/prompts.py) 和 [审核提示词](app/agents/institution_review/prompts.py) 管理，在系统消息中组合固定指令，由节点传入本轮数据。追踪和 `LANGFUSE_PROMPTS_ENABLED` 都开启时，按 `LANGFUSE_PROMPT_LABEL`（默认 production）读取远端模板，同一轮固定版本。普通请求读取失败回退本地模板，固定版本实验则失败；通过标签发布或回滚。
 
 在 `backend/` 执行：
 

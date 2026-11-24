@@ -8,6 +8,7 @@ import pytest
 from app.agents.institution_review.graph.chunk_review import build_chunk_review_graph
 from app.agents.institution_review.graph.graph import build_review_graph
 from app.agents.institution_review.nodes.clause_split import split_clauses
+from app.agents.institution_review.prompts import REVIEW_PROMPTS
 
 
 def standard_state(count=2, standard="必须双人复核。"):
@@ -170,7 +171,7 @@ def test_standard_graph_without_rag_returns_four_sections(fake_model_factory):
             if schema:
                 assert terminology_done and clauses_done
                 return schema()
-            if "检查全文" in messages[-1][1]:
+            if messages[0] == REVIEW_PROMPTS["terminology"].messages[0]:
                 assert "第01条 草稿" in messages[-1][1]
                 terminology_done = True
             return "未发现问题，无需修改。"
@@ -211,7 +212,7 @@ def test_standard_report_preserves_long_verified_evidence(fake_model_factory):
         report_prompt = next(
             messages[-1][1]
             for schema, messages in model.calls
-            if schema is None and "将逐条审查结果汇总" in messages[-1][1]
+            if schema is None and "逐条审查结构化结果：" in messages[-1][1]
         )
         assert quote in report_prompt
 
@@ -304,7 +305,7 @@ def test_report_waits_for_all_chunks_and_terminology(delayed, fake_model_factory
             elif schema:
                 stages["overview"] += 1
                 return schema()
-            elif "检查全文" in messages[-1][1]:
+            elif messages[0] == REVIEW_PROMPTS["terminology"].messages[0]:
                 branch = "terminology"
             else:
                 stages["suggestion"] += 1
@@ -435,7 +436,7 @@ def test_parent_shared_quota_across_invocations(limit, fake_model_factory):
         async def handler(schema, messages):
             if schema:
                 return schema()
-            if "检查全文" in messages[-1][1]:
+            if messages[0] == REVIEW_PROMPTS["terminology"].messages[0]:
                 terminology.add("A" if "制度标题：A" in messages[-1][1] else "B")
             return "术语结果"
 
@@ -530,7 +531,7 @@ def test_parent_terminology_and_report_do_not_acquire_chunk_quota(fake_model_fac
                     await b_full.wait()
                     a_overview.set()
                 return schema()
-            if "检查全文" in prompt and "制度标题：B" in prompt:
+            if messages[0] == REVIEW_PROMPTS["terminology"].messages[0] and "制度标题：B" in prompt:
                 b_terminology.set()
             return "结果"
 
