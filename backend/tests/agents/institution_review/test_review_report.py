@@ -1,10 +1,17 @@
 import asyncio
 
+import pytest
+
 from app.agents.institution_review.nodes.report_assemble import (
     _report_data,
     create_report_sections_node,
 )
-from app.agents.institution_review.schemas import Clause, ClauseReview, ClauseReviewFinding
+from app.agents.institution_review.schemas import (
+    Clause,
+    ClauseReview,
+    ClauseReviewFinding,
+    ReviewOverviewOutput,
+)
 from app.schemas.review import ReviewReference
 
 
@@ -52,9 +59,29 @@ def test_report_excludes_passed_clause_content_and_keeps_original_location(fake_
     asyncio.run(scenario())
 
 
-def test_kb_graph_no_references_remains_compatible(fake_model_factory):
+@pytest.mark.parametrize(("name", "overview_text", "conflict_text"), [
+    (None, "未检索到", "无法核实"),
+    ("知识库|规则.docx", "引用知识库文件", "已完成逐条检索"),
+])
+def test_kb_report_without_findings_uses_verified_evidence(
+    fake_model_factory, name, overview_text, conflict_text,
+):
+    async def focus(schema, _messages):
+        assert schema is ReviewOverviewOutput
+        return ReviewOverviewOutput(focus=["冲突", "重复", "术语"])
+
     async def scenario():
-        result = await create_report_sections_node(fake_model_factory())({"title": "草稿"})
-        assert "未检索到" in result["overview_markdown"]
-        assert "无法核实" in result["conflict_markdown"]
+        model = fake_model_factory(focus)
+        references = [ReviewReference(document_name=name, content="依据")] if name else []
+        result = await create_report_sections_node(model)({
+            "title": "草稿", "references": references,
+        })
+        assert overview_text in result["overview_markdown"]
+        assert "关注类别：术语。" in result["overview_markdown"]
+        assert conflict_text in result["conflict_markdown"]
+        if name:
+            assert result["reference_names"] == [name]
+            assert r"知识库\|规则.docx" in result["overview_markdown"]
+        assert len(model.calls) == 1
+
     asyncio.run(scenario())

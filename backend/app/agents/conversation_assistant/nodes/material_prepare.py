@@ -2,6 +2,10 @@
 
 from collections.abc import Sequence
 
+from langgraph.runtime import Runtime
+
+from app.agents.conversation_assistant.graph.state import ConversationGraphState
+from app.agents.conversation_assistant.schemas import ConversationExecutionContext
 from app.core.errors import AppError
 from app.schemas.conversation_turn import (
     ConversationTurnInput,
@@ -23,6 +27,18 @@ def prepare_materials(
         ref=ref, title="粘贴正文", chars=len(turn.message.content), sequence=turn.message.sequence,
     )
     return list(items.values())
+
+
+def prepare_materials_node(
+    state: ConversationGraphState, runtime: Runtime[ConversationExecutionContext],
+) -> ConversationGraphState:
+    catalog = prepare_materials(state.get("material_catalog", []), runtime.context.turn)
+    return {
+        "material_catalog": [item.model_dump(mode="json") for item in catalog],
+        "summary": state.get("summary", ""),
+        "summary_through_sequence": state.get("summary_through_sequence", 0),
+        "pending_review": state.get("pending_review"),
+    }
 
 
 def resolve_material(

@@ -1,9 +1,14 @@
 """确定性业务门控；待补参数只保存在图状态。"""
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
+
+from langgraph.runtime import Runtime
 
 from app.agents.conversation_assistant.config import ConversationAgentConfig
+from app.agents.conversation_assistant.graph.state import ConversationGraphState
+from app.agents.conversation_assistant.nodes.material_prepare import prepare_materials
 from app.agents.conversation_assistant.schemas import (
+    ConversationExecutionContext,
     IntentDecision,
     PendingReview,
     PreparedAction,
@@ -39,3 +44,24 @@ def prepare_action(
         route="clarify", decision=decision, pending_review=pending,
         question=prepared if isinstance(prepared, str) else decision.question,
     )
+
+
+def create_action_node(
+    config: ConversationAgentConfig,
+) -> Callable[
+    [ConversationGraphState, Runtime[ConversationExecutionContext]], ConversationGraphState,
+]:
+    def action(
+        state: ConversationGraphState, runtime: Runtime[ConversationExecutionContext],
+    ) -> ConversationGraphState:
+        turn = runtime.context.turn
+        saved = state.get("pending_review")
+        pending = PendingReview.model_validate(saved) if saved else None
+        catalog = prepare_materials(state["material_catalog"], turn)
+        prepared = prepare_action(
+            state["decision"], pending, catalog, config,
+            question_message_id=turn.assistant_message_id,
+        )
+        return {"prepared_action": prepared}
+
+    return action

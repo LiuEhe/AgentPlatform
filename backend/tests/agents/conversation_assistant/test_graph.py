@@ -5,7 +5,10 @@ import pytest
 from conftest import invoke_graph
 from langgraph.checkpoint.memory import InMemorySaver
 
-from app.agents.conversation_assistant.config import ConversationAgentConfig
+from app.agents.conversation_assistant.config import (
+    AGENT_RESULT_EXCERPT_CHARS,
+    ConversationAgentConfig,
+)
 from app.agents.conversation_assistant.graph.graph import build_conversation_graph
 from app.core.errors import AppError
 from app.runtime.agent_runtime import AgentExecution
@@ -53,6 +56,7 @@ def test_review_missing_parameters_clarifies(fake_model_factory, turn_factory):
 def test_review_calls_once_with_full_text_and_no_rewrite(fake_model_factory, turn_factory):
     calls = []
     original = "# 草稿\n第一条  原文" + "\\" * 30000
+    report = "# 原始报告\n\n正文" + "原" * AGENT_RESULT_EXCERPT_CHARS
     document = TurnDocument(id="d", filename="草稿.docx", markdown=original)
     async def handler(schema, messages):
         assert schema is not None
@@ -68,15 +72,18 @@ def test_review_calls_once_with_full_text_and_no_rewrite(fake_model_factory, tur
 
     async def child(agent_id, payload):
         calls.append((agent_id, payload))
-        return AgentExecution("real-id", agent_id, "# 原始报告\n\n正文")
+        return AgentExecution("real-id", agent_id, report)
     model = fake_model_factory(handler)
     graph = build_conversation_graph(model, child, config=CONFIG, checkpointer=InMemorySaver())
-    state = asyncio.run(invoke_graph(graph, turn_factory(documents=(document,)), (document,)))
+    turn = turn_factory(documents=(document,))
+    state = asyncio.run(invoke_graph(graph, turn, (document,)))
     result = state["result"]
-    assert (
-        result.child_call.output == "# 原始报告\n\n正文"
-        and result.child_call.invocation_id == "real-id"
-    )
+    assert result.child_call.output == report and result.child_call.invocation_id == "real-id"
+    assistant = state["messages"][-1]
+    assert assistant.id == turn.assistant_message_id
+    assert assistant.additional_kwargs["agent_result"] == report[:AGENT_RESULT_EXCERPT_CHARS]
+    assert assistant.additional_kwargs["agent_result_truncated"] is True
+    assert state["last_completed_run_id"] == turn.run_id
     assert len(calls) == 1 and calls[0][1]["content"] == original
     assert len(model.calls) == 1 and state["pending_review"] is None
 

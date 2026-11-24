@@ -1,6 +1,7 @@
 """生成简述和冲突检测章节，并合并最终 Markdown 报告。"""
 
 import json
+from collections.abc import Awaitable, Callable
 
 from langchain_core.language_models.chat_models import BaseChatModel
 
@@ -69,10 +70,74 @@ def _escape_markdown_text(value: str) -> str:
     )
 
 
-def create_report_sections_node(model: BaseChatModel):
+def _render_overview(
+    overview: ReviewOverviewOutput,
+    rows: list[dict[str, object]],
+    names: list[str],
+    *,
+    is_standard: bool,
+    has_references: bool,
+) -> str:
+    """用验证过的发现和引用生成简述。"""
+    actual_categories = {row["category"] for row in rows}
+    focus = [
+        name
+        for name in ("冲突", "重复", "术语")
+        if name in overview.focus and (name == "术语" or name in actual_categories)
+    ]
+    if is_standard and not rows:
+        summary_text = "本次已完成与上传标准文档的逐条对比，未发现冲突或重复。"
+    elif not has_references:
+        summary_text = "本次未检索到可比对的知识库依据，冲突和重复暂无法核实。"
+    elif not rows:
+        summary_text = "本次已完成逐条检索，未发现有知识库依据的冲突或重复。"
+    else:
+        summary_text = f"本次发现 {len(rows)} 项需要关注的冲突或重复问题。"
+    if focus:
+        summary_text += f"关注类别：{'、'.join(focus)}。"
+    else:
+        summary_text += "模型未标记其他需要突出的类别。"
+    if names:
+        source_list = "\n".join(f"- {_escape_markdown_text(name)}" for name in names)
+        source_title = "上传标准文档" if is_standard else "引用知识库文件"
+        source_text = f"{source_title}：\n{source_list}"
+    else:
+        source_text = "本次逐条检索未返回可引用的知识库文件，因此冲突和重复无法核实。"
+    return f"## 一. 简述\n\n{summary_text}\n\n{source_text}"
+
+
+def _render_conflict_fallback(
+    *, is_standard: bool, has_references: bool, has_findings: bool,
+) -> str | None:
+    """缺少发现或依据时，直接给出对应的报告正文。"""
+    if is_standard and not has_findings:
+        return (
+            "| 章/节/条/款/项 | 问题类型 | 问题说明 | 严重程度 | 标准文档依据 |\n"
+            "| --- | --- | --- | --- | --- |\n"
+            "| — | 未发现 | 与上传标准文档对比，未发现冲突或重复。 | — | 已完成逐条对比 |"
+        )
+    if not has_references:
+        return (
+            "| 章/条/款/项 | 问题类型 | 问题说明 | 严重程度 | 知识库依据 |\n"
+            "| --- | --- | --- | --- | --- |\n"
+            "| — | 无法核实 | 未检索到可比对的知识库片段，"
+            "无法判断是否存在冲突或重复。 | — | 无 |"
+        )
+    if not has_findings:
+        return (
+            "| 章/条/款/项 | 问题类型 | 问题说明 | 严重程度 | 知识库依据 |\n"
+            "| --- | --- | --- | --- | --- |\n"
+            "| — | 未发现 | 逐条审查未发现有知识库依据的冲突或重复。 | — | 已完成逐条检索 |"
+        )
+    return None
+
+
+def create_report_sections_node(
+    model: BaseChatModel,
+) -> Callable[[ReviewState], Awaitable[ReviewState]]:
     """创建第一部分简述和第二部分冲突检测报告节点。"""
 
-    async def generate(state: ReviewState) -> dict[str, str | list[str]]:
+    async def generate(state: ReviewState) -> ReviewState:
         references = state.get("references", [])
         is_standard = state.get("review_mode") == ReviewMode.STANDARD_DOCUMENT
         source_label = "上传标准文档" if is_standard else "知识库"
@@ -100,52 +165,13 @@ def create_report_sections_node(model: BaseChatModel):
             f"全文术语检测结果：\n{state.get('terminology_markdown', '')}\n"
             "请按结构化格式只返回关注类别。",
         )
-        actual_categories = {row["category"] for row in rows}
-        focus = [
-            name
-            for name in ("冲突", "重复", "术语")
-            if name in overview.focus and (name == "术语" or name in actual_categories)
-        ]
-        if is_standard and not rows:
-            summary_text = "本次已完成与上传标准文档的逐条对比，未发现冲突或重复。"
-        elif not references:
-            summary_text = "本次未检索到可比对的知识库依据，冲突和重复暂无法核实。"
-        elif not rows:
-            summary_text = "本次已完成逐条检索，未发现有知识库依据的冲突或重复。"
-        else:
-            summary_text = f"本次发现 {len(rows)} 项需要关注的冲突或重复问题。"
-        if focus:
-            summary_text += f"关注类别：{'、'.join(focus)}。"
-        else:
-            summary_text += "模型未标记其他需要突出的类别。"
-        if names:
-            source_list = "\n".join(f"- {_escape_markdown_text(name)}" for name in names)
-            source_title = "上传标准文档" if is_standard else "引用知识库文件"
-            source_text = f"{source_title}：\n{source_list}"
-        else:
-            source_text = "本次逐条检索未返回可引用的知识库文件，因此冲突和重复无法核实。"
-        overview_markdown = f"## 一. 简述\n\n{summary_text}\n\n{source_text}"
-
-        if not rows and is_standard:
-            conflict = (
-                "| 章/节/条/款/项 | 问题类型 | 问题说明 | 严重程度 | 标准文档依据 |\n"
-                "| --- | --- | --- | --- | --- |\n"
-                "| — | 未发现 | 与上传标准文档对比，未发现冲突或重复。 | — | 已完成逐条对比 |"
-            )
-        elif not references:
-            conflict = (
-                "| 章/条/款/项 | 问题类型 | 问题说明 | 严重程度 | 知识库依据 |\n"
-                "| --- | --- | --- | --- | --- |\n"
-                "| — | 无法核实 | 未检索到可比对的知识库片段，"
-                "无法判断是否存在冲突或重复。 | — | 无 |"
-            )
-        elif not rows:
-            conflict = (
-                "| 章/条/款/项 | 问题类型 | 问题说明 | 严重程度 | 知识库依据 |\n"
-                "| --- | --- | --- | --- | --- |\n"
-                "| — | 未发现 | 逐条审查未发现有知识库依据的冲突或重复。 | — | 已完成逐条检索 |"
-            )
-        else:
+        overview_markdown = _render_overview(
+            overview, rows, names, is_standard=is_standard, has_references=bool(references),
+        )
+        conflict = _render_conflict_fallback(
+            is_standard=is_standard, has_references=bool(references), has_findings=bool(rows),
+        )
+        if conflict is None:
             conflict = await invoke_markdown(
                 model,
                 REVIEW_PROMPTS["conflicts"],

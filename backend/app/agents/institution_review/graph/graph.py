@@ -4,6 +4,7 @@ import asyncio
 
 from langchain_core.language_models.chat_models import BaseChatModel
 from langgraph.graph import END, START, StateGraph
+from langgraph.graph.state import CompiledStateGraph
 
 from app.agents.institution_review.graph.chunk_review import build_chunk_review_graph
 from app.agents.institution_review.graph.edges import (
@@ -28,6 +29,7 @@ from app.agents.institution_review.nodes.suggestion_generate import create_sugge
 from app.agents.institution_review.nodes.terminology_check import create_terminology_check
 from app.core.config import DEFAULT_INSTITUTION_REVIEW_CONCURRENCY
 from app.core.errors import AppError
+from app.core.observability import Observer
 from app.infrastructure.ragflow.client import RagFlowClient
 
 
@@ -36,9 +38,9 @@ def build_review_graph(
     rag_client: RagFlowClient | None,
     *,
     concurrency: int = DEFAULT_INSTITUTION_REVIEW_CONCURRENCY,
-    observer=None,
-):
-    """组装并行全文术语检查、逐条 RAG 审查和 Markdown 报告节点。"""
+    observer: Observer | None = None,
+) -> CompiledStateGraph:
+    """组装并行的全文术语检查、条款审查和 Markdown 报告节点。"""
     if concurrency < 1:
         raise ValueError("制度审核并发数必须为正整数")
     semaphore = asyncio.Semaphore(concurrency)

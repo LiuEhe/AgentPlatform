@@ -1,12 +1,29 @@
 """只在动作门控通过后取完整材料调用子智能体。"""
 
-from app.agents.conversation_assistant.schemas import PreparedReview
+from collections.abc import Awaitable, Callable
+
+from langgraph.runtime import Runtime
+
+from app.agents.conversation_assistant.graph.state import ConversationGraphState
+from app.agents.conversation_assistant.schemas import ConversationExecutionContext
 from app.agents.conversation_assistant.tools.institution_review import invoke_review
+from app.core.errors import AppError
 from app.runtime.agent_runtime import AgentInvoker
-from app.schemas.conversation_turn import ChildAgentResult, MaterialReader
 
 
-async def invoke_child_agent(
-    invoke_agent: AgentInvoker, prepared: PreparedReview, read_materials: MaterialReader,
-) -> ChildAgentResult:
-    return await invoke_review(invoke_agent, prepared, read_materials)
+def create_child_invoke_node(
+    invoke_agent: AgentInvoker,
+) -> Callable[
+    [ConversationGraphState, Runtime[ConversationExecutionContext]],
+    Awaitable[ConversationGraphState],
+]:
+    async def invoke(
+        state: ConversationGraphState, runtime: Runtime[ConversationExecutionContext],
+    ) -> ConversationGraphState:
+        prepared = state["prepared_action"].review
+        if prepared is None:
+            raise AppError("INVALID_AGENT_ACTION", "缺少已验证的子调用参数", 422)
+        result = await invoke_review(invoke_agent, prepared, runtime.context.read_materials)
+        return {"child_call": result}
+
+    return invoke
