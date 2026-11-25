@@ -4,6 +4,9 @@ from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
+from httpx2 import Request, Response
+from langchain_core.exceptions import OutputParserException
+from openai import PermissionDeniedError
 
 from app.core.config import Settings
 from app.main import create_app
@@ -102,11 +105,26 @@ def test_draft_only_legacy_request_works(monkeypatch, fake_model_factory, docx_b
     assert "知识库" in response.text
 
 
+@pytest.mark.parametrize(("failure_kind", "message"), [
+    ("call", "模型服务调用失败"),
+    ("format", "模型服务返回格式无效"),
+    ("quota", "模型网关额度不足，请检查额度后重新发送。"),
+])
 def test_review_failure_returns_error_without_partial_report(
-    monkeypatch, fake_model_factory, docx_bytes_factory,
+    monkeypatch, fake_model_factory, docx_bytes_factory, failure_kind, message,
 ):
     async def failure(schema, messages):
-        raise RuntimeError("test model quota exhausted")
+        if schema is None:
+            return "合成术语检查结果"
+        if failure_kind == "format":
+            raise OutputParserException("private model details")
+        if failure_kind == "quota":
+            raise PermissionDeniedError(
+                "private model details",
+                response=Response(403, request=Request("POST", "https://gateway.invalid/v1")),
+                body={"code": "insufficient_quota"},
+            )
+        raise RuntimeError("private model details")
     monkeypatch.setattr("app.main.create_llm_service", lambda _: fake_model_factory(failure))
     with TestClient(create_app(settings())) as client:
         response = client.post("/api/v1/reviews", data={"review_mode": "standard_document"}, files={
@@ -114,8 +132,9 @@ def test_review_failure_returns_error_without_partial_report(
             "standard_file": ("标准.docx", docx_bytes_factory()),
         })
     assert response.status_code == 502
-    assert response.json()["error"]["code"] == "MODEL_ERROR"
-    assert "test model quota" not in response.text
+    error = response.json()["error"]
+    assert (error["code"], error["message"]) == ("MODEL_ERROR", message)
+    assert "private model details" not in response.text
 
 
 def test_invalid_standard_rejected_before_model(

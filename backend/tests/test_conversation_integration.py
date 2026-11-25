@@ -1,8 +1,12 @@
 """真实注册表、会话服务和制度审核图的跨层测试，外部模型受控替代。"""
 
 import json
+from io import BytesIO
 
+import httpx2
 from fastapi.testclient import TestClient
+from langchain_openai import ChatOpenAI
+from PIL import Image, ImageDraw, ImageFont
 
 from app.agents.institution_review.prompts import REVIEW_PROMPTS
 from app.core.config import Settings
@@ -64,7 +68,7 @@ def app():
     )
 
 
-def send(client, id, text, index, documents=None):
+def send(client, id, text, index, documents=None, *, expected_status="succeeded"):
     response = client.post(
         f"/api/v1/sessions/{id}/messages",
         json={
@@ -79,8 +83,52 @@ def send(client, id, text, index, documents=None):
         run = client.get(f"/api/v1/sessions/{id}/runs/{run_id}").json()
         if run["status"] in {"succeeded", "failed", "cancelled"}:
             break
-    assert run["status"] == "succeeded", run
+    assert run["status"] == expected_status, run
     return run
+
+
+def test_pdf_question_reports_gateway_quota_error(monkeypatch):
+    requests = []
+
+    async def reject(request):
+        requests.append(json.loads(request.content))
+        return httpx2.Response(403, json={"error": {
+            "code": "insufficient_quota", "message": "private upstream billing details",
+        }})
+
+    transport = httpx2.AsyncClient(transport=httpx2.MockTransport(reject))
+    model = ChatOpenAI(
+        model="test", api_key="test", base_url="https://gateway.invalid/v1",
+        max_retries=0, http_async_client=transport,
+    )
+    monkeypatch.setattr("app.main.create_llm_service", lambda _: model)
+    image = Image.new("RGB", (900, 380), "white")
+    ImageDraw.Draw(image).text(
+        (64, 100), "OFFICE SUPPLIES TEST", font=ImageFont.load_default(size=52), fill="black",
+    )
+    pdf = BytesIO()
+    image.save(pdf, format="PDF", resolution=144)
+
+    with TestClient(app()) as client:
+        try:
+            sid = client.post("/api/v1/sessions").json()["session_id"]
+            upload = client.post(
+                f"/api/v1/sessions/{sid}/files",
+                files={"file": ("sample.pdf", pdf.getvalue(), "application/pdf")},
+            )
+            assert upload.status_code == 201
+            file_id = upload.json()["file_id"]
+            run = send(client, sid, "这个 PDF 记录了什么", 1, [file_id], expected_status="failed")
+            assert len(requests) == 1
+            context = json.loads(requests[0]["messages"][-1]["content"])
+            assert "OFFICE SUPPLIES TEST" in context["documents"][0]["content"]
+            assert run["error"] == {
+                "code": "MODEL_ERROR",
+                "message": "模型网关额度不足，请检查额度后重新发送。",
+            }
+            assert run["message"]["content"] == run["error"]["message"]
+        finally:
+            client.portal.call(transport.aclose)
 
 
 def test_chat_then_standard_review_through_registered_agents(

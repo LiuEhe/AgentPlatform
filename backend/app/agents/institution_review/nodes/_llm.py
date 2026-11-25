@@ -2,6 +2,7 @@
 
 import logging
 
+from langchain_core.exceptions import OutputParserException
 from langchain_core.language_models.chat_models import BaseChatModel
 from pydantic import BaseModel, ValidationError
 
@@ -22,17 +23,13 @@ async def invoke_structured[OutputT: BaseModel](
         result = await invoke_prompt(
             model, prompt, {"content": content}, output_schema=output_schema,
         )
-    except Exception as exc:
-        logger.warning("model_call_failed error_type=%s", type(exc).__name__)
-        raise AppError("MODEL_ERROR", "模型服务调用失败或返回格式无效", 502) from exc
-
-    if isinstance(result, output_schema):
-        return result
-    try:
         return output_schema.model_validate(result)
-    except ValidationError as exc:
+    except (OutputParserException, ValidationError) as exc:
         logger.warning("model_output_invalid schema=%s", output_schema.__name__)
         raise AppError("MODEL_ERROR", "模型服务返回格式无效", 502) from exc
+    except Exception as exc:
+        logger.warning("model_call_failed error_type=%s", type(exc).__name__)
+        raise AppError("MODEL_ERROR", "模型服务调用失败", 502) from exc
 
 
 async def invoke_markdown(

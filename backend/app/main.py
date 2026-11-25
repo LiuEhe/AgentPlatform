@@ -35,6 +35,7 @@ from app.infrastructure.identity.passwords import PasswordHasher
 from app.infrastructure.identity.postgres_store import IdentityStore
 from app.infrastructure.langfuse.client import create_observer, shutdown_observer
 from app.infrastructure.langfuse.prompts import LangfusePromptResolver
+from app.infrastructure.llm.chat_model import model_quota_error
 from app.infrastructure.pandoc import PandocRunner
 from app.infrastructure.ragflow.client import RagFlowClient
 from app.nodes.llm.prompts import PromptResolver
@@ -87,8 +88,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
             @asynccontextmanager
             async def execution_scope(context):
-                async with resolver.session():
-                    yield
+                try:
+                    async with resolver.session():
+                        yield
+                except Exception as exc:
+                    quota_error = model_quota_error(exc)
+                    if quota_error is not None:
+                        raise quota_error from None
+                    raise
 
             database = Database(app_settings)
             resources.push_async_callback(database.aclose)

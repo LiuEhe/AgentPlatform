@@ -2,9 +2,20 @@
 
 from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_openai import ChatOpenAI
+from openai import APIStatusError
 
 from app.core.config import Settings
 from app.core.errors import AppError
+
+
+def model_quota_error(error: BaseException) -> AppError | None:
+    """将模型网关的明确额度拒绝转换为可展示的错误。"""
+    cause: BaseException | None = error
+    while cause is not None:
+        if isinstance(cause, APIStatusError) and cause.code == "insufficient_quota":
+            return AppError("MODEL_ERROR", "模型网关额度不足，请检查额度后重新发送。", 502)
+        cause = cause.__cause__
+    return None
 
 
 def build_chat_model(settings: Settings) -> BaseChatModel:
