@@ -12,7 +12,7 @@ from app.runtime.agent_runtime import AgentContext
 
 
 def agent(model):
-    async def child(*args):
+    async def child(*args, **kwargs):
         pytest.fail("当前输入不应调用子智能体")
 
     return ConversationAssistantAgent(
@@ -156,7 +156,8 @@ def test_review_pushes_real_stage_and_returns_only_complete_child_output(
                 },
             }
 
-        async def child(agent_id, payload):
+        async def child(agent_id, payload, *, model_id):
+            assert model_id == "review-model"
             entered.set()
             await finish.wait()
             return AgentExecution("child", agent_id, "# 完整报告\n\n审核结论")
@@ -184,6 +185,7 @@ def test_review_pushes_real_stage_and_returns_only_complete_child_output(
                 AgentContext(
                     "review",
                     "conversation_assistant",
+                    model_id="review-model",
                     on_event=events.append,
                     resources=turn_resources(
                         turn,

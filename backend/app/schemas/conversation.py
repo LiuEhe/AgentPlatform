@@ -5,6 +5,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from app.schemas.document import PdfParseSummary
+
 RunStatus = Literal["queued", "running", "succeeded", "failed", "cancelled"]
 TERMINAL_STATUSES = frozenset({"succeeded", "failed", "cancelled"})
 
@@ -14,6 +16,7 @@ class MessageCreate(BaseModel):
     client_message_id: str = Field(min_length=1, max_length=128)
     content: str = Field(min_length=1, max_length=12000)
     file_ids: list[str] = Field(default_factory=list, max_length=8)
+    model_id: str | None = Field(default=None, min_length=1, max_length=64)
 
     @field_validator("content", "client_message_id")
     @classmethod
@@ -41,6 +44,7 @@ class FileView(BaseModel):
     size_bytes: int
     content_chars: int
     created_at: datetime
+    pdf: PdfParseSummary | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class AgentCallView(BaseModel):
@@ -61,6 +65,7 @@ class MessageView(BaseModel):
     content: str
     file_ids: list[str] = Field(default_factory=list)
     run_id: str | None = None
+    model_id: str | None = Field(default=None, exclude_if=lambda value: value is None)
     agent_call: AgentCallView | None = None
     created_at: datetime
 
@@ -68,6 +73,7 @@ class MessageView(BaseModel):
 class RunView(BaseModel):
     run_id: str
     client_message_id: str
+    model_id: str | None = Field(default=None, exclude_if=lambda value: value is None)
     status: RunStatus
     stage: str
     message: MessageView | None = None

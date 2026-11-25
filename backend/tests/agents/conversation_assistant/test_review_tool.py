@@ -22,10 +22,10 @@ def prepared():
 
 def test_child_markdown_is_not_rewritten():
     calls = []
-    async def invoke(agent_id, payload):
+    async def invoke(agent_id, payload, *, model_id):
         calls.append((agent_id, payload))
         return AgentExecution("invocation", agent_id, "# 真实报告\n\n原文  保持")
-    result = asyncio.run(invoke_review(invoke, prepared(), reader))
+    result = asyncio.run(invoke_review(invoke, prepared(), reader, model_id=None))
     assert result.output == "# 真实报告\n\n原文  保持" and result.invocation_id == "invocation"
     assert calls[0][0] == "institution_review" and calls[0][1]["content"] == "原文"
 
@@ -40,8 +40,8 @@ def test_child_markdown_is_not_rewritten():
     ids=["blank", "too-large", "wrong-type"],
 )
 def test_invalid_child_output_fails(output, code):
-    async def invoke(agent_id, payload):
+    async def invoke(agent_id, payload, *, model_id):
         return AgentExecution("i", agent_id, output)
     with pytest.raises(AppError) as raised:
-        asyncio.run(invoke_review(invoke, prepared(), reader))
+        asyncio.run(invoke_review(invoke, prepared(), reader, model_id=None))
     assert raised.value.code == code

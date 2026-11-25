@@ -27,6 +27,7 @@ from app.agents.institution_review.nodes.report_assemble import (
 )
 from app.agents.institution_review.nodes.suggestion_generate import create_suggestion_node
 from app.agents.institution_review.nodes.terminology_check import create_terminology_check
+from app.agents.institution_review.schemas import ReviewExecutionContext
 from app.core.config import DEFAULT_INSTITUTION_REVIEW_CONCURRENCY
 from app.core.errors import AppError
 from app.core.observability import Observer
@@ -60,7 +61,7 @@ def build_review_graph(
     if set(nodes) != set(REVIEW_NODE_ORDER):
         raise AppError("GRAPH_CONFIGURATION_ERROR", "制度审核流程节点配置不一致", 500)
 
-    graph = StateGraph(ReviewState)
+    graph = StateGraph(ReviewState, context_schema=ReviewExecutionContext)
     for name, node in nodes.items():
         graph.add_node(name, node)
 

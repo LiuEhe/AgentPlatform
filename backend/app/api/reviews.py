@@ -27,6 +27,7 @@ async def create_review(
     file: UploadFile = File(...),
     review_mode: Annotated[ReviewMode, Form()] = ReviewMode.KNOWLEDGE_BASE,
     standard_file: UploadFile | None = File(None),
+    model_id: Annotated[str | None, Form(min_length=1, max_length=64)] = None,
 ) -> Response:
     """接收草稿及可选标准文档，同步返回 Markdown 报告。"""
     settings = request.app.state.settings
@@ -51,6 +52,7 @@ async def create_review(
             review_mode=review_mode,
             standard_filename=standard_file.filename if standard_file is not None else None,
             standard_content=standard_content,
+            model_id=model_id,
         )
         return Response(content=report, media_type="text/markdown")
     finally:

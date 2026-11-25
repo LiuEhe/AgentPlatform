@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 from typing import Literal, Self
 
+from langchain_core.language_models.chat_models import BaseChatModel
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.agents.institution_review.schemas import ReviewMode
@@ -92,3 +93,5 @@ class AssembledReply(InternalModel):
 class ConversationExecutionContext:
     turn: ConversationTurnInput
     read_materials: MaterialReader
+    model: BaseChatModel | None = None
+    model_id: str | None = None

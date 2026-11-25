@@ -5,6 +5,7 @@ export async function submitReview(submission: ReviewSubmission, signal?: AbortS
   const body = new FormData()
   body.append('file', submission.file)
   body.append('review_mode', submission.mode)
+  if (submission.model_id) body.append('model_id', submission.model_id)
   if (submission.mode === 'standard_document') {
     body.append('standard_file', submission.standardFile)
   }

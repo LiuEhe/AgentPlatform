@@ -9,6 +9,7 @@ from dataclasses import dataclass
 
 from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.runnables import RunnableLambda
+from langgraph.runtime import get_runtime
 
 from app.nodes.llm.context import ContextBudgetError
 
@@ -78,6 +79,13 @@ class PromptResolver:
 async def invoke_prompt(
     model, spec: PromptSpec, variables, *, output_schema=None, max_input_chars: int | None = None,
 ):
+    try:
+        context = get_runtime().context
+    except RuntimeError:
+        context = None
+    selected_model = getattr(context, "model", None)
+    if selected_model is not None:
+        model = selected_model
     resolver = _active.get() or PromptResolver()
     resolved = await resolver.resolve(spec)
 

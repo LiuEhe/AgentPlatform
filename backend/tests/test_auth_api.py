@@ -177,7 +177,10 @@ def test_foreign_orphan_cleanup_remains_private(auth_client, monkeypatch):
     sid = client.post("/api/v1/sessions").json()["session_id"]
     files = client.app.state.conversation_service._files
     paths = files.publish(
-        files.stage("conversation_assistant", sid, str(uuid.uuid4()), b"source", "body")
+        files.stage(
+            "conversation_assistant", sid, str(uuid.uuid4()), b"source", "body",
+            document_format="docx",
+        )
     )
     original = files.discard_session
     def unavailable(*args):

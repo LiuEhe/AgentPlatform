@@ -25,7 +25,7 @@ def service_target(postgres_target, monkeypatch):
 
 async def build_service():
     class Runtime:
-        async def invoke(self, agent_id, payload, *, on_event=None, resources=None):
+        async def invoke(self, agent_id, payload, *, on_event=None, resources=None, model_id=None):
             return SimpleNamespace(output=runtime_result(payload, "ok"))
 
     dsn, schema = POSTGRES_TARGET

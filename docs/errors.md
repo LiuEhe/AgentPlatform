@@ -6,7 +6,7 @@
 | --- | --- |
 | 服务启动、配置、数据库 | [通用与运行环境](#通用与运行环境) |
 | 聊天、附件引用、永久删除 | [会话、文件引用与删除](#会话文件引用与删除) |
-| DOCX 上传或审核材料 | [文档解析与审核输入](#文档解析与审核输入) |
+| 附件上传或审核材料 | [文档解析与审核输入](#文档解析与审核输入) |
 | Word 下载 | [Word 导出](#word-导出) |
 | 模型、Agent、知识库 | [Agent、模型与知识库](#agent模型与知识库) |
 | 提交后任务失败 | [运行结果中的错误码](#运行结果中的错误码) |
@@ -46,7 +46,7 @@
 | `MODEL_NOT_CONFIGURED` | 503 | 模型配置缺失或不支持，需部署端修复 |
 | `STORAGE_UNAVAILABLE` | 503 | 存储不可用或提交结果未知，不能认定写入成功或记录不存在 |
 | `STORAGE_IN_USE` | 503 | 同库已有应用进程，保持单工作进程 |
-| `STORAGE_SCHEMA_INVALID` | 503 | 管理员未初始化或删除凭据格式无效，需维护处理 |
+| `STORAGE_SCHEMA_INVALID` | 503 | 管理员未初始化、会话库缺少模型记录字段或删除凭据格式无效，需维护处理 |
 
 ## 会话、文件引用与删除
 
@@ -68,10 +68,14 @@
 
 | 错误码 | HTTP | 含义与处理 |
 | --- | --- | --- |
-| `UNSUPPORTED_DOCUMENT_TYPE` | 415 | 文件类型不支持，仅接受 DOCX |
+| `UNSUPPORTED_DOCUMENT_TYPE` | 415 | 会话支持 DOCX、PDF、XLSX、PPTX，独立审核支持 DOCX |
 | `EMPTY_DOCUMENT` | 422 | 上传文件为空 |
 | `UPLOAD_TOO_LARGE` | 413 | 上传请求、单件原件或解压后的内容与条目超过限制 |
 | `INVALID_DOCX` | 422 | DOCX 损坏、格式无效或没有有效文字 |
+| `INVALID_PDF`、`INVALID_XLSX`、`INVALID_PPTX` | 422 | 文件损坏、格式无效、加密或没有可读取内容 |
+| `PDF_NO_TEXT` | 422 | PDF 文字提取和 OCR 均无可用结果 |
+| `DOCUMENT_PARSER_UNAVAILABLE` | 503 | 本地格式解析工具或 OCR 暂不可用 |
+| `DOCUMENT_PARSE_TIMEOUT` | 504 | 附件解析超时，可缩小文件后重试 |
 | `REVIEW_CONTENT_TOO_LONG` | 422 / 413 | 正文过长；独立审核为 422，会话上传为 413 |
 | `REVIEW_CONTENT_EMPTY` | 422 | 没有可审核的条款内容 |
 | `INVALID_REVIEW_INPUT` | 422 | 审核模式或材料组合无效 |
@@ -107,6 +111,7 @@
 | `GRAPH_CONFIGURATION_ERROR` | 500 | 审核图配置或分块内部状态不一致 |
 | `CONVERSATION_INTENT_FAILED` | 502 | 意图识别失败 |
 | `MODEL_ERROR` | 502 | 模型调用或输出格式失败 |
+| `MODEL_SELECTION_INVALID` | 422 | 模型标识已下架、不存在或不适用于当前任务，重新选择后提交 |
 | `RAGFLOW_NOT_CONFIGURED` | 503 | 知识库模式配置缺失；标准文档模式单独判断 |
 | `RAGFLOW_TIMEOUT` | 503 | 知识库检索超时 |
 | `RAGFLOW_ERROR` | 502 | 检索请求或返回格式错误 |

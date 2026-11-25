@@ -19,7 +19,7 @@ from app.agents.institution_review.nodes.clause_review import (
     create_knowledge_chunk_worker,
     create_standard_chunk_worker,
 )
-from app.agents.institution_review.schemas import ReviewMode
+from app.agents.institution_review.schemas import ReviewExecutionContext, ReviewMode
 from app.core.errors import AppError
 from app.core.observability import Observer
 from app.infrastructure.ragflow.client import RagFlowClient
@@ -74,6 +74,7 @@ def build_chunk_review_graph(
     """编译条款子图；调度和取消由 LangGraph 管理，资源额度由父图注入。"""
     graph = StateGraph(
         ChunkReviewState,
+        context_schema=ReviewExecutionContext,
         input_schema=ChunkReviewInput,
         output_schema=ChunkReviewOutput,
     )

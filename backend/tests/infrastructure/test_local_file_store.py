@@ -17,8 +17,14 @@ def test_session_delete_preserves_other_sessions_and_staging(tmp_path):
     store = LocalFileStore(tmp_path / "documents")
     target, other = str(uuid4()), str(uuid4())
     for sid in (target, other):
-        store.publish(store.stage("conversation_assistant", sid, str(uuid4()), b"original", "body"))
-    staged = store.stage("conversation_assistant", other, str(uuid4()), b"pending", "pending")
+        store.publish(store.stage(
+            "conversation_assistant", sid, str(uuid4()), b"original", "body",
+            document_format="docx",
+        ))
+    staged = store.stage(
+        "conversation_assistant", other, str(uuid4()), b"pending", "pending",
+        document_format="docx",
+    )
     store.write_deletion_intent("conversation_assistant", target, TEST_USER_ID)
     store.discard_session("conversation_assistant", target)
     store.discard_session("conversation_assistant", target)
@@ -82,7 +88,9 @@ def test_partial_directory_cleanup_can_resume(tmp_path, monkeypatch):
     from app.infrastructure.documents.local_file_store import LocalFileStore
     store = LocalFileStore(tmp_path / "documents")
     sid = str(uuid4())
-    store.publish(store.stage("conversation_assistant", sid, str(uuid4()), b"original", "body"))
+    store.publish(store.stage(
+        "conversation_assistant", sid, str(uuid4()), b"original", "body", document_format="docx",
+    ))
     original = shutil.rmtree
     def fail(directory):
         next(directory.rglob("source.docx")).unlink()
@@ -137,14 +145,16 @@ def test_file_roundtrip_and_no_overwrite(tmp_path):
     store = LocalFileStore(tmp_path / "documents")
     session_id, file_id = str(uuid4()), str(uuid4())
     staged = store.stage(
-        "conversation_assistant", session_id, file_id, b"docx\x00bytes", "正文\r\n# x"
+        "conversation_assistant", session_id, file_id, b"docx\x00bytes", "正文\r\n# x",
+        document_format="docx",
     )
     paths = store.publish(staged)
     assert paths.source_path == f"conversation_assistant/{session_id}/{file_id}/source.docx"
     assert (store.root / paths.source_path).read_bytes() == b"docx\x00bytes"
     assert store.read_markdown(paths.content_path) == "正文\r\n# x"
     duplicate = store.stage(
-        "conversation_assistant", session_id, file_id, b"replacement", "changed"
+        "conversation_assistant", session_id, file_id, b"replacement", "changed",
+        document_format="docx",
     )
     with pytest.raises(AppError):
         store.publish(duplicate)
@@ -173,7 +183,10 @@ def test_missing_invalid_utf8_and_linked_content_fail(tmp_path):
     from app.infrastructure.documents.local_file_store import LocalFileStore
 
     store = LocalFileStore(tmp_path / "documents")
-    staged = store.stage("conversation_assistant", str(uuid4()), str(uuid4()), b"bytes", "正文")
+    staged = store.stage(
+        "conversation_assistant", str(uuid4()), str(uuid4()), b"bytes", "正文",
+        document_format="docx",
+    )
     paths = store.publish(staged)
     content = store.root / paths.content_path
     content.write_bytes(b"\xff")
@@ -210,7 +223,7 @@ def test_deletion_is_reusable_across_assistant_ids(tmp_path):
     store = LocalFileStore(tmp_path)
     sid, uid = str(uuid4()), str(uuid4())
     for agent in ("assistant_a", "assistant_b"):
-        store.publish(store.stage(agent, sid, str(uuid4()), b"docx", agent))
+        store.publish(store.stage(agent, sid, str(uuid4()), b"docx", agent, document_format="docx"))
     store.write_deletion_intent("assistant_a", sid, uid)
     assert store.read_deletion_intent(sid).agent_id == "assistant_a"
     store.discard_session("assistant_a", sid)

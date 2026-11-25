@@ -61,7 +61,7 @@ class ConversationRunService:
         if self.runtime is None:
             raise AppError("SERVICE_NOT_READY", "聊天模型尚未配置就绪", 503)
         request = SessionSubmission(
-            payload.client_message_id, payload.content, tuple(payload.file_ids)
+            payload.client_message_id, payload.content, tuple(payload.file_ids), payload.model_id,
         )
         async with self._active.operation(session_id):
             self._check_open()
@@ -74,7 +74,10 @@ class ConversationRunService:
             submitting = asyncio.current_task()
             self._submissions.add(submitting)
             try:
-                result = await self._store.submit(actor, session_id, request, allow_create=reserved)
+                result = await self._store.submit(
+                    actor, session_id, request, allow_create=reserved,
+                    resolve_model_id=self.settings.resolve_model_id,
+                )
                 self._check_open()
                 created = result.created
                 if (
@@ -255,6 +258,7 @@ class ConversationRunService:
                             resources=ConversationTurnResources(
                                 self._material_reader(owner, session_id)
                             ),
+                            model_id=run.request.model_id,
                         )
                         if asyncio.current_task().cancelling():
                             raise asyncio.CancelledError

@@ -52,7 +52,7 @@
 .composer textarea:focus-visible { outline: 0; }
 .composer textarea::placeholder { color: #797367; }
 .composer-tools { display: flex; align-items: center; gap: 10px; margin-top: 8px; }
-.attach-button { display: inline-flex; align-items: center; gap: 7px; min-height: 38px; background: var(--canvas); border-radius: 7px; padding: 6px 10px; font-size: 12px; }
+.attach-button { display: grid; place-items: center; min-width: 38px; min-height: 38px; background: var(--canvas); border-radius: 7px; padding: 6px 10px; }
 .attach-button:hover:not(:disabled) { background: var(--sidebar); }
 .keyboard-hint { margin-left: auto; color: var(--muted); font-size: 10px; white-space: nowrap; }
 .send-button { width: 40px; height: 40px; border-radius: 10px; display: grid; place-items: center; background: var(--accent); color: white; flex-shrink: 0; }
@@ -68,12 +68,20 @@
 .prompt:hover:not(:disabled) { background: var(--sidebar); }
 .attachment-list { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; max-width: 100%; }
 .attachment-card { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; min-height: 44px; padding: 6px 10px; border: 1px solid var(--border); border-radius: 9px; background: var(--canvas); font-size: 12px; }
-.attachment-card > svg { color: var(--accent); }
+.attachment-open { display: inline-flex; align-items: center; gap: 8px; min-width: 0; padding: 0; text-align: left; }
+.attachment-open > svg { color: var(--accent); }
+.attachment-open:hover .attachment-name { text-decoration: underline; }
 .attachment-name { min-width: 0; max-width: 270px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .attachment-format { color: var(--muted); font-size: 10px; }
+.attachment-warning { color: var(--error); font-size: 10px; overflow-wrap: anywhere; }
 .attachment-card .icon-button { margin: -6px -8px -6px 0; }
 .message .attachment-card { background: var(--surface); }
 .uploading { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); }
+.attachment-preview { width: min(760px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); margin: auto; padding: 0; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); color: var(--ink); }
+.attachment-preview::backdrop { background: #29272255; }
+.attachment-preview-header { position: sticky; top: 0; display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 16px 20px; border-bottom: 1px solid var(--border); background: var(--surface); }
+.attachment-preview-header h2 { overflow-wrap: anywhere; }
+.attachment-preview-content { padding: 16px 20px 24px; }
 .agent-result { margin-top: 20px; padding: 20px; border: 1px solid var(--border); background: var(--surface); border-radius: 12px; }
 .agent-result header { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .agent-result header > svg { color: var(--accent); }
@@ -104,7 +112,7 @@
   .keyboard-hint { font-size: 10px; }
   .keyboard-hint span { display: none; }
   .send-button { width: 44px; height: 44px; }
-  .attach-button { min-height: 44px; padding: 6px 8px; }
+  .attach-button { min-width: 44px; min-height: 44px; padding: 6px 8px; }
   .prompt { min-height: 44px; }
   .input-note { font-size: 10px; }
   .messages { padding-right: 4px; }

@@ -1,4 +1,4 @@
-"""在 multipart 解析前限制 DOCX 请求体。"""
+"""在 multipart 解析前限制附件请求体。"""
 
 import re
 

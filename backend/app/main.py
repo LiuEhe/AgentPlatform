@@ -16,11 +16,12 @@ from app.api.conversations import router as conversations_router
 from app.api.document_exports import router as document_exports_router
 from app.api.document_uploads import install_document_upload_limit
 from app.api.health import router as health_router
+from app.api.models import router as models_router
 from app.api.reviews import router as reviews_router
 from app.api.users import AvatarUploadMiddleware
 from app.api.users import router as users_router
 from app.core.config import Settings, get_settings
-from app.core.errors import install_error_handlers
+from app.core.errors import AppError, install_error_handlers
 from app.core.logging import configure_logging, install_request_logging
 from app.core.observability import NullObserver
 from app.infrastructure.conversation.active_runs import ActiveRunRegistry
@@ -116,6 +117,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             checkpoints = CheckpointResources(database.settings, schema=database.schema)
             resources.push_async_callback(checkpoints.aclose)
             files = LocalFileStore(app_settings.documents_root)
+            pandoc = PandocRunner(app_settings)
             conversation_service = ConversationService(
                 app_settings,
                 None,
@@ -124,17 +126,19 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 active_runs=ActiveRunRegistry(max_bytes=app_settings.conversation_transient_max_bytes),
                 observer=observer,
                 files=files,
+                pandoc=pandoc,
             )
             workloads.push_async_callback(conversation_service.aclose)
             database.on_unavailable = conversation_service.storage_unavailable
             app.state.conversation_service = conversation_service
             app.state.agent_catalog_service = AgentCatalogService(conversation_store.list_agents)
-            export_service = DocumentExportService(app_settings, PandocRunner(app_settings))
+            export_service = DocumentExportService(app_settings, pandoc)
             resources.push_async_callback(export_service.aclose)
             app.state.document_export_service = export_service
 
             await database.initialize()
             app.state.database = database
+            await conversation_store.assert_schema()
             await auth.initialize()
             await checkpoints.open()
             await checkpoints.assert_ready()
@@ -150,6 +154,30 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     timeout=httpx.Timeout(60.0, connect=5.0),
                 ))
                 model = create_llm_service(app_settings)
+                options = app_settings.model_options()
+                models = {
+                    entry.id: (
+                        model if entry.model == app_settings.llm_model else create_llm_service(
+                            app_settings.model_copy(update={"llm_model": entry.model})
+                        )
+                    )
+                    for entry in options
+                }
+                review_models = {entry.id for entry in options if entry.review}
+                default_model_id = options[0].id
+
+                def resolve_model(model_id: str | None, agent_id: str):
+                    if model_id is None:
+                        model_id = default_model_id
+                    selected = models.get(model_id)
+                    if selected is None or (
+                        agent_id == "institution_review" and model_id not in review_models
+                    ):
+                        raise AppError(
+                            "MODEL_SELECTION_INVALID", "所选模型不适用于本次任务，请重新选择", 422,
+                        )
+                    return model_id, selected
+
                 rag_client = (
                     RagFlowClient(app_settings, client, observer=observer)
                     if not app_settings.ragflow_issues()
@@ -158,6 +186,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 registry = AgentRegistry()
                 runtime = AgentRuntime(
                     registry, observer=observer, execution_scope_factory=execution_scope,
+                    resolve_model=resolve_model,
                 )
                 build_agent_registry(
                     model,
@@ -211,6 +240,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(users_router, prefix=app_settings.api_prefix)
     app.include_router(health_router)
     app.include_router(agents_router, prefix=app_settings.api_prefix)
+    app.include_router(models_router, prefix=app_settings.api_prefix)
     app.include_router(reviews_router, prefix=app_settings.api_prefix)
     app.include_router(document_exports_router, prefix=app_settings.api_prefix)
     app.include_router(conversations_router, prefix=app_settings.api_prefix)

@@ -21,7 +21,8 @@ function onKey(event: KeyboardEvent) {
       @input="emit('update:modelValue', ($event.target as HTMLTextAreaElement).value)"
       @keydown="onKey" @compositionstart="composing = true" @compositionend="composing = false" />
     <div class="composer-tools">
-      <button class="attach-button" type="button" :disabled="disabled" @click="emit('attach')"><Paperclip :size="18" aria-hidden="true" />添加文件</button>
+      <button class="attach-button" type="button" :disabled="disabled" aria-label="添加附件" title="添加附件" @click="emit('attach')"><Paperclip :size="18" aria-hidden="true" /></button>
+      <slot name="model" />
       <span class="keyboard-hint">Enter 发送<span> · Shift + Enter 换行</span></span>
       <button v-if="canStop" type="button" class="send-button stop-button" aria-label="停止处理" @click="emit('stop')"><Square :size="18" aria-hidden="true" /></button>
       <button v-else type="submit" class="send-button" aria-label="发送消息" :disabled="!canSend"><ArrowUp :size="21" aria-hidden="true" /></button>

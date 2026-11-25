@@ -28,6 +28,7 @@ export function useConversation(options?: { auth: AuthController }) {
   const files = ref<FileView[]>([])
   const selectedFileIds = ref<string[]>([])
   const draft = ref('')
+  const selectedModelId = ref<string>()
   const activeRun = ref<RunView | null>(null)
   const streamingText = ref('')
   const error = ref('')
@@ -58,6 +59,7 @@ export function useConversation(options?: { auth: AuthController }) {
   let pending: MessageCreate | null = null
   const retryAction = ref<RetryAction>(null)
   const retryable = computed(() => retryAction.value !== null)
+  const modelSelectionLocked = computed(() => retryAction.value === 'send' && pending !== null)
   let retryTarget: string | null = null
   const snapshots = new ConversationSnapshots()
   let generation = 0
@@ -389,7 +391,7 @@ export function useConversation(options?: { auth: AuthController }) {
     const id = sessionId.value
     if (!id || busy.value || (!draft.value.trim() && !selectedFileIds.value.length)) return
     const current = generation
-    const submission = prepareSubmission(pending, draft.value, selectedFileIds.value)
+    const submission = prepareSubmission(pending, draft.value, selectedFileIds.value, selectedModelId.value)
     if (!submission) {
       error.value = '上一条消息的发送状态尚未确认，请先重试，或新建对话。'
       return
@@ -475,6 +477,7 @@ export function useConversation(options?: { auth: AuthController }) {
   const unregister = options?.auth.registerCleanup(resetForIdentityChange)
   onBeforeUnmount(() => { unregister?.(); resetForIdentityChange() })
   return { resetForIdentityChange, sessionId, sessions, messages, files, selectedFileIds, draft, activeRun, streamingText, busy,
+    selectedModelId, modelSelectionLocked,
     deleting, canDelete, pendingDeletions, deletionError, deleteSession, retryDeletion, hasDraft,
     initializing, uploading, error, retryable, initialize, send, upload, stop, newSession, switchSession, suspend, retry,
     loadMoreSessions, loadEarlierMessages, hasMoreSessions, hasEarlierMessages, loadingHistory, loadingEarlier }

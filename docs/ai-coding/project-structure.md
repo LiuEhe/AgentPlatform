@@ -19,7 +19,7 @@ AgentPlatform/
 │   │   │   ├── conversation_assistant/ # 会话图、节点、提示与审核调用
 │   │   │   └── institution_review/   # 审核图、条款子图、节点与提示
 │   │   ├── nodes/
-│   │   │   ├── document/             # 公共 DOCX 解析与格式转换
+│   │   │   ├── document/             # DOCX、PDF、XLSX、PPTX 解析
 │   │   │   └── llm/                  # 公共预算、摘要与 Prompt 契约
 │   │   ├── infrastructure/
 │   │   │   ├── database.py           # 连接池、运行权、查询与事务
@@ -33,7 +33,8 @@ AgentPlatform/
 │   │   └── main.py                   # 资源装配与生命周期
 │   ├── database/
 │   │   ├── create_databases.sql      # 创建应用库与专用测试库
-│   │   └── schema_v4.sql             # 新环境初始化结构
+│   │   ├── schema_v4.sql             # 新环境初始化结构
+│   │   └── add_run_model_id.sql      # 已有 v4 库的模型记录升级
 │   ├── scripts/                      # 初始化、密码恢复、Prompt 与实验
 │   ├── tests/                        # pytest、受控模型、隔离数据库
 │   ├── documents/                    # 运行时附件，不纳入 Git
@@ -78,7 +79,8 @@ AgentPlatform/
 | 账号与资料 | `api/auth.py、users.py` → `auth_service.py、user_service.py` → `infrastructure/identity/`；共享契约在 `schemas/identity.py` |
 | 头像处理 | `identity/avatar_store.py` 接收可信用户 ID、文件名和字节，输出相对路径或图片字节；用户服务协调额度与提交，API 约束请求量 |
 | 会话应用用例 | `services/conversation_service.py` 保留应用入口。上传由 `conversation_upload_service.py` 管理，删除与恢复由 `conversation_deletion_service.py` 管理，运行和 SSE 由 `conversation_run_service.py` 管理 |
-| DOCX 接收与解析 | `api/document_uploads.py` 按入口限制实际请求体，独立审核和会话上传复用 `nodes/document/parse.py`，由各自应用用例管理线程解析额度 |
+| 附件接收、解析与预览 | `api/document_uploads.py` 按入口限制实际请求体。独立审核和会话共用 DOCX 解析，会话使用 `nodes/document/` 的其他格式解析器，经归属校验读取已保存正文和 PDF 页状态 |
+| 模型目录与执行 | `core/config.py` 定义公开标识的名单和默认项，`api/models.py` 提供选择列表，`main.py` 创建共用网关的模型客户端，运行时通过图上下文传递模型 |
 | 完整会话历史 | `conversation/postgres_store.py` 保存业务历史与归属；`conversation_service.py` 协调用例，`active_runs.py` 只管进程内活动资源 |
 | 短期记忆资源 | `conversation/checkpoints.py` 接收配置/schema，提供官方 saver；应用、初始化脚本和删除用例使用，独立 Psycopg 池仅供官方 API |
 | 记忆输入输出 | `schemas/conversation_turn.py` 定义当前轮、材料 reader、成功位置和 thread_id；服务与 Agent 适配器共用 |

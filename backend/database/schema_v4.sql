@@ -66,6 +66,7 @@ CREATE TABLE runs (
     run_id uuid PRIMARY KEY,
     session_id uuid NOT NULL REFERENCES chat_sessions (session_id),
     client_message_id varchar(128) NOT NULL,
+    model_id varchar(64) CHECK (model_id <> ''),
     status text NOT NULL CHECK (status IN ('queued','running','succeeded','failed','cancelled')),
     error_code text,
     error_message text,

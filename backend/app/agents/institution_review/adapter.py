@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field, ValidationError, model_validator
 
 from app.agents.institution_review.evaluation import project_evaluation
 from app.agents.institution_review.graph.state import ReviewState
-from app.agents.institution_review.schemas import ReviewMode
+from app.agents.institution_review.schemas import ReviewExecutionContext, ReviewMode
 from app.core.errors import AppError
 from app.runtime.agent_runtime import AgentContext
 
@@ -69,7 +69,9 @@ class InstitutionReviewAgent:
             initial_state["standard_name"] = agent_input.standard_name
             initial_state["standard_content"] = agent_input.standard_content
         config = self._graph_config_factory(context) if self._graph_config_factory else None
-        result = await self._graph.ainvoke(initial_state, config=config)
+        result = await self._graph.ainvoke(
+            initial_state, config=config, context=ReviewExecutionContext(context.model),
+        )
         if self._evaluation_sink is not None:
             self._evaluation_sink(
                 context.agent_id, context.invocation_id, project_evaluation(result)

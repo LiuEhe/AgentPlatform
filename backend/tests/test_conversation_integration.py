@@ -94,10 +94,11 @@ def test_chat_then_standard_review_through_registered_agents(
     original_invoke = AgentRuntime.invoke
     original_build = review_package.build_review_graph
 
-    async def traced_invoke(runtime, agent_id, payload, *, on_event=None, resources=None):
+    async def traced_invoke(runtime, agent_id, payload, *, on_event=None, resources=None,
+                            model_id=None):
         calls.append((runtime, agent_id))
         return await original_invoke(
-            runtime, agent_id, payload, on_event=on_event, resources=resources
+            runtime, agent_id, payload, on_event=on_event, resources=resources, model_id=model_id,
         )
 
     def counted_build(*args, **kwargs):
@@ -179,11 +180,12 @@ def test_summary_then_review_uses_original_and_restart_ignores_uncommitted_branc
     references, contexts, review_prompts, child_inputs = {}, [], [], []
     original_invoke = AgentRuntime.invoke
 
-    async def traced_invoke(runtime, agent_id, payload, *, on_event=None, resources=None):
+    async def traced_invoke(runtime, agent_id, payload, *, on_event=None, resources=None,
+                            model_id=None):
         if agent_id == "institution_review":
             child_inputs.append(payload)
         return await original_invoke(
-            runtime, agent_id, payload, on_event=on_event, resources=resources,
+            runtime, agent_id, payload, on_event=on_event, resources=resources, model_id=model_id,
         )
 
     monkeypatch.setattr(AgentRuntime, "invoke", traced_invoke)

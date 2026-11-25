@@ -61,7 +61,9 @@ class ConversationAssistantAgent:
         state = {}
         async for part in self._graph.astream(
             {"messages": [user]}, config=config,
-            context=ConversationExecutionContext(turn, context.resources.read_materials),
+            context=ConversationExecutionContext(
+                turn, context.resources.read_materials, context.model, context.model_id,
+            ),
             stream_mode=["messages", "values", "updates"], version="v2", durability="sync",
         ):
             if part["type"] == "values":

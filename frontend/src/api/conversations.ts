@@ -37,6 +37,8 @@ export const uploadSessionFile = (id: string, file: File, signal?: AbortSignal) 
   body.append('file', file)
   return request<FileView>(`${path(id)}/files`, { method: 'POST', body, signal })
 }
+export const previewSessionFile = (id: string, fileId: string, signal?: AbortSignal) =>
+  apiRequest<string>(`${path(id)}/files/${encodeURIComponent(fileId)}/preview`, { signal }, 'text')
 export const sendSessionMessage = (id: string, input: MessageCreate, signal?: AbortSignal) =>
   request<RunView>(`${path(id)}/messages`, {
     method: 'POST', body: JSON.stringify(input), headers: { 'Content-Type': 'application/json' }, signal,

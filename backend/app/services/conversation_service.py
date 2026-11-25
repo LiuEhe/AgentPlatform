@@ -39,6 +39,7 @@ class ConversationService:
         active_runs: ActiveRunRegistry,
         observer=None,
         files: LocalFileStore | None = None,
+        pandoc=None,
     ):
         self.settings = settings
         self._store, self._active = store, active_runs
@@ -47,7 +48,7 @@ class ConversationService:
         self._unavailable = False
         self._upload_service = ConversationUploadService(
             settings, store=store, active_runs=active_runs, files=self._files,
-            check_open=self._check_open,
+            check_open=self._check_open, pandoc=pandoc,
         )
         self._runs = ConversationRunService(
             settings, runtime, store=store, active_runs=active_runs, files=self._files,
@@ -85,9 +86,14 @@ class ConversationService:
             if task is not current:
                 task.cancel()
 
-    @staticmethod
-    def _file_view(file):
-        return FileView(**file.model_dump(exclude={"session_id", "source_path", "content_path"}))
+    async def _file_view(self, file):
+        pdf = (
+            await asyncio.to_thread(self._files.read_pdf_summary, file.content_path)
+            if file.source_path.endswith("/source.pdf") else None
+        )
+        return FileView(
+            **file.model_dump(exclude={"session_id", "source_path", "content_path"}), pdf=pdf,
+        )
 
     @staticmethod
     def _message_view(message: SessionMessage):
@@ -106,6 +112,7 @@ class ConversationService:
             content=message.content,
             file_ids=list(message.file_ids),
             run_id=message.run_id,
+            model_id=message.model_id,
             agent_call=call,
             created_at=message.created_at,
         )
@@ -115,6 +122,7 @@ class ConversationService:
         return RunView(
             run_id=run.run_id,
             client_message_id=run.request.client_message_id,
+            model_id=run.request.model_id,
             status=run.status,
             stage=state.stage if state else run.stage,
             message=self._message_view(run.message) if run.message else None,
@@ -126,7 +134,7 @@ class ConversationService:
     async def create(self, actor):
         self._check_open()
         page = await self._store.create(actor, "conversation_assistant")
-        return self._page_view(page)
+        return await self._page_view(page)
 
     async def authorize(self, actor, session_id, *, optional=False):
         await self._store.authorize(actor, session_id, optional=optional)
@@ -138,11 +146,11 @@ class ConversationService:
             next_cursor=page.next_cursor,
         )
 
-    def _page_view(self, page):
+    async def _page_view(self, page):
         return SessionView(
             **asdict(page.summary),
             messages=[self._message_view(m) for m in page.messages],
-            files=[self._file_view(f) for f in page.files],
+            files=[await self._file_view(file) for file in page.files],
             active_run_id=page.active_run_id,
             last_sequence=page.last_sequence,
             has_more=page.has_more,
@@ -151,7 +159,7 @@ class ConversationService:
         )
 
     async def read(self, actor, session_id, *, limit=50, before_sequence=None, after_sequence=None):
-        return self._page_view(
+        return await self._page_view(
             await self._store.read(actor,
                 session_id,
                 limit=limit,
@@ -162,7 +170,11 @@ class ConversationService:
 
     async def upload(self, actor, session_id: str, filename: str, content: bytes):
         saved = await self._upload_service.upload(actor, session_id, filename, content)
-        return self._file_view(saved)
+        return await self._file_view(saved)
+
+    async def preview_file(self, actor, session_id: str, file_id: str) -> str:
+        file = await self._store.get_file(actor, session_id, file_id)
+        return await asyncio.to_thread(self._files.read_markdown, file.content_path)
 
     async def delete(self, actor, session_id: str) -> None:
         await self._deletions.delete(actor, session_id)

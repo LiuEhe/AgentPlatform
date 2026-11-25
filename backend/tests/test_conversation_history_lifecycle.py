@@ -29,7 +29,10 @@ def test_startup_recovers_only_admitted_deletions(actor, monkeypatch):
     with TestClient(create_app(settings)) as client:
         for _ in range(2):
             sid = client.post("/api/v1/sessions").json()["session_id"]
-            files.publish(files.stage("conversation_assistant", sid, str(uuid4()), b"docx", "body"))
+            files.publish(files.stage(
+                "conversation_assistant", sid, str(uuid4()), b"docx", "body",
+                document_format="docx",
+            ))
             files.write_deletion_intent("conversation_assistant", sid, str(actor.user.user_id))
             client.portal.call(
                 client.app.state.conversation_service._store.delete_session, actor, sid

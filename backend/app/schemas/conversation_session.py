@@ -30,6 +30,7 @@ class SessionMessage(BaseModel):
     agent_call: ChildAgentResult | None = None
     sequence: int
     run_id: str | None = None
+    model_id: str | None = None
     created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
 
 
@@ -38,6 +39,7 @@ class SessionSubmission:
     client_message_id: str
     content: str
     file_ids: tuple[str, ...] = ()
+    model_id: str | None = None
 
 
 @dataclass

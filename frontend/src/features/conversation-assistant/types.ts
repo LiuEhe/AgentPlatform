@@ -1,7 +1,8 @@
 export type RunStatus = 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled'
 export interface PendingSessionDeletion { session_id: string; phase: 'unconfirmed' | 'cleanup_pending' }
 export interface SafeError { code: string; message: string }
-export interface FileView { file_id: string; original_name: string; size_bytes: number; content_chars: number; created_at: string }
+export interface PdfParseSummary { page_count: number; ocr_pages: number[]; unreadable_pages: number[] }
+export interface FileView { file_id: string; original_name: string; size_bytes: number; content_chars: number; created_at: string; pdf?: PdfParseSummary }
 export interface AgentCallView {
   call_id: string
   agent_id: string
@@ -20,16 +21,19 @@ export interface MessageView {
   content: string
   file_ids: string[]
   run_id: string | null
+  model_id?: string
   agent_call: AgentCallView | null
 }
 export interface MessageCreate {
   client_message_id: string
   content: string
   file_ids: string[]
+  model_id?: string
 }
 export interface RunView {
   run_id: string
   client_message_id: string
+  model_id?: string
   status: RunStatus
   stage: string
   message: MessageView | null

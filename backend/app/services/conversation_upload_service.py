@@ -2,11 +2,13 @@
 
 import asyncio
 import logging
-from pathlib import PurePath
 from uuid import uuid4
 
 from app.core.errors import AppError
-from app.nodes.document.parse import DocumentParseError, parse_docx
+from app.nodes.document.parse import DocumentParseError, attachment_format, parse_docx
+from app.nodes.document.pdf import parse_pdf
+from app.nodes.document.pptx import parse_pptx
+from app.nodes.document.xlsx import parse_xlsx
 from app.schemas.conversation_session import SessionFile
 from app.schemas.conversation_turn import TurnDocument
 
@@ -14,11 +16,12 @@ logger = logging.getLogger(__name__)
 
 
 class ConversationUploadService:
-    def __init__(self, settings, *, store, active_runs, files, check_open):
+    def __init__(self, settings, *, store, active_runs, files, check_open, pandoc=None):
         self.settings = settings
         self._store, self._active = store, active_runs
         self._files = files
         self._check_open = check_open
+        self._pandoc = pandoc
         self._parse_slots = asyncio.Semaphore(2)
         self._uploads: dict[str, asyncio.Task] = {}
 
@@ -28,38 +31,53 @@ class ConversationUploadService:
     def pending_tasks(self) -> tuple[asyncio.Task, ...]:
         return tuple(self._uploads.values())
 
-    async def _parse_upload(self, filename: str, content: bytes) -> TurnDocument:
-        if PurePath(filename).suffix.casefold() != ".docx":
-            raise AppError("UNSUPPORTED_DOCUMENT_TYPE", "只支持 DOCX 文档", 415)
+    async def _parse_upload(self, filename: str, content: bytes):
         if not content:
             raise AppError("EMPTY_DOCUMENT", "文档内容为空", 422)
         if len(content) > self.settings.max_upload_bytes:
             raise AppError("UPLOAD_TOO_LARGE", "文件超过大小限制", 413)
-        task = asyncio.create_task(
-            asyncio.to_thread(
-                parse_docx,
-                content,
-                max_chars=self.settings.max_review_chars,
-            )
-        )
         try:
-            try:
-                markdown = await asyncio.shield(task)
-            except asyncio.CancelledError:
-                # 转换线程不可中止；重复取消也不能提前归还解析额度。
-                while not task.done():
-                    try:
-                        await asyncio.wait((task,))
-                    except asyncio.CancelledError:
-                        continue
-                if not task.cancelled():
-                    task.exception()
-                raise
+            document_format = attachment_format(filename)
+            max_chars = self.settings.max_review_chars
+            summary = None
+            if document_format == "pptx":
+                if self._pandoc is None:
+                    raise AppError("DOCUMENT_PARSER_UNAVAILABLE", "演示文稿解析暂不可用", 503)
+                markdown = await parse_pptx(content, max_chars=max_chars, pandoc=self._pandoc)
+            else:
+                parser = {"docx": parse_docx, "pdf": parse_pdf, "xlsx": parse_xlsx}[document_format]
+                task = asyncio.create_task(asyncio.to_thread(parser, content, max_chars=max_chars))
+                markdown = await self._wait_parser(task)
+                if document_format == "pdf":
+                    summary = markdown.summary
+                    markdown = markdown.markdown
         except DocumentParseError as exc:
-            status = 413 if exc.code in {"UPLOAD_TOO_LARGE", "REVIEW_CONTENT_TOO_LONG"} else 422
+            status = {
+                "UPLOAD_TOO_LARGE": 413, "REVIEW_CONTENT_TOO_LONG": 413,
+                "UNSUPPORTED_DOCUMENT_TYPE": 415, "DOCUMENT_PARSER_UNAVAILABLE": 503,
+                "DOCUMENT_PARSE_TIMEOUT": 504,
+            }.get(exc.code, 422)
             raise AppError(exc.code, exc.message, status) from exc
         name = " ".join(filename.replace("\\", "/").split("/")[-1].split())[:200]
-        return TurnDocument(id=str(uuid4()), filename=name or "文档.docx", markdown=markdown)
+        document = TurnDocument(
+            id=str(uuid4()), filename=name or f"文档.{document_format}", markdown=markdown,
+        )
+        return document, document_format, summary
+
+    @staticmethod
+    async def _wait_parser(task):
+        try:
+            return await asyncio.shield(task)
+        except asyncio.CancelledError:
+            # 解析线程或子进程退出前仍占有解析额度。
+            while not task.done():
+                try:
+                    await asyncio.wait((task,))
+                except asyncio.CancelledError:
+                    continue
+            if not task.cancelled():
+                task.exception()
+            raise
 
     async def upload(self, actor, session_id: str, filename: str, content: bytes):
         await self._store.authorize(actor, session_id)
@@ -101,7 +119,7 @@ class ConversationUploadService:
         confirmed = False
         try:
             async with self._parse_slots:
-                document = await self._parse_upload(filename, content)
+                document, document_format, pdf_summary = await self._parse_upload(filename, content)
                 self._check_open()
                 if cancelled.is_set():
                     raise asyncio.CancelledError
@@ -116,6 +134,8 @@ class ConversationUploadService:
                     document.id,
                     content,
                     document.markdown,
+                    document_format=document_format,
+                    pdf_summary=pdf_summary,
                 )
                 if cancelled.is_set():
                     raise asyncio.CancelledError

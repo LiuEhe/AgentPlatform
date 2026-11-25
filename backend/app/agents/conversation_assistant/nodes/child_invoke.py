@@ -23,7 +23,10 @@ def create_child_invoke_node(
         prepared = state["prepared_action"].review
         if prepared is None:
             raise AppError("INVALID_AGENT_ACTION", "缺少已验证的子调用参数", 422)
-        result = await invoke_review(invoke_agent, prepared, runtime.context.read_materials)
+        context = runtime.context
+        result = await invoke_review(
+            invoke_agent, prepared, context.read_materials, model_id=context.model_id,
+        )
         return {"child_call": result}
 
     return invoke

@@ -51,6 +51,86 @@ def settings(**updates):
     return Settings(_env_file=None, llm_model="test", llm_api_key="test", **updates)
 
 
+def test_selected_models_and_authenticated_attachment_preview(
+    monkeypatch, fake_model_factory, docx_bytes_factory,
+):
+    review_calls = []
+
+    def build_model(config):
+        async def reply(schema, _messages):
+            await asyncio.sleep(0.01)
+            if schema and schema.__name__ == "IntentDecision":
+                return {"intent": "general_chat", "action": "answer"}
+            if schema:
+                review_calls.append((config.llm_model, schema.__name__))
+                return schema()
+            return "使用 " + config.llm_model
+
+        return fake_model_factory(reply)
+
+    monkeypatch.setattr("app.main.create_llm_service", build_model)
+    with TestClient(create_app(settings(llm_models=[
+        {"id": "alt", "model": "second", "label": "第二模型"},
+    ]))) as client:
+        directory = client.get("/api/v1/models").json()
+        assert directory == {"default_model_id": "default", "models": [
+            {"id": "default", "label": "test", "review": True},
+            {"id": "alt", "label": "第二模型", "review": True},
+        ]}
+        first = client.post("/api/v1/sessions").json()["session_id"]
+        second = client.post("/api/v1/sessions").json()["session_id"]
+        uploaded = client.post(f"/api/v1/sessions/{first}/files", files={
+            "file": ("材料.docx", docx_bytes_factory(body="第一条 核查原文")),
+        })
+        assert uploaded.status_code == 201
+        attachment = uploaded.json()["file_id"]
+        preview = client.get(f"/api/v1/sessions/{first}/files/{attachment}/preview")
+        assert preview.status_code == 200 and "核查原文" in preview.text
+        assert preview.headers["cache-control"] == "no-store"
+        other_preview = f"/api/v1/sessions/{second}/files/{attachment}/preview"
+        assert client.get(other_preview).status_code == 404
+        first_url = f"/api/v1/sessions/{first}/messages"
+        payload = {"client_message_id": "m1", "content": "你好", "model_id": "alt"}
+        assert client.post(first_url, json={**payload, "model_id": "unknown"}).status_code == 422
+        one = client.post(first_url, json=payload).json()
+        two = client.post(
+            f"/api/v1/sessions/{second}/messages",
+            json={"client_message_id": "m2", "content": "你好"},
+        ).json()
+        assert client.post(first_url, json=payload).json()["run_id"] == one["run_id"]
+        assert client.post(first_url, json={**payload, "model_id": "default"}).status_code == 409
+        for session, started, model_id, answer in (
+            (first, one, "alt", "使用 second"), (second, two, "default", "使用 test"),
+        ):
+            for _ in range(150):
+                run = client.get(f"/api/v1/sessions/{session}/runs/{started['run_id']}").json()
+                if run["status"] in {"succeeded", "failed"}:
+                    break
+            assert run["status"] == "succeeded", run
+            assert run["model_id"] == model_id
+            assert run["message"]["content"] == answer
+            assert run["message"]["model_id"] == model_id
+        review = client.post("/api/v1/reviews", data={
+            "review_mode": "standard_document", "model_id": "alt",
+        }, files={
+            "file": ("草稿.docx", docx_bytes_factory()),
+            "standard_file": ("标准.docx", docx_bytes_factory(title="标准")),
+        })
+        assert review.status_code == 200
+        assert ("second", "StandardReviewOutput") in review_calls
+        assert {name for name, _ in review_calls} == {"second"}
+        review_calls.clear()
+        default_review = client.post("/api/v1/reviews", data={
+            "review_mode": "standard_document",
+        }, files={
+            "file": ("草稿.docx", docx_bytes_factory()),
+            "standard_file": ("标准.docx", docx_bytes_factory(title="标准")),
+        })
+        assert default_review.status_code == 200
+        assert ("test", "StandardReviewOutput") in review_calls
+        assert {name for name, _ in review_calls} == {"test"}
+
+
 def test_create_and_chat_without_multipart(monkeypatch, fake_model_factory):
     async def handler(schema, messages):
         return {"intent": "general_chat", "action": "answer"} if schema else "你好，随时可以聊。"

@@ -79,6 +79,7 @@ class ReviewService:
         review_mode: ReviewMode = ReviewMode.KNOWLEDGE_BASE,
         standard_filename: str | None = None,
         standard_content: bytes | None = None,
+        model_id: str | None = None,
     ) -> str:
         """校验并转换两种模式的文档，然后调用通用运行时。"""
         try:
@@ -91,6 +92,10 @@ class ReviewService:
         elif standard_filename is not None or standard_content is not None:
             raise AppError("INVALID_REVIEW_INPUT", "知识库模式不能附带标准文档", 422)
 
+        if model_id is not None and not any(
+            entry.id == model_id and entry.review for entry in self._settings.model_options()
+        ):
+            raise AppError("MODEL_SELECTION_INVALID", "所选模型不适用于制度审核，请重新选择", 422)
         markdown = await self._read_document(filename, content, label="制度草稿")
         payload: dict[str, object] = {}
         if mode == ReviewMode.STANDARD_DOCUMENT:
@@ -122,6 +127,7 @@ class ReviewService:
             execution = await self._runtime.invoke(
                 INSTITUTION_REVIEW_AGENT_ID,
                 payload,
+                model_id=model_id,
             )
             report = execution.output
             if not isinstance(report, str):

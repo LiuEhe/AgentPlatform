@@ -57,6 +57,7 @@ def prepare_review(
 
 async def invoke_review(
     invoke_agent: AgentInvoker, prepared: PreparedReview, read_materials: MaterialReader,
+    *, model_id: str | None,
 ) -> ChildAgentResult:
     prepared = PreparedReview.model_validate(prepared.model_dump())
     args = prepared.arguments
@@ -84,7 +85,7 @@ async def invoke_review(
         if not text.strip():
             raise AppError("INVALID_REVIEW_INPUT", "标准正文为空或超过审核限制", 422)
         payload.update(standard_name=name, standard_content=text)
-    execution = await invoke_agent(prepared.agent_id, payload)
+    execution = await invoke_agent(prepared.agent_id, payload, model_id=model_id)
     if not isinstance(execution.output, str) or not execution.output.strip():
         raise AppError("AGENT_OUTPUT_INVALID", "子智能体未返回可展示结果", 502)
     if len(execution.output) > 200000:

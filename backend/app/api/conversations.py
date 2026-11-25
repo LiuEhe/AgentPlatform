@@ -84,6 +84,12 @@ async def upload_document(
         await file.close()
 
 
+@router.get("/{session_id}/files/{file_id}/preview", response_class=Response)
+async def preview_document(session_id: str, file_id: str, request: Request) -> Response:
+    markdown = await service(request).preview_file(actor(request), session_id, file_id)
+    return Response(markdown, media_type="text/markdown", headers={"Cache-Control": "no-store"})
+
+
 @router.post("/{session_id}/messages", status_code=202, response_model=RunView)
 async def send_message(session_id: str, request: Request) -> RunView:
     if request.headers.get("content-type", "").split(";", 1)[0].strip() != "application/json":

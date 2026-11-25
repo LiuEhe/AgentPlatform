@@ -11,6 +11,7 @@ from pathlib import Path, PurePosixPath
 from uuid import UUID, uuid4
 
 from app.core.errors import AppError
+from app.schemas.document import PdfParseSummary
 
 BACKEND_ROOT = Path(__file__).resolve().parents[3]
 logger = logging.getLogger(__name__)
@@ -28,6 +29,7 @@ class SessionDeletionIntent:
 class StagedFile:
     staging_path: str
     relative_dir: str
+    source_name: str
 
 
 @dataclass(frozen=True)
@@ -89,15 +91,22 @@ class LocalFileStore:
             raise self._error() from None
         return self._safe(staged.staging_path)
 
-    def stage(self, agent_id, session_id, file_id, original_bytes, markdown) -> StagedFile:
+    def stage(
+        self, agent_id, session_id, file_id, original_bytes, markdown, *,
+        document_format: str, pdf_summary: PdfParseSummary | None = None,
+    ) -> StagedFile:
+        if document_format not in {"docx", "pdf", "xlsx", "pptx"}:
+            raise self._error()
         relative = f"{agent_id}/{session_id}/{file_id}"
         self._published_dir(relative)
-        staged = StagedFile(f".staging/{uuid4()}", relative)
+        staged = StagedFile(f".staging/{uuid4()}", relative, f"source.{document_format}")
         directory = self._staging_dir(staged)
         try:
             directory.mkdir(parents=True)
-            (directory / "source.docx").write_bytes(original_bytes)
+            (directory / staged.source_name).write_bytes(original_bytes)
             (directory / "content.md").write_bytes(markdown.encode("utf-8"))
+            if pdf_summary is not None:
+                (directory / "pdf.json").write_text(pdf_summary.model_dump_json(), encoding="utf-8")
         except OSError:
             self.discard_staged(staged)
             raise self._error() from None
@@ -114,8 +123,19 @@ class LocalFileStore:
         except OSError:
             raise self._error() from None
         return StoredPaths(
-            f"{staged.relative_dir}/source.docx", f"{staged.relative_dir}/content.md"
+            f"{staged.relative_dir}/{staged.source_name}", f"{staged.relative_dir}/content.md"
         )
+
+    def read_pdf_summary(self, content_path: str) -> PdfParseSummary:
+        try:
+            directory, filename = content_path.rsplit("/", 1)
+            if filename != "content.md":
+                raise self._error()
+            self._published_dir(directory)
+            path = self._safe(f"{directory}/pdf.json")
+            return PdfParseSummary.model_validate_json(path.read_bytes())
+        except (OSError, ValueError) as exc:
+            raise self._error() from exc
 
     def read_markdown(self, relative_path: str) -> str:
         try:
@@ -139,7 +159,9 @@ class LocalFileStore:
 
     def discard_published(self, paths: StoredPaths):
         directory, filename = paths.source_path.rsplit("/", 1)
-        if filename != "source.docx" or paths.content_path != f"{directory}/content.md":
+        if filename not in {"source.docx", "source.pdf", "source.xlsx", "source.pptx"} or (
+            paths.content_path != f"{directory}/content.md"
+        ):
             raise self._error()
         self._discard(self._published_dir(directory))
 

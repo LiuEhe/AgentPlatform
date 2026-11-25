@@ -24,7 +24,7 @@ CONFIG = ConversationAgentConfig(True, 50000)
 def test_plain_branches_never_invoke_child(fake_model_factory, turn_factory, intent, text):
     async def handler(schema, messages):
         return {"intent": intent, "action": "answer"} if schema else "直接回答"
-    async def child(*args):
+    async def child(*args, **kwargs):
         pytest.fail("普通对话不应调用子智能体")
 
     graph = build_conversation_graph(
@@ -43,7 +43,7 @@ def test_review_missing_parameters_clarifies(fake_model_factory, turn_factory):
             "target_agent_id": "institution_review",
         }
 
-    async def child(*args):
+    async def child(*args, **kwargs):
         pytest.fail("缺参不能执行")
 
     graph = build_conversation_graph(
@@ -70,7 +70,7 @@ def test_review_calls_once_with_full_text_and_no_rewrite(fake_model_factory, tur
             },
         }
 
-    async def child(agent_id, payload):
+    async def child(agent_id, payload, *, model_id):
         calls.append((agent_id, payload))
         return AgentExecution("real-id", agent_id, report)
     model = fake_model_factory(handler)
@@ -95,7 +95,7 @@ def test_multiturn_topic_change_clears_pending(fake_model_factory, turn_factory)
             return ({"intent": "institution_review", "action": "clarify", "question": "请提供草稿"}
                     if latest == "审核" else {"intent": "general_chat", "action": "answer"})
         return "聊点别的"
-    async def child(*args):
+    async def child(*args, **kwargs):
         pytest.fail("不应调用")
     async def scenario():
         graph = build_conversation_graph(
@@ -116,7 +116,7 @@ def test_one_compiled_graph_isolates_concurrent_turns(fake_model_factory, turn_f
             else json.loads(messages[-1][1])["messages"][-1]["content"]
         )
 
-    async def child(*args):
+    async def child(*args, **kwargs):
         pytest.fail("不应调用")
     async def scenario():
         graph = build_conversation_graph(
@@ -159,7 +159,7 @@ def test_followup_completes_pending_review_once(fake_model_factory, turn_factory
         assert schema is not None
         return decisions.pop(0)
     calls = []
-    async def child(agent_id, payload):
+    async def child(agent_id, payload, *, model_id):
         calls.append(payload)
         return AgentExecution("i", agent_id, "# 审核结果")
     documents = (TurnDocument(id="d", filename="草稿.docx", markdown="# 草稿\n第一条 草稿"),
@@ -191,7 +191,7 @@ def test_followup_completes_pending_review_once(fake_model_factory, turn_factory
 def test_invalid_model_output_cannot_invoke_child(fake_model_factory, turn_factory):
     async def handler(schema, messages):
         return {"intent": "general_chat", "action": "call_agent", "target_agent_id": "unknown"}
-    async def child(*args):
+    async def child(*args, **kwargs):
         pytest.fail("非法输出不能调用")
 
     graph = build_conversation_graph(
@@ -216,7 +216,7 @@ def test_child_failure_and_cancellation_propagate(fake_model_factory, turn_facto
 
     async def scenario():
         entered = asyncio.Event()
-        async def child(*args):
+        async def child(*args, **kwargs):
             entered.set()
             if cancel:
                 await asyncio.Event().wait()

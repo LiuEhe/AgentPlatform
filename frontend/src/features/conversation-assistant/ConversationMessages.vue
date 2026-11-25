@@ -7,7 +7,7 @@ import AgentCallResult from './AgentCallResult.vue'
 import ConversationAttachments from './ConversationAttachments.vue'
 import type { FileView, MessageView } from './types'
 const props = defineProps<{ messages: MessageView[]; files: FileView[]; busy: boolean; stage: string; streamingText: string; sessionId: string | null; earlier: boolean; loadingEarlier: boolean }>()
-const emit = defineEmits<{ 'load-earlier': [] }>()
+const emit = defineEmits<{ 'load-earlier': []; preview: [file: FileView] }>()
 const viewport = ref<HTMLElement>()
 let anchor: { id: string; offset: number } | null = null
 function loadEarlier() {
@@ -45,7 +45,7 @@ watch(() => [props.messages, props.busy, props.streamingText], async () => {
     <article v-for="message in messages" :key="message.message_id" :data-message-id="message.message_id" class="message" :class="message.role">
       <div v-if="message.role === 'assistant'" class="assistant-label"><MessagesSquare :size="20" aria-hidden="true" /><span>会话助手</span></div>
       <div class="message-main">
-        <ConversationAttachments v-if="message.file_ids.length" :files="files" :selected-ids="message.file_ids" readonly />
+        <ConversationAttachments v-if="message.file_ids.length" :files="files" :selected-ids="message.file_ids" readonly @preview="emit('preview', $event)" />
         <div v-if="message.role === 'user'" class="user-text">{{ message.content }}</div>
         <div v-else class="markdown-content assistant-text" v-html="html(message.content)"></div>
         <AgentCallResult v-if="message.agent_call" :call="message.agent_call" />

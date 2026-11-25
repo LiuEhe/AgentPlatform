@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { BookOpen, Check, CircleAlert, CircleCheck, Files } from '@lucide/vue'
+import ModelSelector from '../../components/workbench/ModelSelector.vue'
 import ReviewFileInput from './ReviewFileInput.vue'
 import type { ReviewMode, ReviewSubmission } from './types'
 
@@ -8,6 +9,7 @@ const props = defineProps<{ disabled?: boolean }>()
 const emit = defineEmits<{ submit: [submission: ReviewSubmission] }>()
 type Role = 'draft' | 'standard'
 const mode = ref<ReviewMode>('standard_document')
+const modelId = ref<string>()
 const selectedFiles = ref<Record<Role, File | null>>({ draft: null, standard: null })
 const errors = ref<Record<Role, string>>({ draft: '', standard: '' })
 const ready = computed(() => Boolean(selectedFiles.value.draft && !errors.value.draft &&
@@ -23,9 +25,10 @@ function select(role: Role, file: File | null) {
 function submit() {
   if (props.disabled || !ready.value || !selectedFiles.value.draft) return
   const file = selectedFiles.value.draft
+  const model = modelId.value ? { model_id: modelId.value } : {}
   if (mode.value === 'standard_document' && selectedFiles.value.standard) {
-    emit('submit', { mode: mode.value, file, standardFile: selectedFiles.value.standard })
-  } else if (mode.value === 'knowledge_base') emit('submit', { mode: mode.value, file })
+    emit('submit', { mode: mode.value, file, standardFile: selectedFiles.value.standard, ...model })
+  } else if (mode.value === 'knowledge_base') emit('submit', { mode: mode.value, file, ...model })
 }
 </script>
 
@@ -56,7 +59,7 @@ function submit() {
         <p v-if="!ready && !errors.draft && !errors.standard" class="inline-note"><CircleAlert :size="17" aria-hidden="true" />{{ !selectedFiles.draft ? '先添加待审草稿，再开始审核。' : '还差一份标准文档，上传后即可开始。' }}</p>
       </fieldset>
       <div class="form-actions">
-        <span class="muted row small"><CircleCheck :size="18" aria-hidden="true" />提交前可随时替换材料</span>
+        <label class="row small">执行模型 <ModelSelector v-model="modelId" review :disabled="disabled" /></label>
         <button class="button button-primary" type="button" :disabled="!ready || disabled" @click="submit">{{ disabled ? '正在审核…' : ready ? '开始审核' : missing }}</button>
       </div>
     </div>

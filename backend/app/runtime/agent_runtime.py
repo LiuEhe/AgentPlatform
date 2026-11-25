@@ -1,14 +1,19 @@
 """通过注册表按标识分发智能体调用。"""
 
+from __future__ import annotations
+
 import logging
 from collections.abc import Awaitable, Callable, Mapping
 from contextlib import nullcontext
 from dataclasses import dataclass
-from typing import Literal, Protocol
+from typing import TYPE_CHECKING, Literal, Protocol
 from uuid import uuid4
 
 from app.core.errors import AppError
 from app.core.observability import NullObserver
+
+if TYPE_CHECKING:
+    from langchain_core.language_models.chat_models import BaseChatModel
 
 logger = logging.getLogger(__name__)
 
@@ -32,6 +37,8 @@ class AgentContext:
     agent_id: str
     on_event: AgentEventSink | None = None
     resources: object | None = None
+    model_id: str | None = None
+    model: BaseChatModel | None = None
 
 
 @dataclass(frozen=True)
@@ -43,7 +50,10 @@ class AgentExecution:
     output: object
 
 
-AgentInvoker = Callable[[str, Mapping[str, object]], Awaitable[AgentExecution]]
+class AgentInvoker(Protocol):
+    def __call__(
+        self, agent_id: str, payload: Mapping[str, object], *, model_id: str | None = None,
+    ) -> Awaitable[AgentExecution]: ...
 
 
 class AgentAdapter(Protocol):
@@ -81,10 +91,14 @@ class AgentRegistry:
 class AgentRuntime:
     """统一负责智能体分发、调用标识和执行日志。"""
 
-    def __init__(self, registry: AgentRegistry, *, observer=None, execution_scope_factory=None):
+    def __init__(
+        self, registry: AgentRegistry, *, observer=None, execution_scope_factory=None,
+        resolve_model: Callable[[str | None, str], tuple[str, BaseChatModel]] | None = None,
+    ):
         self._registry = registry
         self._observer = observer or NullObserver()
         self._execution_scope_factory = execution_scope_factory
+        self._resolve_model = resolve_model
 
     async def invoke(
         self,
@@ -93,20 +107,25 @@ class AgentRuntime:
         *,
         on_event: AgentEventSink | None = None,
         resources: object | None = None,
+        model_id: str | None = None,
     ) -> AgentExecution:
         """按智能体标识执行一次调用。"""
         invocation_id = str(uuid4())
-        context = AgentContext(
-            invocation_id=invocation_id, agent_id=agent_id, on_event=on_event, resources=resources,
-        )
         try:
             agent = self._registry.resolve(agent_id)
+            model = None
+            if self._resolve_model is not None:
+                model_id, model = self._resolve_model(model_id, agent_id)
+            elif model_id is not None:
+                raise AppError("MODEL_SELECTION_INVALID", "所选模型不可用，请重新选择", 422)
+            context = AgentContext(invocation_id, agent_id, on_event, resources, model_id, model)
             with self._observer.scope(
                 agent_id,
                 kind="agent",
                 attributes={
                     "agent_id": agent_id,
                     "invocation_id": invocation_id,
+                    **({"model_id": model_id} if model_id else {}),
                 },
             ) as observation:
                 scope = (

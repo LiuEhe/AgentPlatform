@@ -30,16 +30,19 @@ uv run uvicorn app.main:create_app --factory --reload --loop app.infrastructure.
 | `DATABASE_URL` | PostgreSQL 应用库连接串；账号和历史功能也需要数据库 |
 | `LLM_MODEL`、`LLM_API_KEY` | OpenAI 兼容聊天模型名称与密钥 |
 | `LLM_BASE_URL` | 兼容服务地址；连接 OpenAI 官方服务时可留空 |
+| `LLM_MODELS` | 可选 JSON 数组，每项含稳定的 `id`、网关模型名 `model`、显示名 `label` 和可选 `review`，整组共用模型地址和密钥 |
 | `LLM_TIMEOUT_SECONDS` | 单次模型请求超时，默认 180 秒，范围 30–600 秒 |
 | `RAGFLOW_BASE_URL`、`RAGFLOW_API_KEY`、`RAGFLOW_DATASET_ID` | 仅知识库审核需要 |
-| `MAX_UPLOAD_BYTES` | 每个 DOCX 的字节上限，默认 20 MiB |
+| `MAX_UPLOAD_BYTES` | 每个附件的字节上限，默认 20 MiB |
 | `MAX_REVIEW_CHARS` | 每个文档解析后的正文上限，默认 50000 字符 |
 | `INSTITUTION_REVIEW_CONCURRENCY` | 同进程共享的条款审核额度，默认 3；不包含全文术语、报告和建议节点 |
 | `DOCUMENTS_DIR`、`AVATARS_DIR` | 附件和头像目录，默认分别为 `backend/documents`、`backend/avatars` |
 
-DOCX 接收按实际请求体计量。会话上传最多接收一份文件的额度加 64 KiB 表单开销，独立审核最多接收两份文件的额度加 64 KiB。各文件还须分别满足原件上限。两种入口复用有界 DOCX 解析，独立审核每个应用实例最多有两个文档处于解析中。
+附件接收按实际请求体计量。会话上传最多接收一份文件的额度加 64 KiB 表单开销，独立审核最多接收两份文件的额度加 64 KiB。各文件还须分别满足原件上限。两种入口复用有界 DOCX 解析，各入口每个应用实例最多同时解析两个文件。
 
 百炼兼容接口通过 `enable_thinking=false` 关闭思考模式。无模型配置时仍可管理账号、会话和材料，消息执行返回 503；标准文档审核不需要 RAGFlow。
+
+登录后通过 `GET /api/v1/models` 取得可选模型。与 `LLM_MODEL` 匹配且可审核的首项为默认项，未配置对应项时由平台提供 `default`。设置 `review=false` 会移除该模型的独立审核选项，也会阻止该模型执行会话的子审核。登记模型前需验证结构化输出，会话模型还需验证流式回答。配置修改后重启后端，页面切换立即作用于新任务。
 
 两个 Agent 的 `graph/graph.py` 负责图装配，节点实现和可独立测试的业务规则放在各自的 `nodes/`。会话收尾节点生成本轮消息和完成标记，审核报告节点单独处理依据、简述和缺少发现时的正文。
 
@@ -52,7 +55,7 @@ DOCX 接收按实际请求体计量。会话上传最多接收一份文件的额
 | `knowledge_base`（接口默认） | 草稿 `file`，从 RAGFlow 查依据；不能附带标准文件 |
 | `standard_document` | 草稿 `file` 与标准 `standard_file`，不调用知识库或 embedding |
 
-`POST /api/v1/reviews` 使用 `multipart/form-data`，通过 `review_mode` 指定方式，同步返回 `text/markdown`。前端默认选标准文档，并显式传入方式。
+`POST /api/v1/reviews` 使用 `multipart/form-data`，通过 `review_mode` 指定方式，可传 `model_id`，同步返回 `text/markdown`。前端默认选标准文档，并显式传入方式。
 
 流程是“拆分条款 + 全文术语检查 → 审核条款 → 汇总报告与建议”。条款任务由 LangGraph `Send` 分发，共享同进程额度，结果按原序号汇总，并等待全文检查完成。**标准文档模式**超过 30 个草稿块时按原顺序合并到最多 30 组，每组输入完整标准，将标准名称和全文放在变化的草稿条款组之前。
 
@@ -64,7 +67,7 @@ DOCX 接收按实际请求体计量。会话上传最多接收一份文件的额
 
 ## 会话助手接口
 
-支持聊天、粘贴正文和可选 DOCX。明确审核意图且参数齐全才调用制度审核，缺少材料或方式时先追问，转移话题时清除待补任务。父子 Agent 共用运行时，审核图在启动时构建并复用。
+支持聊天、粘贴正文和 DOCX、PDF、XLSX、PPTX 附件。明确审核意图且参数齐全才调用制度审核，缺少材料或方式时先追问，转移话题时清除待补任务。父子 Agent 共用运行时，审核图在启动时构建并复用，子审核沿用会话本轮模型。
 
 以下业务路径默认带 `/api/v1`，可由 `API_PREFIX` 修改。认证要求见下文。
 
@@ -74,13 +77,18 @@ DOCX 接收按实际请求体计量。会话上传最多接收一份文件的额
 | `GET /sessions?agent_id=conversation_assistant&limit=20&cursor=...` | 按更新时间和 ID 倒序分页，返回 `items/next_cursor` |
 | `GET /sessions/{session_id}` | 读取消息和文件元数据 |
 | `DELETE /sessions/{session_id}` | 永久删除空闲会话；空 204 才表示清理全部完成 |
-| `POST /sessions/{session_id}/files` | multipart 字段 `file` 上传 DOCX，返回文件 ID；不自动审核 |
-| `POST /sessions/{session_id}/messages` | JSON `{client_message_id, content, file_ids: []}`，返回 202 和运行记录 |
+| `POST /sessions/{session_id}/files` | multipart 字段 `file` 上传附件，服务端解析后返回文件 ID 和适用的 PDF 页状态 |
+| `GET /sessions/{session_id}/files/{file_id}/preview` | 读取本人会话附件的已解析 Markdown，响应禁止缓存 |
+| `POST /sessions/{session_id}/messages` | JSON `{client_message_id, content, file_ids: [], model_id?}`，返回 202 和运行记录 |
 | `GET /sessions/{session_id}/runs/{run_id}` | 查询状态、结果和错误 |
 | `GET /sessions/{session_id}/runs/{run_id}/events` | SSE 订阅执行状态与文本 |
 | `POST /sessions/{session_id}/runs/{run_id}/cancel` | 请求停止；重复取消已结束任务不产生新操作 |
 
-相同 `client_message_id` 与内容复用原运行，同 ID 不同内容返回 409。202 只表示已接收；查询 HTTP 200 只表示查询成功，执行是否成功要看 `status` 和 `error`。
+相同 `client_message_id` 与内容复用原运行。改变正文、附件或显式指定另一个模型会返回 409。每次新任务在入队时锁定实际模型。202 表示已接收，查询 HTTP 200 表示查询成功，执行结果见 `status` 和 `error`。
+
+PDF 在受限子进程内逐页提取文字或用随依赖安装的本地模型做 OCR，最多 100 页，解析时间上限 90 秒。结果标记 OCR 页与待核验页。XLSX 保留工作表、单元格和公式缓存状态。PPTX 复用包内 Pandoc，提供页号、文字和普通表格预览。发送消息时按文件 ID 读取持久化正文。
+
+解析版本以 [uv.lock](uv.lock) 为准。PDF 使用 [pypdfium2](https://pypdfium2.readthedocs.io/en/stable/python_api.html) 的文字提取与页面渲染，扫描页由 [RapidOCR](https://github.com/RapidAI/RapidOCR) 和 ONNX Runtime 在 CPU 上处理。XLSX 用 [openpyxl](https://openpyxl.readthedocs.io/en/stable/tutorial.html) 的只读工作簿分别读取公式和缓存值。PPTX 使用 [Pandoc](https://pandoc.org/MANUAL.html) 的 PPTX reader。
 
 消息默认读取最新 50 条，按 `sequence` 升序返回。用 `before_sequence` 读更早消息，`after_sequence` 追赶新消息，两者互斥，`limit` 为 1–100。下一页使用 `next_before_sequence/next_after_sequence`；`last_sequence` 是全会话最高序号，不能代替已收到的位置。
 

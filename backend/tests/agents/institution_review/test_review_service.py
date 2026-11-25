@@ -17,7 +17,9 @@ class FakeRuntime:
         self.output = output
         self.calls: list[tuple[str, dict[str, object]]] = []
 
-    async def invoke(self, agent_id: str, payload: dict[str, object]) -> SimpleNamespace:
+    async def invoke(
+        self, agent_id: str, payload: dict[str, object], *, model_id: str | None,
+    ) -> SimpleNamespace:
         self.calls.append((agent_id, payload))
         return SimpleNamespace(output=self.output)
 

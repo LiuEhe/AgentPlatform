@@ -1,11 +1,18 @@
 """制度审核智能体的专属输入与输出类型。"""
 
+from dataclasses import dataclass
 from enum import StrEnum
 from typing import Literal
 
+from langchain_core.language_models.chat_models import BaseChatModel
 from pydantic import BaseModel, Field
 
 from app.schemas.review import ReviewCategory, ReviewReference, Severity
+
+
+@dataclass(frozen=True)
+class ReviewExecutionContext:
+    model: BaseChatModel | None
 
 
 class ReviewMode(StrEnum):

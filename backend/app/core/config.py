@@ -5,10 +5,21 @@ from functools import lru_cache
 from pathlib import Path
 from urllib.parse import urlparse
 
-from pydantic import Field, SecretStr, field_validator
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from app.core.errors import AppError
+
 DEFAULT_INSTITUTION_REVIEW_CONCURRENCY = 3
+
+
+class ModelOption(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True, frozen=True)
+
+    id: str = Field(pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}$")
+    model: str = Field(min_length=1, max_length=200)
+    label: str = Field(min_length=1, max_length=80)
+    review: bool = True
 
 
 class Settings(BaseSettings):
@@ -80,6 +91,7 @@ class Settings(BaseSettings):
 
     llm_provider: str = "openai_compatible"
     llm_model: str | None = None
+    llm_models: list[ModelOption] = Field(default_factory=list, max_length=32)
     llm_api_key: str | None = None
     llm_base_url: str | None = None
     llm_timeout_seconds: int = Field(default=180, ge=30, le=600)
@@ -128,6 +140,37 @@ class Settings(BaseSettings):
     def readiness_issues(self) -> list[str]:
         """返回就绪检查中缺失或不受支持的配置项名称。"""
         return self.model_issues()
+
+    @field_validator("llm_models")
+    @classmethod
+    def validate_model_options(cls, options: list[ModelOption]) -> list[ModelOption]:
+        ids = {option.id for option in options}
+        if "default" in ids or len(ids) != len(options):
+            raise ValueError("LLM_MODELS 标识必须唯一，default 由平台保留")
+        return options
+
+    @property
+    def default_model_option(self) -> ModelOption | None:
+        if not self.llm_model:
+            return None
+        return next(
+            (entry for entry in self.llm_models if entry.model == self.llm_model and entry.review),
+            ModelOption(id="default", model=self.llm_model, label=self.llm_model[:80]),
+        )
+
+    def model_options(self) -> list[ModelOption]:
+        default = self.default_model_option
+        if default is None:
+            return []
+        return [default, *(entry for entry in self.llm_models if entry.id != default.id)]
+
+    def resolve_model_id(self, model_id: str | None) -> str | None:
+        if model_id is None:
+            default = self.default_model_option
+            return default.id if default else None
+        if not any(model_id == entry.id for entry in self.model_options()):
+            raise AppError("MODEL_SELECTION_INVALID", "所选模型不可用，请重新选择", 422)
+        return model_id
 
     def model_issues(self) -> list[str]:
         """检查聊天模型配置，不要求知识库可用。"""

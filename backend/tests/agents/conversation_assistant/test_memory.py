@@ -9,6 +9,7 @@ import pytest
 from langgraph.checkpoint.memory import InMemorySaver
 
 from app.core.errors import AppError
+from app.runtime.agent_runtime import AgentContext
 from app.schemas.conversation_turn import (
     ConversationTurnInput,
     ConversationTurnResources,
@@ -58,7 +59,7 @@ class Model:
 async def call(adapter, turn, *, reader=None):
     async def missing(refs):
         raise AppError("MATERIAL_NOT_FOUND", "会话材料不存在", 404)
-    return await adapter.invoke(turn.model_dump(), SimpleNamespace(
+    return await adapter.invoke(turn.model_dump(), AgentContext(
         agent_id=turn.agent_id, invocation_id=str(uuid4()), on_event=None,
         resources=ConversationTurnResources(reader or missing),
     ))
@@ -175,7 +176,7 @@ def test_review_resolves_older_paste_by_id():
         model, calls = Model(), []
         original = "# 制度\n第一条  完整原文" + "依据" * 5000
 
-        async def child(agent_id, payload):
+        async def child(agent_id, payload, *, model_id):
             calls.append(payload)
             return SimpleNamespace(invocation_id="child", output="# 审核报告")
 
@@ -271,7 +272,7 @@ def test_summary_receives_review_excerpt_and_material_references():
     async def scenario():
         model = CaptureSummary()
 
-        async def child(agent_id, payload):
+        async def child(agent_id, payload, *, model_id):
             return SimpleNamespace(invocation_id="child", output="关键风险" * 2000)
 
         adapter, _ = build(model, child)

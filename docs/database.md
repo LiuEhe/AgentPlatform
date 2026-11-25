@@ -21,7 +21,7 @@
 
 ## 初始化
 
-**仅用于新环境。** 已有业务表不能重复初始化；当前结构为 v4，没有旧版数据升级或兼容入口。
+**仅用于新环境。** 当前初始化结构为 v4，已有 v4 库通过下方增量脚本增加模型记录。
 
 1. 在 PostgreSQL 的 `postgres` 管理库执行 [create_databases.sql](../backend/database/create_databases.sql)，创建应用库和测试库。
 2. 配置 `backend/.env`，确认 `DATABASE_URL` 指向目标应用库。
@@ -36,6 +36,10 @@ uv run python -m scripts.manage_users initialize
 推荐用管理命令完成初始化。直接执行 `schema_v4.sql` 会写入开发/测试默认管理员账号；管理命令会将其替换为现场输入的密码，且一并创建官方检查点表。
 
 初始化先执行官方 `setup()`，再用业务事务建表并设置密码。两步并非一个原子事务：若失败后只残留官方表，可重试；已有业务表或未知表时拒绝初始化。旧环境需另建空库，或经明确批准后重建，不能直接覆盖原数据。
+
+### 已有 v4 库增加模型记录
+
+停止后端并备份目标应用库。在已核对的 v4 应用库执行一次 [add_run_model_id.sql](../backend/database/add_run_model_id.sql)，再用新代码启动。启动时会检查该字段。脚本可重跑，历史记录的模型 ID 为 NULL，原会话及附件保留。
 
 ### 补建官方检查点表
 
@@ -78,7 +82,7 @@ VALUES (
 | --- | --- | --- |
 | 业务表 | 用户、登录、会话、消息、执行状态、完整审核结果与附件引用 | [身份仓储](../backend/app/infrastructure/identity/postgres_store.py)、[会话仓储](../backend/app/infrastructure/conversation/postgres_store.py) |
 | 官方检查点表 | 图的短期消息、摘要、待补参数 | [检查点资源](../backend/app/infrastructure/conversation/checkpoints.py) |
-| 附件目录 | `<DOCUMENTS_DIR>/<agent_id>/<session_id>/<file_id>/source.docx` 和 `content.md` | [文件存储](../backend/app/infrastructure/documents/local_file_store.py) |
+| 附件目录 | `<DOCUMENTS_DIR>/<agent_id>/<session_id>/<file_id>/source.<格式>`、`content.md`，PDF 另有 `pdf.json` 页状态 | [文件存储](../backend/app/infrastructure/documents/local_file_store.py) |
 | 头像目录 | `<AVATARS_DIR>/<user_id>/<uuid>.png`，通过受保护接口读取 | [头像存储](../backend/app/infrastructure/identity/avatar_store.py) |
 | 进程内存 | 活动任务、通知、SSE 临时文本与锁 | [活动资源](../backend/app/infrastructure/conversation/active_runs.py) |
 
@@ -191,6 +195,7 @@ VALUES (
 | `run_id` | uuid | 否 | 执行标识，主键 |
 | `session_id` | uuid | 否 | 所属业务会话，外键指向 `chat_sessions.session_id` |
 | `client_message_id` | varchar(128) | 否 | 客户端生成的请求标识，重试同一请求时保持不变 |
+| `model_id` | varchar(64) | 是 | 入队时锁定的模型目录标识，旧运行为空 |
 | `status` | text | 否 | 执行状态：`queued`（排队）、`running`（执行）、`succeeded`（成功）、`failed`（失败）、`cancelled`（取消） |
 | `error_code` | text | 是 | 失败错误码，见[错误码说明](errors.md) |
 | `error_message` | text | 是 | 面向用户的安全错误说明 |
@@ -221,7 +226,7 @@ VALUES (
 | `file_id` | uuid | 否 | 文件标识，主键 |
 | `session_id` | uuid | 否 | 所属业务会话，外键指向 `chat_sessions.session_id` |
 | `original_name` | text | 否 | 展示用原文件名，不用于拼接物理路径 |
-| `source_path` | text | 否 | 原始 DOCX 相对附件根目录的路径，唯一且非空 |
+| `source_path` | text | 否 | DOCX、PDF、XLSX 或 PPTX 原件相对附件根目录的路径，唯一且非空 |
 | `content_path` | text | 否 | 解析 Markdown 相对附件根目录的路径，唯一且非空 |
 | `size_bytes` | bigint | 否 | 原件字节数，必须大于 0 |
 | `content_chars` | integer | 否 | 解析正文字数，不能为负数 |

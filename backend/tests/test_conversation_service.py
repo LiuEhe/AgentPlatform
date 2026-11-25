@@ -28,7 +28,7 @@ class Runtime:
         self.gate = gate
         self.entered = asyncio.Event()
 
-    async def invoke(self, agent_id, payload, *, on_event=None, resources=None):
+    async def invoke(self, agent_id, payload, *, on_event=None, resources=None, model_id=None):
         self.calls.append((agent_id, payload))
         self.entered.set()
         refs = tuple(
@@ -58,7 +58,9 @@ def test_delete_failure_boundaries_and_retry(actor, monkeypatch, phase, code):
         service = await make_service()
         service.runtime = None
         sid = (await service.create(actor)).session_id
-        staged = service._files.stage("conversation_assistant", sid, str(uuid4()), b"docx", "body")
+        staged = service._files.stage(
+            "conversation_assistant", sid, str(uuid4()), b"docx", "body", document_format="docx",
+        )
         paths = service._files.publish(staged)
         original_delete = service._store.delete_session
         original_inspect = service._store.inspect_deletion
@@ -172,7 +174,7 @@ def test_recovery_after_each_delete_boundary(actor, committed):
         service = await make_service()
         sid = (await service.create(actor)).session_id
         paths = service._files.publish(service._files.stage(
-            "conversation_assistant", sid, str(uuid4()), b"docx", "body"
+            "conversation_assistant", sid, str(uuid4()), b"docx", "body", document_format="docx",
         ))
         service._files.write_deletion_intent("conversation_assistant", sid, str(actor.user.user_id))
         if committed:
@@ -195,7 +197,7 @@ def test_delete_unknown_uuid_does_not_remove_untracked_directory(actor):
         service = await make_service()
         sid = str(uuid4())
         paths = service._files.publish(service._files.stage(
-            "conversation_assistant", sid, str(uuid4()), b"keep", "body"
+            "conversation_assistant", sid, str(uuid4()), b"keep", "body", document_format="docx",
         ))
         await service.delete(actor, sid)
         assert (service._files.root / paths.source_path).read_bytes() == b"keep"
@@ -245,7 +247,9 @@ def test_stream_snapshot_delta_reconnect_and_multiple_readers_share_one_task(act
         first, finish = asyncio.Event(), asyncio.Event()
 
         class StreamingRuntime(Runtime):
-            async def invoke(self, agent_id, payload, *, on_event=None, resources=None):
+            async def invoke(
+                self, agent_id, payload, *, on_event=None, resources=None, model_id=None,
+            ):
                 self.calls.append((agent_id, payload))
                 on_event(AgentEvent("stage", "正在生成回答"))
                 on_event(AgentEvent("text_delta", "你"))
@@ -292,7 +296,9 @@ def test_stream_delta_arrives_before_completion_and_cancel_wakes_reader(actor):
         emitted, finish = asyncio.Event(), asyncio.Event()
 
         class StreamingRuntime(Runtime):
-            async def invoke(self, agent_id, payload, *, on_event=None, resources=None):
+            async def invoke(
+                self, agent_id, payload, *, on_event=None, resources=None, model_id=None,
+            ):
                 await emitted.wait()
                 on_event(AgentEvent("text_delta", "第一段"))
                 await finish.wait()
@@ -326,7 +332,9 @@ def test_stream_delta_arrives_before_completion_and_cancel_wakes_reader(actor):
 def test_stream_capacity_failure_releases_partial_text_and_wakes_subscriber(actor):
     async def scenario():
         class OverflowRuntime(Runtime):
-            async def invoke(self, agent_id, payload, *, on_event=None, resources=None):
+            async def invoke(
+                self, agent_id, payload, *, on_event=None, resources=None, model_id=None,
+            ):
                 on_event(AgentEvent("text_delta", "x" * 30))
                 on_event(AgentEvent("text_delta", "x" * 100))
 
@@ -1126,10 +1134,10 @@ def test_cancel_waits_for_file_thread_and_cleans_only_its_upload(actor,
         loop = asyncio.get_running_loop()
         original = getattr(service._files, operation)
 
-        def blocked(*args):
+        def blocked(*args, **kwargs):
             loop.call_soon_threadsafe(entered.set)
             assert release.wait(5)
-            return original(*args)
+            return original(*args, **kwargs)
 
         monkeypatch.setattr(service._files, operation, blocked)
         upload = asyncio.create_task(

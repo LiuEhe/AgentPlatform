@@ -50,6 +50,17 @@ class PostgresConversationStore(BaseDatabase):
         super().__init__(database)
         self.identities = IdentityStore(database)
 
+    async def assert_schema(self):
+        if not await self.fetchval(
+            """SELECT EXISTS (
+                SELECT 1 FROM pg_attribute WHERE attrelid=to_regclass('runs')
+                AND attname='model_id' AND NOT attisdropped
+            )"""
+        ):
+            raise AppError(
+                "STORAGE_SCHEMA_INVALID", "会话数据库缺少模型记录字段，请先执行数据库升级", 503,
+            )
+
     @staticmethod
     def _summary(row):
         return ChatSessionSummary(
@@ -141,11 +152,12 @@ class PostgresConversationStore(BaseDatabase):
         message_id=None,
     ):
         rows = await conn.fetch(
-            """SELECT m.*, c.call_id, c.agent_id, c.agent_name, c.invocation_id,
+            """SELECT m.*, r.model_id, c.call_id, c.agent_id, c.agent_name, c.invocation_id,
                       c.output_type, c.output,
                       ARRAY(SELECT file_id::text FROM message_files d
                             WHERE d.message_id=m.message_id ORDER BY position) AS file_ids
                FROM messages m
+               JOIN runs r ON r.session_id=m.session_id AND r.run_id=m.run_id
                LEFT JOIN agent_calls c ON c.message_id=m.message_id
                WHERE m.session_id=$1 AND ($2::uuid IS NULL OR m.run_id=$2)
                  AND ($3::bigint IS NULL OR m.sequence < $3)
@@ -168,6 +180,7 @@ class PostgresConversationStore(BaseDatabase):
                 role=row["role"],
                 content=row["content"],
                 run_id=str(row["run_id"]),
+                model_id=row["model_id"],
                 created_at=row["created_at"],
                 file_ids=tuple(row["file_ids"]),
                 agent_call=ChildAgentResult(
@@ -397,7 +410,9 @@ class PostgresConversationStore(BaseDatabase):
         user = next(m for m in messages if m.role == "user")
         return SessionRun(
             run_id=str(row["run_id"]),
-            request=SessionSubmission(row["client_message_id"], user.content, user.file_ids),
+            request=SessionSubmission(
+                row["client_message_id"], user.content, user.file_ids, row["model_id"],
+            ),
             status=row["status"],
             stage="已完成" if row["status"] == "succeeded" else row["error_message"] or "等待处理",
             message=next((m for m in messages if m.role == "assistant"), None),
@@ -419,7 +434,7 @@ class PostgresConversationStore(BaseDatabase):
             len(m.content) + (len(m.agent_call.output) if m.agent_call else 0) for m in messages
         )
 
-    async def submit(self, actor, session_id, request, *, allow_create=True):
+    async def submit(self, actor, session_id, request, *, allow_create=True, resolve_model_id=None):
         validate_text(request.content, request.client_message_id)
         async with self.transaction(write=True) as conn:
             row = await self._session(conn, actor, session_id, lock=True)
@@ -433,7 +448,12 @@ class PostgresConversationStore(BaseDatabase):
             )
             if existing:
                 run = await self._run(conn, session_id, str(existing))
-                if run.request != request:
+                previous = run.request
+                if (
+                    previous.content != request.content
+                    or previous.file_ids != request.file_ids
+                    or (request.model_id is not None and previous.model_id != request.model_id)
+                ):
                     raise AppError("MESSAGE_CONFLICT", "消息标识已用于其他内容", 409)
                 return SubmissionResult(run, False)
             if not allow_create:
@@ -455,15 +475,17 @@ class PostgresConversationStore(BaseDatabase):
             if any(doc not in documents for doc in request.file_ids):
                 raise AppError("MATERIAL_NOT_FOUND", "会话材料不存在", 404)
             run_id, message_id = uuid4(), uuid4()
+            model_id = resolve_model_id(request.model_id) if resolve_model_id else request.model_id
             await conn.execute(
                 (
                     "INSERT INTO "
-                    "runs(run_id,session_id,client_message_id,status) "
-                    "VALUES($1,$2,$3,'queued')"
+                    "runs(run_id,session_id,client_message_id,status,model_id) "
+                    "VALUES($1,$2,$3,'queued',$4)"
                 ),
                 run_id,
                 identifier(session_id),
                 request.client_message_id,
+                model_id,
             )
             await conn.execute(
                 (

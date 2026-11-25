@@ -67,17 +67,21 @@ class PandocRunner:
             raise AppError("DOCUMENT_EXPORT_UNAVAILABLE", "文档转换程序不可用", 503) from exc
 
     async def run(
-        self, data: bytes, *, source_format: Literal["gfm", "json"],
-        target_format: Literal["json", "docx"], deadline: float,
+        self, data: bytes, *, source_format: Literal["gfm", "json", "pptx"],
+        target_format: Literal["json", "docx", "gfm"], deadline: float,
     ) -> bytes:
         if self._closed or self._binary is None:
             raise AppError("DOCUMENT_EXPORT_UNAVAILABLE", "文档转换服务不可用", 503)
-        if (source_format, target_format) not in {("gfm", "json"), ("json", "docx")}:
+        if (source_format, target_format) not in {
+            ("gfm", "json"), ("json", "docx"), ("pptx", "json"), ("json", "gfm"),
+        }:
             raise AppError("DOCUMENT_EXPORT_FAILED", "文档转换格式无效", 500)
         args = [str(self._binary), f"--from={source_format}", f"--to={target_format}",
                 "--sandbox", "--fail-if-warnings"]
         if target_format == "docx":
             args.extend(["-o", "-"])
+        elif target_format == "gfm":
+            args.append("--wrap=none")
         return await self._execute(args, data, deadline)
 
     async def _execute(self, args: list[str], data: bytes, deadline: float) -> bytes:
