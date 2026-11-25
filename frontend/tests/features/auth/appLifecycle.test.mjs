@@ -4,10 +4,35 @@ import { test, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import * as vue from 'vue'
 import App from '../../../src/App.vue'
+import { installAuthRouting, router } from '../../../src/router'
 
 const dependencies = vi.hoisted(() => ({ route: undefined, auth: undefined }))
 vi.mock('vue-router', async original => ({ ...await original(), useRoute: () => dependencies.route }))
 vi.mock('../../../src/features/auth/useAuth', async original => ({ ...await original(), useAuth: () => dependencies.auth }))
+
+test('direct home navigation resolves while the initial identity request is pending', async () => {
+  const phase = vue.ref('unknown')
+  let finish
+  const pendingIdentity = new Promise(resolve => { finish = resolve })
+  const auth = {
+    phase,
+    user: vue.ref(null),
+    bootstrap: vi.fn(() => {
+      phase.value = 'checking'
+      return pendingIdentity
+    }),
+  }
+  installAuthRouting(auth)
+  const navigation = router.push('/')
+  try {
+    await vi.waitFor(() => assert.equal(router.currentRoute.value.name, 'agent-home'), { timeout: 300 })
+    assert.equal(phase.value, 'checking')
+    assert.equal(auth.bootstrap.mock.calls.length, 1)
+  } finally {
+    finish()
+    await navigation
+  }
+})
 
 test('same login keeps assistant drafts across public navigation; new epoch destroys them', async () => {
   const route = vue.reactive({ name: 'agent-conversation', meta: { private: true } })

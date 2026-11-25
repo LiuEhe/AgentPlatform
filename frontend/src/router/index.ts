@@ -52,7 +52,10 @@ export const router = createRouter({
 
 export function installAuthRouting(auth: AuthController) {
   router.beforeEach(async to => {
-    if (auth.phase.value === 'unknown') await auth.bootstrap()
+    if (auth.phase.value === 'unknown') {
+      const bootstrap = auth.bootstrap()
+      if (to.meta.private) await bootstrap
+    }
     if (!to.meta.private) return true
     if (['unconfirmed', 'checking'].includes(auth.phase.value)) return true
     if (!auth.user.value) return { name: 'login', replace: true }

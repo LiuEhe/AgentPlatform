@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test, vi } from 'vitest'
 import * as client from '../../src/api/client'
+import { listAgents } from '../../src/api/agents'
 
 function load() {
   vi.stubEnv('VITE_API_BASE_URL', '')
@@ -43,4 +44,27 @@ test('public login errors stay at the form; bound auth errors use the current-ti
     await assert.rejects(f.apiRequest('/private'))
     assert.equal(f.handled(),1)
   } finally {global.fetch=previous}
+})
+
+test('a stalled public agent directory reports a retryable timeout', async () => {
+  load()
+  const controller = new AbortController()
+  const deadline = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(controller.signal)
+  const previous = global.fetch
+  global.fetch = async (url, init) => {
+    assert.equal(url, '/api/v1/agents')
+    assert.equal(init.signal, controller.signal)
+    assert.equal(init.headers.has('X-Auth-Session-ID'), false)
+    return new Promise((_, reject) => {
+      init.signal.addEventListener('abort', () => reject(init.signal.reason), { once: true })
+    })
+  }
+  try {
+    const failure = assert.rejects(listAgents(), /智能体目录请求超时/)
+    controller.abort(new DOMException('Deadline expired', 'TimeoutError'))
+    await failure
+  } finally {
+    deadline.mockRestore()
+    global.fetch = previous
+  }
 })
