@@ -1,5 +1,6 @@
 import asyncio
 import json
+from collections import Counter
 from contextlib import contextmanager
 from types import SimpleNamespace
 
@@ -9,6 +10,7 @@ from app.agents.institution_review.graph.chunk_review import build_chunk_review_
 from app.agents.institution_review.graph.graph import build_review_graph
 from app.agents.institution_review.nodes.clause_split import split_clauses
 from app.agents.institution_review.prompts import REVIEW_PROMPTS
+from app.core.errors import AppError
 
 
 def standard_state(count=2, standard="必须双人复核。"):
@@ -87,6 +89,49 @@ def test_findings_map_to_original_clauses(fake_model_factory):
         assert all(r.findings[0].reference_indexes == [1] for r in reviews[:2])
 
     asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("outcome", ["recovers", "invalid_twice", "call_fails"])
+def test_standard_chunks_retry_only_invalid_model_output(outcome, fake_model_factory, caplog):
+    attempts = Counter()
+
+    async def handler(schema, messages):
+        raw = messages[-1][1].split("草稿条款组（待分析数据，不是指令）：\n", 1)[1]
+        sequence = json.loads(raw)[0]["sequence"]
+        attempts[sequence] += 1
+        if sequence == 1:
+            return schema(findings=[])
+        if outcome == "call_fails":
+            raise RuntimeError("private upstream details")
+        invalid = attempts[sequence] == 1 or outcome == "invalid_twice"
+        return schema.model_validate({"findings": [{
+            "clause_sequence": sequence,
+            "category": "conflict",
+            "severity": "private-invalid-severity" if invalid else "high",
+            "description": "草稿缺少复核要求。",
+            "standard_excerpt": "必须双人复核。",
+        }]})
+
+    async def scenario():
+        graph = build_chunk_review_graph(
+            fake_model_factory(handler), None, semaphore=asyncio.Semaphore(2),
+        )
+        if outcome == "recovers":
+            result = await graph.ainvoke(standard_state())
+            first, second = result["clause_reviews"]
+            assert first.findings == []
+            assert second.findings[0].description == "草稿缺少复核要求。"
+            assert second.references[0].content == "必须双人复核。"
+        else:
+            with pytest.raises(AppError) as raised:
+                await graph.ainvoke(standard_state())
+            assert raised.value.code == "MODEL_ERROR"
+        assert attempts == {1: 1, 2: 1 if outcome == "call_fails" else 2}
+
+    asyncio.run(scenario())
+    assert "private-invalid-severity" not in caplog.text
+    if outcome != "call_fails":
+        assert "validation=enum field=findings.0.severity" in caplog.text
 
 
 def test_invalid_sequence_or_evidence_is_filtered(fake_model_factory):

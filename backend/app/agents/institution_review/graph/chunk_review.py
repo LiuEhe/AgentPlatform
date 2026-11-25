@@ -5,7 +5,7 @@ import asyncio
 from langchain_core.language_models.chat_models import BaseChatModel
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
-from langgraph.types import Send
+from langgraph.types import RetryPolicy, Send
 
 from app.agents.institution_review.graph.state import (
     ChunkReviewInput,
@@ -13,6 +13,7 @@ from app.agents.institution_review.graph.state import (
     ChunkReviewState,
     ChunkWorkerState,
 )
+from app.agents.institution_review.nodes._llm import ReviewOutputFormatError
 from app.agents.institution_review.nodes.clause_review import (
     chunks_match_clauses,
     collect_chunk_reviews,
@@ -88,6 +89,7 @@ def build_chunk_review_graph(
         "review_standard_chunk",
         create_standard_chunk_worker(model, semaphore=semaphore, observer=observer),
         input_schema=ChunkWorkerState,
+        retry_policy=RetryPolicy(max_attempts=2, retry_on=ReviewOutputFormatError),
     )
     graph.add_node("collect_chunk_reviews", collect_chunk_reviews)
     graph.add_edge(START, "dispatch_chunks")

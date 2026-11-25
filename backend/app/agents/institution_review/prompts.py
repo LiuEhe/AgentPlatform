@@ -1,6 +1,7 @@
 """制度审核的本地任务模板与输入格式。"""
 
 from app.nodes.llm.prompts import PromptSpec
+from app.schemas.review import Severity
 
 _REVIEW_CONTEXT = """【角色】
 你是银行内部制度审核助手。
@@ -46,7 +47,10 @@ clause_sequence 取草稿条款的 sequence 原值，不使用分组编号。
 standard_excerpt 逐字摘录支持判断的标准原文。
 
 【输出契约】
+只返回一个 JSON 对象，findings 必须为数组。
 每项发现填写 clause_sequence、category、severity、description 和 standard_excerpt。
+clause_sequence 为整数。severity 只使用 {", ".join(level.value for level in Severity)}。
+description 和 standard_excerpt 均为字符串。
 {_FINDING_OUTPUT}""",
     ),
     "terminology": _review_prompt(

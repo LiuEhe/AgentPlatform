@@ -61,7 +61,7 @@ uv run uvicorn app.main:create_app --factory --reload --loop app.infrastructure.
 
 草稿与标准分别受文件和字符上限约束。字符数不等于模型 Token 数，模型上下文或额度不足时明确报错；通过条款不列入问题汇总，模型或检索失败不会当作通过。
 
-独立审核图未配置节点重试或持久恢复，重新提交会从头执行。取消会清理本进程任务并释放额度，但不保证供应商停止远端计算或计费。
+标准文档审核的条款组遇到模型结构化输出校验失败时，使用 LangGraph RetryPolicy 只重试该组一次。第二次仍失败时返回审核错误。独立审核重新提交会从头执行。取消会清理本进程任务并释放额度，供应商侧的远端计算和计费按其规则处理。
 
 其他入口：`GET /api/v1/agents` 返回目录；`GET /api/v1/agents/institution_review/graph` 返回静态流程结构，不表示执行进度。
 

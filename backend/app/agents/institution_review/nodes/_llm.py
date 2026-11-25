@@ -7,9 +7,15 @@ from langchain_core.language_models.chat_models import BaseChatModel
 from pydantic import BaseModel, ValidationError
 
 from app.core.errors import AppError
+from app.core.observability import observation_attributes
 from app.nodes.llm.prompts import PromptSpec, invoke_prompt
 
 logger = logging.getLogger(__name__)
+
+
+class ReviewOutputFormatError(AppError):
+    def __init__(self) -> None:
+        super().__init__("MODEL_ERROR", "模型服务返回格式无效", 502)
 
 
 async def invoke_structured[OutputT: BaseModel](
@@ -25,8 +31,31 @@ async def invoke_structured[OutputT: BaseModel](
         )
         return output_schema.model_validate(result)
     except (OutputParserException, ValidationError) as exc:
-        logger.warning("model_output_invalid schema=%s", output_schema.__name__)
-        raise AppError("MODEL_ERROR", "模型服务返回格式无效", 502) from exc
+        validation = exc if isinstance(exc, ValidationError) else exc.__cause__
+        field_path = "<root>"
+        issue_types = type(exc).__name__
+        if isinstance(validation, ValidationError):
+            issues = validation.errors(
+                include_input=False, include_context=False, include_url=False,
+            )
+            issue_types = ",".join(sorted({issue["type"] for issue in issues}))
+            schema = output_schema.model_json_schema()
+            declared_fields = {
+                field for definition in (schema, *schema.get("$defs", {}).values())
+                for field in definition.get("properties", {})
+            }
+            if issues and issues[0]["loc"]:
+                field_path = ".".join(
+                    str(part) if isinstance(part, int) or part in declared_fields else "?"
+                    for part in issues[0]["loc"]
+                )
+        logger.warning(
+            "model_output_invalid request_id=%s schema=%s validation=%s field=%s",
+            observation_attributes.get().get("request_id"), output_schema.__name__, issue_types,
+            field_path,
+        )
+        # LangGraph logs the retry exception, so keep model output out of its traceback.
+        raise ReviewOutputFormatError() from None
     except Exception as exc:
         logger.warning("model_call_failed error_type=%s", type(exc).__name__)
         raise AppError("MODEL_ERROR", "模型服务调用失败", 502) from exc
