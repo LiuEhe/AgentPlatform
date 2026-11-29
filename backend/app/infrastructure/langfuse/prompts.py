@@ -40,7 +40,8 @@ class LangfusePromptResolver(PromptResolver):
             return ResolvedPrompt(template, spec.name, remote.version, False)
         except Exception as exc:
             logger.warning(
-                "prompt_fallback prompt_name=%s error_type=%s", spec.name, type(exc).__name__
+                "读取远程提示词失败 | 提示词=%s | 异常类型=%s",
+                spec.name, type(exc).__name__,
             )
             if strict:
                 raise ValueError("PROMPT_VERSION_UNAVAILABLE") from None

@@ -149,6 +149,7 @@ class ConversationUploadService:
                 )
                 saved = await self._store.add_file(actor, session_id, metadata)
                 confirmed = True
+                logger.info("会话附件已保存 | 附件 ID=%s", document.id)
                 return saved
         finally:
             if paths and not confirmed:
@@ -158,11 +159,14 @@ class ConversationUploadService:
                     if exc.code == "MATERIAL_NOT_FOUND":
                         await asyncio.to_thread(self._files.discard_published, paths)
                     else:
-                        logger.warning("upload_commit_unconfirmed file_id=%s", document.id)
+                        logger.warning(
+                            "无法确认附件上传记录已保存 | 附件 ID=%s",
+                            document.id,
+                        )
                 except Exception as exc:
                     # An unknown commit outcome must keep the published file.
                     logger.warning(
-                        "upload_commit_unconfirmed file_id=%s error_type=%s",
+                        "无法确认附件上传记录已保存 | 附件 ID=%s | 异常类型=%s",
                         document.id, type(exc).__name__,
                     )
             if staged:

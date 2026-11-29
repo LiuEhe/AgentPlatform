@@ -20,7 +20,8 @@ class LangfuseObservation:
             level = "ERROR" if status == "failed" else "WARNING" if status == "cancelled" else None
             self._span.update(metadata=dict(attributes), level=level)
         except Exception as exc:
-            logger.warning("observation_update_failed error_type=%s", type(exc).__name__)
+            logger.warning("更新追踪节点失败 | 异常类型=%s",
+                           type(exc).__name__)
 
 
 class LangfuseObserver:
@@ -51,7 +52,8 @@ class LangfuseObserver:
                 propagation.__enter__()
                 observation = LangfuseObservation(span)
             except Exception as exc:
-                logger.warning("observation_start_failed error_type=%s", type(exc).__name__)
+                logger.warning("创建追踪节点失败 | 异常类型=%s",
+                               type(exc).__name__)
                 observation = NullObservation()
             try:
                 yield observation
@@ -70,7 +72,8 @@ class LangfuseObserver:
                         manager.__exit__(None, None, None)
                     except Exception as exc:
                         logger.warning(
-                            "observation_close_failed error_type=%s", type(exc).__name__,
+                            "结束追踪节点失败 | 异常类型=%s",
+                            type(exc).__name__,
                         )
             if token is not None:
                 context.detach(token)
@@ -100,7 +103,8 @@ class LangfuseObserver:
                 "metadata": {"agent_id": context.agent_id, "invocation_id": context.invocation_id},
             }
         except Exception as exc:
-            logger.warning("langfuse_callbacks_unavailable error_type=%s", type(exc).__name__)
+            logger.warning("无法启用 Langfuse 回调 | 异常类型=%s",
+                           type(exc).__name__)
             return {}
 
     def shutdown(self):

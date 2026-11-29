@@ -37,7 +37,7 @@ def create_observer(settings, *, exporter=None):
     if not settings.langfuse_enabled:
         return NullObserver()
     if not settings.langfuse_public_key or not settings.langfuse_secret_key:
-        logger.warning("langfuse_not_configured")
+        logger.warning("Langfuse 配置不完整，追踪未启用")
         return NullObserver()
     try:
         from langfuse import Langfuse
@@ -87,7 +87,8 @@ def create_observer(settings, *, exporter=None):
             )
         return LangfuseObserver(client, public)
     except Exception as exc:
-        logger.warning("langfuse_initialize_failed error_type=%s", type(exc).__name__)
+        logger.warning("Langfuse 初始化失败 | 异常类型=%s",
+                       type(exc).__name__)
         return NullObserver()
 
 
@@ -97,4 +98,5 @@ async def shutdown_observer(observer):
         try:
             await asyncio.to_thread(shutdown)
         except Exception as exc:
-            logger.warning("langfuse_shutdown_failed error_type=%s", type(exc).__name__)
+            logger.warning("Langfuse 关闭失败 | 异常类型=%s",
+                           type(exc).__name__)

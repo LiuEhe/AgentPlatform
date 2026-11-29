@@ -29,6 +29,7 @@ def request_id_for(request: Request) -> str:
 
 
 def app_error_response(request: Request, exc: AppError) -> JSONResponse:
+    request.state.error_code = exc.code
     return JSONResponse(
         status_code=exc.status_code,
         headers={"Retry-After": str(exc.retry_after_seconds)}
@@ -54,6 +55,7 @@ def install_error_handlers(app: FastAPI) -> None:
     async def handle_validation_error(
         request: Request, exc: RequestValidationError
     ) -> JSONResponse:
+        request.state.error_code = "VALIDATION_ERROR"
         details: list[dict[str, Any]] = [
             {"field": ".".join(map(str, item["loc"])), "message": item["msg"]}
             for item in exc.errors()
@@ -73,9 +75,9 @@ def install_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(Exception)
     async def handle_unexpected_error(request: Request, exc: Exception) -> JSONResponse:
         logger.error(
-            "unexpected_error request_id=%s error_type=%s",
-            request_id_for(request),
+            "服务端发生未处理的异常 | 异常类型=%s | 请求 ID=%s",
             type(exc).__name__,
+            request_id_for(request),
         )
         return JSONResponse(
             status_code=500,

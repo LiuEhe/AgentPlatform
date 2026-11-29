@@ -4,6 +4,7 @@ import asyncio
 import logging
 import re
 from pathlib import Path
+from time import monotonic
 
 from app.agents.institution_review.adapter import INSTITUTION_REVIEW_AGENT_ID
 from app.agents.institution_review.schemas import ReviewMode
@@ -82,10 +83,12 @@ class ReviewService:
         model_id: str | None = None,
     ) -> str:
         """校验并转换两种模式的文档，然后调用通用运行时。"""
+        started_at = monotonic()
         try:
             mode = ReviewMode(review_mode)
         except ValueError as exc:
             raise AppError("INVALID_REVIEW_INPUT", "审核方式无效", 422) from exc
+        mode_label = "标准文档对比" if mode == ReviewMode.STANDARD_DOCUMENT else "知识库审核"
         if mode == ReviewMode.STANDARD_DOCUMENT:
             if not standard_filename or standard_content is None:
                 raise AppError("STANDARD_DOCUMENT_REQUIRED", "请上传标准文档", 422)
@@ -134,11 +137,11 @@ class ReviewService:
                 raise AppError("AGENT_OUTPUT_INVALID", "制度审核未返回 Markdown 报告", 502)
         except AppError as exc:
             logger.warning(
-                "review_failed code=%s error_type=%s",
+                "制度审核失败 | 方式=%s | 错误码=%s",
+                mode_label,
                 exc.code,
-                type(exc).__name__,
             )
             raise
 
-        logger.info("review_completed markdown_chars=%s", len(markdown))
+        logger.info("制度审核完成，用时 %.1f 秒 | 方式=%s", monotonic() - started_at, mode_label)
         return report

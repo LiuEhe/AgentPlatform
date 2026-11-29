@@ -14,12 +14,20 @@ uv sync --locked
 填写下表中的配置，再按[数据库说明](../docs/database.md#初始化)初始化新环境。已有库不要重复初始化。启动：
 
 ```powershell
-uv run uvicorn app.main:create_app --factory --reload --loop app.infrastructure.conversation.checkpoints:event_loop_factory
+uv run uvicorn app.main:create_app --factory --reload --no-access-log --loop app.infrastructure.conversation.checkpoints:event_loop_factory
 ```
 
 `--reload` 用于开发时自动重启。`--loop` 在 Windows 下选择 Selector，满足 Psycopg 异步驱动要求；其他系统也可使用。
 
 启动后在 `http://127.0.0.1:8000/docs` 查接口参数。`/health/live` 检查进程存活，`/health/ready` 检查模型配置、审核运行时和业务数据库，并分别列出两种审核模式的配置问题。数据库运行权或业务连接不可用时返回 503，探针的数据库查询总时限为 1 秒。
+
+## 日志
+
+应用日志写到 stderr，格式为 `UTC 时间 | 级别 | logger 名称 | 消息`。时间精确到秒，级别左对齐且宽度为 8 个字符。消息从中文结果开始，后面按需附上耗时、运行 ID 或错误码。
+
+`LOG_LEVEL` 默认是 `INFO`，会话任务受理和完成、制度审核和文档导出等业务结果直接显示。会话任务通过运行 ID 串联，耗时包含排队。正常 HTTP 请求明细和 Agent 内部调用可在 `DEBUG` 查看。HTTP `4xx` 记为 `WARNING`，`5xx` 记为 `ERROR`。排查 HTTP 错误时，用响应中的 `request_id` 或 `X-Request-ID` 查找 `请求 ID=…`。请求日志使用路由模板，并在有值时显示错误码和追踪 ID。SSE 的 HTTP 耗时截至响应就绪。
+
+外部 HTTP 客户端的 `httpx`、`httpcore`、`httpx2`、`httpcore2` logger 最低记录 `WARNING`。启动命令用 Uvicorn 0.54.0 的 [`--no-access-log`](https://uvicorn.dev/concepts/logging/#disabling-access-logs) 去掉重复的访问记录，Uvicorn 的启动及故障消息仍显示在终端。
 
 ## 必要配置
 

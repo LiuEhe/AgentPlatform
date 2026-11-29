@@ -49,15 +49,16 @@ async def invoke_structured[OutputT: BaseModel](
                     str(part) if isinstance(part, int) or part in declared_fields else "?"
                     for part in issues[0]["loc"]
                 )
+        request_id = observation_attributes.get().get("request_id")
         logger.warning(
-            "model_output_invalid request_id=%s schema=%s validation=%s field=%s",
-            observation_attributes.get().get("request_id"), output_schema.__name__, issue_types,
-            field_path,
+            "模型输出未通过格式校验 | 字段=%s | 校验类型=%s | 输出结构=%s%s",
+            field_path, issue_types, output_schema.__name__,
+            f" | 请求 ID={request_id}" if request_id else "",
         )
         # LangGraph logs the retry exception, so keep model output out of its traceback.
         raise ReviewOutputFormatError() from None
     except Exception as exc:
-        logger.warning("model_call_failed error_type=%s", type(exc).__name__)
+        logger.warning("模型服务调用失败 | 异常类型=%s", type(exc).__name__)
         raise AppError("MODEL_ERROR", "模型服务调用失败", 502) from exc
 
 
@@ -74,7 +75,7 @@ async def invoke_markdown(
             model, prompt, {"content": content, "source_label": source_label},
         )
     except Exception as exc:
-        logger.warning("model_call_failed error_type=%s", type(exc).__name__)
+        logger.warning("模型服务调用失败 | 异常类型=%s", type(exc).__name__)
         raise AppError("MODEL_ERROR", "模型服务调用失败", 502) from exc
 
     value = getattr(result, "content", result)

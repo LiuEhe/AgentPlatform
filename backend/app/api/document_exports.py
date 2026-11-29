@@ -45,16 +45,12 @@ async def export_document_docx(request: Request) -> Response:
             raise AppError("DOCUMENT_EXPORT_UNAVAILABLE", "文档导出服务不可用", 503)
         artifact = await service.export_docx(payload.markdown, title=payload.title)
     except AppError as exc:
-        logger.warning(
-            "document_export_failed request_id=%s code=%s duration_ms=%s",
-            request_id_for(request), exc.code, round((monotonic() - started) * 1000),
+        logger.debug(
+            "Word 导出失败，用时 %.0f ms | 错误码=%s | 请求 ID=%s",
+            (monotonic() - started) * 1000, exc.code, request_id_for(request),
         )
         raise
-    logger.info(
-        "document_export_completed request_id=%s duration_ms=%s input_chars=%s output_bytes=%s",
-        request_id_for(request), round((monotonic() - started) * 1000),
-        len(payload.markdown), len(artifact.content),
-    )
+    logger.info("Word 文档已生成，用时 %.0f ms", (monotonic() - started) * 1000)
     return Response(
         content=artifact.content, media_type=artifact.media_type,
         headers={

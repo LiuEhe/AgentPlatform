@@ -7,10 +7,10 @@ from datetime import UTC, datetime
 from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Request
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import Response
 from pydantic import ValidationError
 
-from app.core.errors import AppError, request_id_for
+from app.core.errors import AppError, app_error_response
 from app.schemas.identity import LoginRequest, PasswordRequest, RegisterRequest
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -157,11 +157,7 @@ def install_auth_guard(app):
                         )
             response = await call_next(request)
         except AppError as exc:
-            response = JSONResponse(status_code=exc.status_code, content={"error": {
-                "code": exc.code, "message": exc.message, "request_id": request_id_for(request),
-            }})
-            if exc.retry_after_seconds is not None:
-                response.headers["Retry-After"] = str(exc.retry_after_seconds)
+            response = app_error_response(request, exc)
         response.headers["Cache-Control"] = "no-store"
         vary = response.headers.get("Vary", "")
         response.headers["Vary"] = vary + ", Cookie" if vary else "Cookie"

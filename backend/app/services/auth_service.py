@@ -28,7 +28,7 @@ class AuthService:
                            retry_after_seconds=remaining)
         encoded = await self.passwords.hash(password)
         user = await self.store.register_user(normalize_username(username), display_name, encoded)
-        logger.info("identity_event operation=register target=%s", user.user_id)
+        logger.info("用户注册成功 | 用户 ID=%s", user.user_id)
         return user
 
     async def authenticate(self, cookie_token):
@@ -51,7 +51,7 @@ class AuthService:
         )
         if record is None or not verification.valid or record.identity.status != "active":
             self.limits.failed_login(source_ip, username)
-            logger.info("identity_event operation=login_failed")
+            logger.debug("登录验证失败")
             raise AppError("INVALID_CREDENTIALS", "用户名或密码错误", 401)
         old_id = None
         if old_token:
@@ -68,7 +68,7 @@ class AuthService:
             replacement_hash=verification.replacement_hash,
         )
         self.limits.succeeded_login(source_ip, username)
-        logger.info("identity_event operation=login target=%s", record.identity.user_id)
+        logger.info("用户登录成功 | 用户 ID=%s", record.identity.user_id)
         return LoginGrant(context, cookie_token)
 
     async def logout(self, actor):
@@ -77,7 +77,7 @@ class AuthService:
         except AppError as exc:
             if exc.code != "AUTH_REQUIRED":
                 raise
-        logger.info("identity_event operation=logout actor=%s", actor.user.user_id)
+        logger.info("用户退出登录 | 用户 ID=%s", actor.user.user_id)
 
     async def change_password(self, actor, current_password, new_password):
         record = await self.store.find_user(actor.user.username)
@@ -89,4 +89,4 @@ class AuthService:
             raise AppError("PASSWORD_INVALID", "新密码不能与当前密码相同", 422)
         encoded = await self.passwords.hash(new_password)
         await self.store.change_password(actor, record.password_hash, encoded)
-        logger.info("identity_event operation=password_change actor=%s", actor.user.user_id)
+        logger.info("用户已修改密码 | 用户 ID=%s", actor.user.user_id)

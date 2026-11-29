@@ -62,7 +62,8 @@ def _ocr_engine():
             raise FileNotFoundError
         return rapidocr.RapidOCR(params=params)
     except Exception as exc:
-        logger.warning("pdf_ocr_initialization_failed type=%s", type(exc).__name__)
+        logger.warning("PDF 文字识别初始化失败 | 异常类型=%s",
+                       type(exc).__name__)
         raise DocumentParseError("DOCUMENT_PARSER_UNAVAILABLE", "本地 PDF OCR 不可用") from exc
 
 
@@ -92,7 +93,7 @@ def _read_page(page, image_type) -> tuple[str, bool, bool]:
     except DocumentParseError:
         raise
     except Exception as exc:
-        logger.warning("pdf_page_ocr_failed type=%s", type(exc).__name__)
+        logger.warning("PDF 页面文字识别失败 | 异常类型=%s", type(exc).__name__)
         return text, False, True
     if not ocr or (text and sum(char.isalnum() for char in ocr) <= visible_chars):
         return text, False, True

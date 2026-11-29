@@ -39,8 +39,8 @@ def test_logs_ragflow_business_code_without_response_content(caplog) -> None:
         asyncio.run(retrieve())
 
     assert raised.value.code == "RAGFLOW_ERROR"
-    assert "upstream_code=102" in caplog.text
-    assert "data_type=dict" in caplog.text
+    assert "知识检索服务返回业务错误 | 上游错误码=102" in caplog.text
+    assert "数据类型=dict" in caplog.text
     assert "private response detail" not in caplog.text
     assert "private chunk content" not in caplog.text
     assert "private query text" not in caplog.text
@@ -63,7 +63,7 @@ def test_logs_invalid_chunks_type_without_chunk_value(caplog) -> None:
         asyncio.run(retrieve())
 
     assert raised.value.code == "RAGFLOW_ERROR"
-    assert "chunks_type=str" in caplog.text
-    assert "data_type=dict" in caplog.text
+    assert "片段类型=str" in caplog.text
+    assert "数据类型=dict" in caplog.text
     assert "private malformed value" not in caplog.text
     assert "private query text" not in caplog.text

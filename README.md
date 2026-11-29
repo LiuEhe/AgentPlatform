@@ -35,7 +35,7 @@ uv sync --locked
 **3. 启动后端。** 仍在 `backend/`：
 
 ```powershell
-uv run uvicorn app.main:create_app --factory --reload --loop app.infrastructure.conversation.checkpoints:event_loop_factory
+uv run uvicorn app.main:create_app --factory --reload --no-access-log --loop app.infrastructure.conversation.checkpoints:event_loop_factory
 ```
 
 保留 `--loop` 参数：它在 Windows 下选择 PostgreSQL 异步驱动需要的事件循环，其他系统也可使用。

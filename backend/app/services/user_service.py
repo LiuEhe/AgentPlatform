@@ -53,7 +53,8 @@ class UserService:
             try:
                 await self._settle(task)
             except Exception as exc:
-                logger.warning("avatar_work_cancelled error_type=%s", type(exc).__name__)
+                logger.warning("取消时头像文件操作失败 | 异常类型=%s",
+                               type(exc).__name__)
             raise
 
     async def _discard_avatar(self, path):
@@ -61,7 +62,7 @@ class UserService:
             try:
                 await self._file_work(self.avatars.discard, path)
             except (AppError, OSError):
-                logger.warning("identity_event operation=avatar_cleanup_failed")
+                logger.warning("头像文件清理失败")
 
     async def upload_avatar(self, actor, filename, content):
         path = None
@@ -74,7 +75,10 @@ class UserService:
                 try:
                     path = await self._settle(worker)
                 except Exception as exc:
-                    logger.warning("avatar_publish_cancelled error_type=%s", type(exc).__name__)
+                    logger.warning(
+                        "取消时头像文件写入失败 | 异常类型=%s",
+                        type(exc).__name__,
+                    )
                 raise
             result = await self.store.replace_avatar(actor, path, state=state)
         except BaseException:
@@ -110,13 +114,13 @@ class UserService:
         user = await self.store.create_user(
             actor, username, display_name, await self.passwords.hash(temporary_password),
         )
-        logger.info("identity_event operation=create_user actor=%s target=%s",
+        logger.info("管理员已创建用户 | 管理员 ID=%s | 用户 ID=%s",
                     actor.user.user_id, user.user_id)
         return user
 
     async def set_status(self, actor, target_user_id, status):
         user = await self.store.set_status(actor, target_user_id, status)
-        logger.info("identity_event operation=set_status actor=%s target=%s status=%s",
+        logger.info("管理员已更新账号状态 | 管理员 ID=%s | 用户 ID=%s | 状态=%s",
                     actor.user.user_id, target_user_id, status)
         return user
 
@@ -124,7 +128,7 @@ class UserService:
         await self.store.reset_password(
             actor, target_user_id, await self.passwords.hash(temporary_password),
         )
-        logger.info("identity_event operation=password_reset actor=%s target=%s",
+        logger.info("管理员已重置密码 | 管理员 ID=%s | 用户 ID=%s",
                     actor.user.user_id, target_user_id)
 
     async def list_users(self, actor, *, limit=20, cursor=None):

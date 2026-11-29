@@ -194,7 +194,9 @@ class DocumentExportService:
             await self._runner.initialize()
             self._available = True
         except AppError:
-            logger.warning("document_export_unavailable code=DOCUMENT_EXPORT_UNAVAILABLE")
+            logger.warning(
+                "Word 导出服务不可用 | 错误码=DOCUMENT_EXPORT_UNAVAILABLE"
+            )
 
     async def export_docx(
         self, markdown: str, *, title: str = "制度审核报告",

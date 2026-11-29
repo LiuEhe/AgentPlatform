@@ -131,7 +131,7 @@ def test_standard_chunks_retry_only_invalid_model_output(outcome, fake_model_fac
     asyncio.run(scenario())
     assert "private-invalid-severity" not in caplog.text
     if outcome != "call_fails":
-        assert "validation=enum field=findings.0.severity" in caplog.text
+        assert "模型输出未通过格式校验 | 字段=findings.0.severity | 校验类型=enum" in caplog.text
 
 
 def test_invalid_sequence_or_evidence_is_filtered(fake_model_factory):

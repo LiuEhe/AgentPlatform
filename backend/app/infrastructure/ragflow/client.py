@@ -79,21 +79,23 @@ class RagFlowClient:
             raise AppError("RAGFLOW_TIMEOUT", "知识检索服务响应超时", 503) from exc
         except httpx.HTTPStatusError as exc:
             logger.warning(
-                "ragflow_http_error status_code=%s",
+                "知识检索服务返回 HTTP 错误 | 状态码=%s",
                 exc.response.status_code,
             )
             raise AppError("RAGFLOW_ERROR", "知识检索服务请求失败", 502) from exc
         except (httpx.HTTPError, ValueError) as exc:
-            logger.warning("ragflow_response_unreadable error_type=%s", type(exc).__name__)
+            logger.warning("无法读取知识检索响应 | 异常类型=%s",
+                           type(exc).__name__)
             raise AppError("RAGFLOW_ERROR", "无法读取知识检索服务响应", 502) from exc
 
         if not isinstance(payload, dict):
-            logger.warning("ragflow_response_invalid payload_type=%s", type(payload).__name__)
+            logger.warning("知识检索响应格式无效 | 响应类型=%s",
+                           type(payload).__name__)
             raise AppError("RAGFLOW_ERROR", "知识检索服务返回错误", 502)
         code = payload.get("code")
         if code != 0:
             logger.warning(
-                "ragflow_business_error upstream_code=%s upstream_code_type=%s data_type=%s",
+                "知识检索服务返回业务错误 | 上游错误码=%s | 错误码类型=%s | 数据类型=%s",
                 _safe_business_code(code),
                 type(code).__name__,
                 type(payload.get("data")).__name__,
@@ -106,7 +108,7 @@ class RagFlowClient:
             raw_chunks = list(raw_chunks.values())
         if not isinstance(raw_chunks, list):
             logger.warning(
-                "ragflow_chunks_invalid data_type=%s chunks_type=%s",
+                "知识检索结果片段格式无效 | 数据类型=%s | 片段类型=%s",
                 type(data).__name__,
                 type(raw_chunks).__name__,
             )

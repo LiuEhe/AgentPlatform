@@ -3,6 +3,7 @@
 import asyncio
 import logging
 from collections.abc import AsyncIterator
+from time import monotonic
 from uuid import uuid4
 
 from app.core.errors import AppError
@@ -107,6 +108,7 @@ class ConversationRunService:
                     task = asyncio.create_task(self._execute(actor.user.user_id, session_id, run))
                     self._tasks[run.run_id] = task
                     task.add_done_callback(lambda done, key=run.run_id: self._task_done(key, done))
+                    logger.info("会话任务已受理 | 运行 ID=%s", run.run_id)
                 return self._run_view(result.run)
             finally:
                 self._submissions.discard(submitting)
@@ -175,7 +177,8 @@ class ConversationRunService:
             committed = await self._store.finish(owner, session_id, run_id, completion)
         except Exception as exc:
             logger.warning(
-                "run_finish_unconfirmed run_id=%s error_type=%s", run_id, type(exc).__name__,
+                "无法确认会话运行结果已保存 | 运行 ID=%s | 异常类型=%s",
+                run_id, type(exc).__name__,
             )
             self._storage_unavailable()
             raise
@@ -231,6 +234,7 @@ class ConversationRunService:
         return read
 
     async def _execute(self, owner, session_id, run):
+        started_at = monotonic()
         acquired = False
         attrs = {"session_id": session_id, "run_id": run.run_id, "request_id": run.request_id or ""}
         with bind_observation_attributes(attrs):
@@ -281,6 +285,9 @@ class ConversationRunService:
                         )
                         if final:
                             run.status = final.status
+                            if final.status == "succeeded":
+                                logger.info("会话运行完成，用时 %.1f 秒 | 运行 ID=%s",
+                                            monotonic() - started_at, run.run_id)
                 except asyncio.CancelledError:
                     await self._cleanup_run(
                         owner, session_id, run.run_id, RunCompletion("cancelled", "已停止。")
@@ -303,7 +310,8 @@ class ConversationRunService:
                         else "本次处理失败，请稍后重试。"
                     )
                     logger.warning(
-                        "conversation_failed run_id=%s code=%s error_type=%s",
+                        "%s | 运行 ID=%s | 错误码=%s | 异常类型=%s",
+                        "会话运行超时" if code == "CONVERSATION_TIMEOUT" else "会话运行失败",
                         run.run_id,
                         code,
                         type(exc).__name__,

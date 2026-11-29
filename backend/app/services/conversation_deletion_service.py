@@ -73,7 +73,10 @@ class ConversationDeletionService:
                         try:
                             await asyncio.to_thread(self._files.discard_deletion_intent, session_id)
                         except (AppError, OSError):
-                            logger.warning("deletion_intent_retained session_id=%s", session_id)
+                            logger.warning(
+                                "会话删除凭据清理失败，已保留凭据 | 会话 ID=%s",
+                                session_id,
+                            )
                         raise failure
             else:
                 try:
@@ -120,6 +123,6 @@ class ConversationDeletionService:
                     await asyncio.to_thread(self._files.discard_deletion_intent, intent.session_id)
             except (AppError, OSError) as exc:
                 logger.warning(
-                    "deletion_recovery_pending session_id=%s error_type=%s",
+                    "会话删除清理待恢复 | 会话 ID=%s | 异常类型=%s",
                     intent.session_id, type(exc).__name__,
                 )

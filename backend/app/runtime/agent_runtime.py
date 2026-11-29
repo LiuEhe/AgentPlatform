@@ -137,26 +137,26 @@ class AgentRuntime:
                     output = await agent.invoke(payload, context)
                 observation.update(attributes={"status": "succeeded"})
         except AppError as exc:
-            logger.warning(
-                "agent_invoke_failed invocation_id=%s agent_id=%s code=%s",
-                invocation_id,
+            logger.debug(
+                "Agent 执行失败 | Agent=%s | 调用 ID=%s | 错误码=%s",
                 agent_id,
+                invocation_id,
                 exc.code,
             )
             raise
         except Exception as exc:
             logger.error(
-                "agent_invoke_failed invocation_id=%s agent_id=%s error_type=%s",
-                invocation_id,
+                "Agent 执行异常 | Agent=%s | 调用 ID=%s | 异常类型=%s",
                 agent_id,
+                invocation_id,
                 type(exc).__name__,
             )
             raise AppError("AGENT_EXECUTION_FAILED", "智能体执行失败", 502) from exc
 
-        logger.info(
-            "agent_invoke_completed invocation_id=%s agent_id=%s",
-            invocation_id,
+        logger.debug(
+            "Agent 执行完成 | Agent=%s | 调用 ID=%s",
             agent_id,
+            invocation_id,
         )
         return AgentExecution(
             invocation_id=invocation_id,
