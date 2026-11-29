@@ -5,6 +5,14 @@
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#f7f6f2" />
+    <script>
+      try {
+        if (localStorage.getItem('agent-platform-theme') === 'dark') {
+          document.documentElement.dataset.theme = 'dark'
+          document.querySelector('meta[name="theme-color"]').content = '#181714'
+        }
+      } catch { /* 无法读取时使用默认外观。 */ }
+    </script>
     <meta name="description" content="AgentPlatform 智能体应用工作空间" />
     <title>AgentPlatform · 智能体工作空间</title>
   </head>

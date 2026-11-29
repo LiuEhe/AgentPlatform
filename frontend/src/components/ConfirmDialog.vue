@@ -78,7 +78,7 @@ onBeforeUnmount(() => { dialog.value?.close(); restoreFocus() })
 
 <style scoped>
 .app-confirm { width: min(440px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); margin: auto; padding: 0; overflow-y: auto; border: 1px solid var(--border); border-radius: 12px; background: var(--canvas); color: var(--ink); box-shadow: 0 18px 44px #29272226; }
-.app-confirm::backdrop { background: #29272255; }
+.app-confirm::backdrop { background: var(--backdrop); }
 .confirm-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 24px 24px 16px; }
 .confirm-heading h2 { margin: 0; font-size: 18px; font-weight: 600; line-height: 28px; overflow-wrap: anywhere; }
 .confirm-close { display: grid; place-items: center; width: 28px; height: 28px; flex-shrink: 0; padding: 0; border-radius: 4px; color: var(--muted); }
@@ -91,9 +91,9 @@ onBeforeUnmount(() => { dialog.value?.close(); restoreFocus() })
 .confirm-actions { display: flex; justify-content: flex-end; gap: 10px; padding: 16px 24px; border-top: 1px solid var(--border); }
 .confirm-actions .button { min-width: 64px; min-height: 38px; padding: 0 16px; border-radius: 6px; font-size: 13px; }
 .confirm-action { background: var(--ink); border-color: var(--ink); color: var(--canvas); }
-.confirm-action:hover:not(:disabled) { background: #474740; border-color: #474740; }
-.confirm-danger { background: var(--error); border-color: var(--error); color: white; }
-.confirm-danger:hover:not(:disabled) { background: #8d342a; border-color: #8d342a; }
+.confirm-action:hover:not(:disabled) { background: var(--ink-hover); border-color: var(--ink-hover); }
+.confirm-danger { background: var(--error); border-color: var(--error); color: var(--on-error); }
+.confirm-danger:hover:not(:disabled) { background: var(--error-hover); border-color: var(--error-hover); }
 @media (max-width: 500px) {
   .confirm-heading { padding: 20px 20px 16px; }
   .confirm-body { padding: 0 20px 20px; }

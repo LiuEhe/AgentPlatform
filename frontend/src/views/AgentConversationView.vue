@@ -11,6 +11,7 @@ import AccountMenu from '../features/auth/AccountMenu.vue'
 import { useAuth } from '../features/auth/useAuth'
 import { useConversation } from '../features/conversation-assistant/useConversation'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
+import ThemeSwitcher from '../components/ThemeSwitcher.vue'
 import ModelSelector from '../components/workbench/ModelSelector.vue'
 import type { FileView } from '../features/conversation-assistant/types'
 
@@ -68,7 +69,10 @@ async function confirmDeletion() {
           <button class="icon-button mobile-history" type="button" aria-label="打开会话记录" @click="historyDialog?.showModal()"><Menu :size="20" aria-hidden="true" /></button>
           <RouterLink class="back-link" to="/agents"><ArrowLeft :size="16" aria-hidden="true" />智能体</RouterLink><span class="breadcrumb-separator">/</span><span>会话助手</span>
         </div>
-        <AccountMenu />
+          <div class="header-actions">
+            <ThemeSwitcher />
+            <AccountMenu />
+          </div>
       </header>
       <div class="chat-column" :class="{ 'is-empty': !messages.length }">
         <div v-if="!messages.length" class="chat-welcome">

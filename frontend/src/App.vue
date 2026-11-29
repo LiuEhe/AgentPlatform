@@ -3,6 +3,7 @@ import { computed } from 'vue'
 import { RouterLink, RouterView, useRoute } from 'vue-router'
 import { ArrowUpRight } from '@lucide/vue'
 import PlatformBrand from './components/PlatformBrand.vue'
+import ThemeSwitcher from './components/ThemeSwitcher.vue'
 import AccountMenu from './features/auth/AccountMenu.vue'
 import { useAuth } from './features/auth/useAuth'
 
@@ -14,18 +15,22 @@ const privateAllowed = computed(() => !route.meta.private || (identityReady.valu
   (auth.phase.value !== 'password-required' || route.name === 'password') &&
   (!route.meta.admin || auth.user.value?.role === 'admin')))
 const isConversation = computed(() => route.name === 'agent-conversation')
+const showVerification = computed(() => Boolean(route.meta.private && !privateAllowed.value))
 const isPublic = computed(() => ['agent-home', 'agent-plaza'].includes(String(route.name)))
 </script>
 
 <template>
   <div class="app-shell" :class="{ 'conversation-shell': isConversation }">
-    <header v-if="!isConversation" class="platform-header">
+    <header v-if="!isConversation || showVerification" class="platform-header">
       <PlatformBrand />
-      <nav v-if="!isAuthPage" class="site-nav" aria-label="网站导航">
+      <nav v-if="!isAuthPage && !showVerification" class="site-nav" aria-label="网站导航">
         <RouterLink to="/" exact-active-class="active">首页</RouterLink>
         <RouterLink to="/agents" active-class="active">智能体</RouterLink>
       </nav>
-      <AccountMenu v-if="!isAuthPage && (identityReady || auth.phase.value === 'anonymous')" />
+      <div class="header-actions">
+        <ThemeSwitcher />
+        <AccountMenu v-if="!isAuthPage && !showVerification && (identityReady || auth.phase.value === 'anonymous')" />
+      </div>
     </header>
 
     <main class="main-content">

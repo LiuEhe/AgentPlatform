@@ -170,7 +170,7 @@ function edgeDescription(edge: AgentGraphEdge) {
 .flow-heading { display: flex; justify-content: space-between; gap: 24px; align-items: end; padding: 32px 0 29px; border-bottom: 1px solid var(--border); }
 .flow-heading h1 { margin: 9px 0 7px; color: var(--ink); font-size: clamp(27px, 4vw, 36px); font-weight: 500; letter-spacing: -1px; }
 .flow-heading p { max-width: 610px; margin: 0; color: var(--muted); font-size: 12px; line-height: 1.8; }
-.flow-card { margin-top: 24px; overflow: hidden; border: 1px solid var(--border); border-radius: 7px; background: #fff; box-shadow: 0 4px 15px rgba(70, 58, 36, .025); }
+.flow-card { margin-top: 24px; overflow: hidden; border: 1px solid var(--border); border-radius: 7px; background: var(--surface); box-shadow: 0 4px 15px rgba(70, 58, 36, .025); }
 .flow-card-heading { display: flex; justify-content: space-between; align-items: center; padding: 22px 25px 16px; border-bottom: 1px solid var(--border); }
 .flow-card-heading h2 { margin: 7px 0 0; color: var(--ink); font-size: 18px; font-weight: 500; }
 .aside-card-kicker { color: var(--muted); font-family: var(--mono); font-size: 9px; letter-spacing: 1.1px; }
@@ -182,14 +182,14 @@ function edgeDescription(edge: AgentGraphEdge) {
 .flow-edge { fill: none; stroke: var(--border); stroke-width: 1.7; }
 .flow-edge-clay { stroke: var(--accent); }
 .flow-edge-sage { stroke: var(--success); }
-.flow-node rect { fill: #fff; stroke: var(--border); stroke-width: 1.2; filter: drop-shadow(0 4px 8px rgba(70, 58, 36, .045)); }
+.flow-node rect { fill: var(--surface); stroke: var(--border); stroke-width: 1.2; filter: drop-shadow(0 4px 8px rgba(70, 58, 36, .045)); }
 .flow-node circle { fill: var(--accent); }
 .flow-node text { fill: var(--ink); font-size: 13px; font-family: inherit; }
 .flow-node-sage circle { fill: var(--success); }
 .flow-node-terminal rect { fill: var(--accent-soft); stroke: var(--border); }
 .flow-node-terminal text { fill: var(--accent); font-size: 12px; }
 .join-note rect { fill: var(--canvas); stroke: var(--border); }
-.join-note text { fill: #797484; font-size: 10px; font-family: inherit; }
+.join-note text { fill: var(--muted); font-size: 10px; font-family: inherit; }
 .flow-legend { display: flex; flex-wrap: wrap; gap: 17px; align-items: center; padding: 14px 25px 17px; border-top: 1px solid var(--border); color: var(--muted); font-size: 10px; }
 .flow-legend > span:not(.legend-note) { display: inline-flex; gap: 7px; align-items: center; }
 .legend-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }

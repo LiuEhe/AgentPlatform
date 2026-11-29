@@ -44,7 +44,11 @@
 .auth-table th { font-weight: 400; color: var(--muted); }
 .auth-table tr:last-child td { border-bottom: 0; }
 .auth-dialog { border: 1px solid var(--border); border-radius: 16px; width: min(450px,90vw); padding: 28px; color: var(--ink); background: var(--surface); }
-.auth-dialog::backdrop { background: #29272255; }
+.auth-dialog::backdrop { background: var(--backdrop); }
+:root[data-theme='dark'] .auth-intro::before { background: var(--accent-soft); }
+:root[data-theme='dark'] .auth-paper { box-shadow: 12px 12px 0 var(--sidebar); }
+:root[data-theme='dark'] .auth-paper i { background: var(--border); }
+:root[data-theme='dark'] .auth-paper i:nth-child(3) { background: var(--border-hover); }
 @media (max-width: 700px) {
   .auth-split { grid-template-columns: 1fr; gap: 20px; min-height: 0; padding: 28px 16px 38px; }
   .auth-intro { display: none; }

@@ -25,8 +25,15 @@
 .art-question { font: 500 24px/1.6 var(--serif); }
 .art-answer { font-size: 11px; color: var(--muted); margin: 16px 0 22px; }
 .art-compose { display: flex; justify-content: space-between; align-items: center; padding: 10px 12px; background: var(--canvas); border: 1px solid var(--border); border-radius: 8px; color: var(--muted); font-size: 10px; }
-.art-compose svg { padding: 3px; border-radius: 5px; color: white; background: var(--accent); }
+.art-compose svg { padding: 3px; border-radius: 5px; color: var(--on-accent); background: var(--accent); }
 .art-tag { position: absolute; bottom: 0; right: 4px; display: flex; align-items: center; gap: 8px; padding: 8px 14px; border-radius: 7px; background: #e9d4c2; color: #785740; font-size: 10px; transform: rotate(3deg); }
+:root[data-theme='dark'] .art-orbit, :root[data-theme='dark'] .art-tag { background: var(--accent-soft); }
+:root[data-theme='dark'] .art-sheet { background: var(--surface); border-color: var(--border); box-shadow: 0 12px 30px var(--shadow); }
+:root[data-theme='dark'] .sheet-back { background: var(--sidebar); }
+:root[data-theme='dark'] .art-small-note, :root[data-theme='dark'] .art-small-note span, :root[data-theme='dark'] .sheet-back .art-sheet-label, :root[data-theme='dark'] .art-proof { color: var(--muted); }
+:root[data-theme='dark'] .art-line { background: var(--border-hover); }
+:root[data-theme='dark'] .art-proof { border-color: var(--border); }
+:root[data-theme='dark'] .art-tag { color: var(--accent-ink); }
 .landing-values { max-width: 1240px; margin: auto; border-top: 1px solid var(--border); padding: 54px 0 64px; scroll-margin-top: 24px; }
 .landing-values > h2 { font: 500 28px/1.6 var(--serif); margin-top: 12px; }
 .value-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 56px; margin-top: 38px; }

@@ -51,7 +51,7 @@
 .profile-picker-trigger > svg, .profile-calendar-trigger { color: var(--muted); }
 .profile-date-input { padding-right: 4px; }
 .profile-field .profile-date-input input { flex: 1; width: 0; border: 0; background: transparent; }
-.profile-date-input:focus-within { border-color: var(--accent); outline: 2px solid #b5543725; outline-offset: 1px; }
+.profile-date-input:focus-within { border-color: var(--accent); outline: 2px solid var(--focus-halo); outline-offset: 1px; }
 .profile-field .profile-date-input input:focus-visible { outline: none; }
 .profile-date-input.invalid { border-color: var(--error); }
 .profile-calendar-trigger { display: grid; place-items: center; min-width: 32px; min-height: 34px; padding: 0; border-radius: 5px; }
@@ -72,13 +72,13 @@
 .profile-calendar-days .other-month { color: #aaa395; }
 .profile-calendar-periods { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; }
 .profile-calendar-periods button { min-height: 40px; padding: 4px; border-radius: 6px; font-size: 12px; }
-.profile-calendar button.selected, .profile-calendar button.selected:hover { color: white; background: var(--accent); }
+.profile-calendar button.selected, .profile-calendar button.selected:hover { color: var(--on-accent); background: var(--accent); }
 .profile-calendar button:disabled { color: #b9b2a7; }
 .profile-calendar-footer { display: flex; justify-content: space-between; margin-top: 9px; padding: 6px 0; border-top: 1px solid var(--border); }
 .profile-calendar-footer button { min-height: 30px; padding: 4px 8px; border-radius: 5px; color: var(--accent); font-size: 12px; }
 .profile-picker-trigger:disabled, .profile-calendar-trigger:disabled { opacity: .65; }
 .profile-field input::placeholder, .profile-field textarea::placeholder { color: #938d81; }
-.profile-field input:focus-visible, .profile-field select:focus-visible, .profile-field textarea:focus-visible { border-color: var(--accent); outline: 2px solid #b5543725; outline-offset: 1px; }
+.profile-field input:focus-visible, .profile-field select:focus-visible, .profile-field textarea:focus-visible { border-color: var(--accent); outline: 2px solid var(--focus-halo); outline-offset: 1px; }
 .profile-field [aria-invalid="true"] { border-color: var(--error); }
 .profile-field input:disabled, .profile-field select:disabled, .profile-field textarea:disabled { opacity: .65; }
 .profile-field-error { color: var(--error); font-size: 12px; }
@@ -87,11 +87,13 @@
 .profile-save { display: flex; align-items: center; justify-content: flex-end; gap: 15px; padding-top: 19px; }
 .profile-save .button { min-width: 110px; }
 .account-primary { background: var(--ink); border-color: var(--ink); color: var(--canvas); }
-.account-primary:hover:not(:disabled) { background: #474740; border-color: #474740; }
+.account-primary:hover:not(:disabled) { background: var(--ink-hover); border-color: var(--ink-hover); }
 .profile-password { display: flex; justify-content: space-between; gap: 16px; padding-top: 19px; margin-top: 24px; border-top: 1px solid var(--border); color: var(--muted); font-size: 12px; }
 .profile-password a { color: var(--accent); }
 .avatar-crop-dialog, .profile-detail-dialog { width: min(440px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); overflow-y: auto; padding: 0; border: 1px solid var(--border); border-radius: 12px; background: var(--canvas); color: var(--ink); box-shadow: 0 24px 80px #29272225; }
-.avatar-crop-dialog::backdrop, .profile-detail-dialog::backdrop { background: #29272255; }
+.avatar-crop-dialog::backdrop, .profile-detail-dialog::backdrop { background: var(--backdrop); }
+:root[data-theme='dark'] .user-avatar-default { background: var(--accent-soft); color: var(--accent-ink); }
+:root[data-theme='dark'] .account-dropdown-panel, :root[data-theme='dark'] .profile-picker-panel { box-shadow: 0 8px 24px var(--shadow); }
 .account-dialog-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; padding: 20px 24px 16px; border-bottom: 1px solid var(--border); }
 .account-dialog-heading h2 { font-size: 18px; font-weight: 500; margin-top: 5px; }
 .account-dialog-heading p { margin-top: 4px; color: var(--muted); font-size: 12px; }

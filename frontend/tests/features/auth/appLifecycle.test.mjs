@@ -4,6 +4,7 @@ import { test, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import * as vue from 'vue'
 import App from '../../../src/App.vue'
+import ThemeSwitcher from '../../../src/components/ThemeSwitcher.vue'
 import { installAuthRouting, router } from '../../../src/router'
 
 const dependencies = vi.hoisted(() => ({ route: undefined, auth: undefined }))
@@ -67,4 +68,24 @@ test('same login keeps assistant drafts across public navigation; new epoch dest
     assert.equal(drafts.length, 2)
     assert.equal(drafts[1].value, '')
   } finally { app.unmount() }
+})
+
+test('the theme choice applies across headers and is saved for the next visit', async () => {
+  const header = mount(ThemeSwitcher)
+  const conversationHeader = mount(ThemeSwitcher)
+  try {
+    assert.equal(header.get('[aria-label="浅色主题"]').attributes('aria-pressed'), 'true')
+    await header.get('[aria-label="黑夜主题"]').trigger('click')
+    assert.equal(document.documentElement.dataset.theme, 'dark')
+    assert.equal(localStorage.getItem('agent-platform-theme'), 'dark')
+    assert.equal(conversationHeader.get('[aria-label="黑夜主题"]').attributes('aria-pressed'), 'true')
+    await conversationHeader.get('[aria-label="浅色主题"]').trigger('click')
+    assert.equal(header.get('[aria-label="浅色主题"]').attributes('aria-pressed'), 'true')
+    assert.equal(document.documentElement.dataset.theme, 'light')
+  } finally {
+    header.unmount()
+    conversationHeader.unmount()
+    localStorage.removeItem('agent-platform-theme')
+    delete document.documentElement.dataset.theme
+  }
 })
