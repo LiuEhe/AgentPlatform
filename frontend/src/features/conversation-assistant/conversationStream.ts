@@ -10,7 +10,7 @@ type ConversationStreamOptions = {
   onDisconnected: (reason: unknown, expired: boolean) => void
 }
 
-export function createConversationStream() {
+export function createConversationStream(waitForVerifiedOwner: (signal: AbortSignal) => boolean | Promise<boolean>) {
   let version = 0
   let unsubscribe: (() => void) | undefined
 
@@ -32,6 +32,7 @@ export function createConversationStream() {
       const recoveryVersion = version
       const recoveryValid = () => recoveryVersion === version && options.isCurrent()
       try {
+        if (!await waitForVerifiedOwner(options.signal) || !recoveryValid()) return
         const run = await getSessionRun(id, runId, options.signal)
         if (!recoveryValid()) return
         options.onEvent({ event: 'state', run })
@@ -42,23 +43,29 @@ export function createConversationStream() {
       }
     }
 
-    try {
-      const stop = subscribeSessionRun(id, runId, {
-        onEvent(event) {
-          if (!valid()) return
-          if (reconnecting) { reconnecting = false; options.onReconnecting(false) }
-          options.onEvent(event)
-        },
-        onReconnecting() {
-          if (!valid()) return
-          reconnecting = true
-          options.onReconnecting(true)
-        },
-        onError: reason => { void disconnected(reason) },
-      }, options.signal)
-      if (valid()) unsubscribe = stop
-      else stop()
-    } catch (reason) { void disconnected(reason) }
+    function connect() {
+      if (!valid()) return
+      try {
+        const stop = subscribeSessionRun(id, runId, {
+          onEvent(event) {
+            if (!valid()) return
+            if (reconnecting) { reconnecting = false; options.onReconnecting(false) }
+            options.onEvent(event)
+          },
+          onReconnecting() {
+            if (!valid()) return
+            reconnecting = true
+            options.onReconnecting(true)
+          },
+          onError: reason => { void disconnected(reason) },
+        }, options.signal)
+        if (valid()) unsubscribe = stop
+        else stop()
+      } catch (reason) { void disconnected(reason) }
+    }
+    const verification = waitForVerifiedOwner(options.signal)
+    if (verification === true) connect()
+    else if (verification !== false) void verification.then(verified => { if (verified) connect() })
   }
 
   return {

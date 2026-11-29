@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test, vi } from 'vitest'
 import { ApiError as RequestError, installAuthHooks } from '../../../src/api/client'
+import { createAuthController } from '../../../src/features/auth/useAuth'
 import { useConversation } from '../../../src/features/conversation-assistant/useConversation'
 
 const mocks = vi.hoisted(() => ({ api: {}, onUnmount: () => {} }))
@@ -24,7 +25,7 @@ async function openInitialSession(f) {
   await f.hook.initialize()
   if (!f.hook.sessionId.value && !f.hook.retryable.value) await f.hook.newSession()
 }
-function fixture(overrides = {}, initialStorage = []) {
+function fixture(overrides = {}, initialStorage = [], options) {
   const storage = new Map(initialStorage)
   global.sessionStorage = { getItem: key => storage.get(key) ?? null,
     setItem: (key, value) => storage.set(key, value), removeItem: key => storage.delete(key) }
@@ -73,7 +74,7 @@ function fixture(overrides = {}, initialStorage = []) {
   }
   mocks.api = api
   mocks.onUnmount = callback => cleanup.push(callback)
-  const hook = useConversation()
+  const hook = useConversation(options)
   return { hook, cleanup: () => cleanup.forEach(fn => fn()), calls, api, completed, storage, subscriptions }
 }
 
@@ -483,6 +484,47 @@ function streamApiFixture() {
   })
   return { api: actualApi, sources, cleanup: () => { global.EventSource = previous } }
 }
+
+test.each([true, false])('a completed reply refreshes history only when the same login is confirmed (%s)', async sameLogin => {
+  const grant = { user: { user_id: 'reader', must_change_password: false }, auth_session_id: 'owned-session',
+    csrf_token: 'test-csrf', expires_at: new Date(Date.now() + 60_000).toISOString() }
+  let confirmLogin
+  const auth = createAuthController({
+    me: vi.fn().mockResolvedValueOnce(grant).mockImplementation(() => new Promise(resolve => { confirmLogin = resolve })),
+  })
+  await auth.bootstrap()
+  installAuthHooks({ capture: auth.capture, isCurrent: auth.isCurrent, onAuthError: () => {} })
+  const running = { run_id: 'r1', status: 'running', message: null, error: null }
+  const view = { session_id: 'c1', messages: [], files: [], active_run_id: null, last_sequence: 0 }
+  const reply = { message_id: 'reply', sequence: 2, role: 'assistant', content: 'Hello' }
+  const fetch = vi.fn(async () => new Response(JSON.stringify({ ...view, messages: [reply], last_sequence: 2 })))
+  const previousFetch = global.fetch
+  global.fetch = fetch
+  let handlers
+  const f = fixture({
+    sendSessionMessage: async (_id, payload) => ({ ...running, client_message_id: payload.client_message_id }),
+    getSession: (id, options, signal) => options.afterSequence === undefined ? Promise.resolve(view)
+      : actualApi.getSession(id, options, signal),
+    subscribeSessionRun: (_id, _runId, callbacks) => { handlers = callbacks; return () => {} },
+  }, [], { auth })
+  try {
+    await openInitialSession(f)
+    f.hook.draft.value = 'hello'
+    await f.hook.send()
+    const checking = auth.revalidate()
+    handlers.onEvent({ event: 'done', run: { ...running, status: 'succeeded', message: reply } })
+    await flush()
+    assert.equal(f.hook.messages.value.at(-1)?.message_id, reply.message_id)
+    assert.equal(f.hook.error.value, '')
+    assert.equal(fetch.mock.calls.length, 0)
+    confirmLogin(sameLogin ? grant : { ...grant, auth_session_id: 'replacement-session' })
+    await checking
+    await flush()
+    assert.equal(fetch.mock.calls.length, Number(sameLogin))
+    if (!sameLogin) assert.deepEqual(f.hook.messages.value, [])
+    assert.equal(f.hook.retryable.value, false)
+  } finally { f.cleanup(); auth.dispose(); global.fetch = previousFetch }
+})
 
 test('native EventSource reconnects only within the bound and closes on abort or terminal', () => {
   const f = streamApiFixture()

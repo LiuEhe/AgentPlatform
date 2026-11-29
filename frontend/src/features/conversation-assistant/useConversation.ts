@@ -1,4 +1,4 @@
-import { computed, onBeforeUnmount, ref } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import * as api from '../../api/conversations'
 import { ApiError } from '../../api/client'
 import type { AuthController } from '../auth/types'
@@ -64,7 +64,7 @@ export function useConversation(options?: { auth: AuthController }) {
   const snapshots = new ConversationSnapshots()
   let generation = 0
   let controller = new AbortController()
-  const stream = createConversationStream()
+  const stream = createConversationStream(waitForVerifiedOwner)
   const busy = computed(() => initializing.value || sending.value || uploading.value || deleting.value ||
     Boolean(activeRun.value && !isTerminal(activeRun.value.status)))
   const canDelete = computed(() => !initializing.value && !sending.value && !uploading.value && !deleting.value)
@@ -154,11 +154,35 @@ export function useConversation(options?: { auth: AuthController }) {
     }
     error.value = reason instanceof Error ? reason.message : '操作未完成，请稍后重试。'
   }
+  function waitForVerifiedOwner(signal: AbortSignal): boolean | Promise<boolean> {
+    if (signal.aborted) return false
+    const auth = options?.auth
+    if (!auth) return true
+    if (!owner || !auth.isCurrent(owner)) return false
+    if (auth.phase.value === 'authenticated') return true
+    if (auth.phase.value === 'password-required') return false
+
+    return new Promise(resolve => {
+      function finish(verified: boolean) {
+        stop()
+        signal.removeEventListener('abort', abort)
+        resolve(verified)
+      }
+      function abort() { finish(false) }
+      const stop = watch([auth.phase, auth.epoch], () => {
+        if (!auth.isCurrent(owner) || auth.phase.value === 'password-required') finish(false)
+        else if (auth.phase.value === 'authenticated') finish(true)
+      })
+      signal.addEventListener('abort', abort, { once: true })
+    })
+  }
   async function receiveLatest(view: SessionView, current: number) {
+    const signal = controller.signal
     let after = receivedSequence.value
     if (messages.value.length) {
       while (after < view.last_sequence) {
-        const page = await api.getSession(view.session_id, { afterSequence: after }, controller.signal)
+        if (!await waitForVerifiedOwner(signal) || current !== generation) return false
+        const page = await api.getSession(view.session_id, { afterSequence: after }, signal)
         if (current !== generation || sessionId.value !== view.session_id) return false
         const last = page.messages.at(-1)?.sequence
         if (last === undefined || last <= after) throw new Error('消息分页位置无效，请重新连接。')
@@ -201,11 +225,13 @@ export function useConversation(options?: { auth: AuthController }) {
     return current === generation && id === sessionId.value && activeRun.value?.run_id === runId
   }
   async function refreshCompleted(id: string, runId: string, current: number, version: number) {
+    const signal = controller.signal
     const valid = () => version === stream.version && isCurrentRun(id, runId, current)
     try {
       let after = receivedSequence.value
       while (valid()) {
-        const view = await api.getSession(id, { afterSequence: after }, controller.signal)
+        if (!await waitForVerifiedOwner(signal) || !valid()) return
+        const view = await api.getSession(id, { afterSequence: after }, signal)
         if (!valid()) return
         receive(view, 'after')
         if (!view.has_more) break
@@ -213,7 +239,7 @@ export function useConversation(options?: { auth: AuthController }) {
         after = view.next_after_sequence
       }
     } catch (reason) {
-      if (!valid() || controller.signal.aborted) return
+      if (!valid() || signal.aborted) return
       fail(reason)
       retryAction.value = isMissing(reason) ? null : 'refresh'
     }
@@ -391,6 +417,7 @@ export function useConversation(options?: { auth: AuthController }) {
     const id = sessionId.value
     if (!id || busy.value || (!draft.value.trim() && !selectedFileIds.value.length)) return
     const current = generation
+    const signal = controller.signal
     const submission = prepareSubmission(pending, draft.value, selectedFileIds.value, selectedModelId.value)
     if (!submission) {
       error.value = '上一条消息的发送状态尚未确认，请先重试，或新建对话。'
@@ -402,17 +429,18 @@ export function useConversation(options?: { auth: AuthController }) {
     sending.value = true
     error.value = ''
     try {
-      const run = await api.sendSessionMessage(id, pending, controller.signal)
+      const run = await api.sendSessionMessage(id, pending, signal)
       if (current !== generation) return
       clearComposer()
       retryAction.value = null
       activeRun.value = run
-      const view = await api.getSession(id, {}, controller.signal)
+      if (!await waitForVerifiedOwner(signal) || current !== generation) return
+      const view = await api.getSession(id, {}, signal)
       if (current !== generation) return
       if (!await receiveLatest(view, current)) return
       watchRun(id, run.run_id, current)
     } catch (reason) {
-      if (current !== generation || controller.signal.aborted) return
+      if (current !== generation || signal.aborted) return
       fail(reason)
       if (reason instanceof ApiError && reason.status >= 400 && reason.status < 500 && reason.status !== 408) {
         clearPending()
