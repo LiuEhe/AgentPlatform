@@ -5,6 +5,7 @@ import { ArrowUpRight } from '@lucide/vue'
 import PlatformBrand from './components/PlatformBrand.vue'
 import ThemeSwitcher from './components/ThemeSwitcher.vue'
 import AccountMenu from './features/auth/AccountMenu.vue'
+import LoginStatusPanel from './features/auth/LoginStatusPanel.vue'
 import { useAuth } from './features/auth/useAuth'
 
 const route = useRoute()
@@ -16,6 +17,7 @@ const privateAllowed = computed(() => !route.meta.private || (identityReady.valu
   (!route.meta.admin || auth.user.value?.role === 'admin')))
 const isConversation = computed(() => route.name === 'agent-conversation')
 const showVerification = computed(() => Boolean(route.meta.private && !privateAllowed.value))
+const checkingIdentity = computed(() => ['unknown', 'checking'].includes(auth.phase.value))
 const isPublic = computed(() => ['agent-home', 'agent-plaza'].includes(String(route.name)))
 </script>
 
@@ -39,7 +41,7 @@ const isPublic = computed(() => ['agent-home', 'agent-plaza'].includes(String(ro
           <KeepAlive include="AgentConversationView"><component :is="Component" v-if="route.meta.private" /></KeepAlive>
         </div>
         <component :is="Component" v-if="!route.meta.private" />
-        <section v-if="route.meta.private && !privateAllowed" class="auth-profile" role="status"><h1>正在确认登录状态</h1><p>确认后即可继续工作。</p><button class="button" @click="auth.revalidate()">重新确认</button><RouterLink to="/login" class="text-button">前往登录</RouterLink></section>
+        <LoginStatusPanel v-if="showVerification" :checking="checkingIdentity" @retry="auth.revalidate()" />
       </RouterView>
     </main>
 

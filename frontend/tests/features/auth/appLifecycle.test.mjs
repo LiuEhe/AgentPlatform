@@ -89,3 +89,23 @@ test('the theme choice applies across headers and is saved for the next visit', 
     delete document.documentElement.dataset.theme
   }
 })
+
+test('login verification offers retry when the identity check has failed', async () => {
+  dependencies.route = vue.reactive({ name: 'agent-conversation', meta: { private: true } })
+  const phase = vue.ref('checking')
+  const revalidate = vi.fn(() => { phase.value = 'checking' })
+  dependencies.auth = { phase, revalidate, user: vue.ref(null), epoch: vue.ref(1), storageAvailable: vue.ref(true) }
+  const RouterView = vue.defineComponent({ setup: (_, { slots }) => () => slots.default({ Component: null }) })
+  const RouterLink = vue.defineComponent({ setup: (_, { slots }) => () => vue.h('a', slots.default?.()) })
+  const app = mount(App, { global: { stubs: { RouterView, RouterLink } } })
+  try {
+    assert.equal(app.get('#verification-title').text(), '正在确认登录状态')
+    assert.equal(app.get('.verification-actions button').element.disabled, true)
+    phase.value = 'unconfirmed'
+    await vue.nextTick()
+    assert.equal(app.get('#verification-title').text(), '暂时无法确认登录状态')
+    await app.get('.verification-actions button').trigger('click')
+    assert.equal(revalidate.mock.calls.length, 1)
+    assert.equal(app.get('.verification-actions button').element.disabled, true)
+  } finally { app.unmount() }
+})
