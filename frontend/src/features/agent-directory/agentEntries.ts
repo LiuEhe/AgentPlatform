@@ -1,0 +1,33 @@
+import { FileSearch, MessagesSquare, ShieldCheck } from '@lucide/vue'
+import type { AgentMetadata } from '../../api/agents'
+
+const conversationRoute = '/agents/conversation-assistant'
+export const featuredAgentId = 'due_diligence'
+
+const entries = [
+  {
+    id: 'conversation_assistant', to: conversationRoute, icon: MessagesSquare,
+    kind: '对话型', tags: ['多轮对话', '文件讨论', '写作整理'], action: '进入会话助手',
+    artwork: { theme: 'conversation', caption: '对话工作台', heading: '上下文', items: ['讨论问题', '整理材料'] },
+  },
+  {
+    id: featuredAgentId, to: '/agents/due-diligence', icon: FileSearch,
+    kind: '任务型', tags: ['企业初筛', '财务核对', '证据定位'], action: '进入尽职调查助手',
+    artwork: { theme: 'diligence', caption: '初筛工作底稿', heading: '证据索引', items: ['核对主体', '复核披露'] },
+  },
+  {
+    id: 'institution_review', to: '/agents/institution-review', icon: ShieldCheck,
+    kind: '任务型', tags: ['制度对照', '术语检查', '报告导出'], action: '进入制度审核',
+    artwork: { theme: 'review', caption: '制度审查底稿', heading: '条款依据', items: ['对照标准', '定位条款'] },
+  },
+]
+
+export type DirectoryAgent = AgentMetadata & Omit<(typeof entries)[number], 'id'>
+
+export function getDirectoryAgents(metadata: readonly AgentMetadata[]): DirectoryAgent[] {
+  const registered = new Map(metadata.map(agent => [agent.agent_id, agent]))
+  return entries.flatMap(({ id, ...presentation }) => {
+    const agent = registered.get(id)
+    return agent ? [{ ...agent, ...presentation }] : []
+  })
+}
