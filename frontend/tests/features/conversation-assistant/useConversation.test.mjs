@@ -94,6 +94,42 @@ test('empty history stays empty across initialization and activation', async () 
   } finally { f.cleanup() }
 })
 
+test('diligence restores only its workspace even if a refresh pointer or response is foreign', async () => {
+  const ordinary = { session_id: 'ordinary', agent_id: 'conversation_assistant', title: '普通聊天',
+    messages: [{ sequence: 1, content: '普通消息' }], files: [{ file_id: 'ordinary-file' }] }
+  const diligence = { session_id: 'due', agent_id: 'due_diligence', title: '尽调记录',
+    messages: [], files: [], active_run_id: null, last_sequence: 0 }
+  const ticket = { userId: 'owner' }
+  const auth = { capture: () => ticket, isCurrent: () => true, phase: { value: 'authenticated' }, registerCleanup: () => () => {} }
+  const listScopes = [], readScopes = []
+  const f = fixture({
+    listSessions: async ({ agentId }) => {
+      listScopes.push(agentId)
+      return { items: [ordinary, diligence], next_cursor: null }
+    },
+    getSession: async (id, { agentId }) => {
+      readScopes.push([id, agentId])
+      return id === 'due' ? diligence : ordinary
+    },
+  }, [
+    ['agent-platform-session:owner', 'ordinary'],
+    ['agent-platform-session:owner:due_diligence', 'stale'],
+    ['agent-platform-session-pending-id:owner', 'ordinary-retry'],
+  ], { auth, workspaceId: 'due_diligence' })
+  try {
+    await f.hook.initialize()
+    assert.deepEqual(listScopes, ['due_diligence'])
+    assert.deepEqual(readScopes, [['stale', 'due_diligence'], ['due', 'due_diligence']])
+    assert.equal(f.hook.sessionId.value, 'due')
+    assert.deepEqual(f.hook.sessions.value.map(item => item.title), ['尽调记录'])
+    assert.deepEqual(f.hook.messages.value, [])
+    assert.deepEqual(f.hook.files.value, [])
+    assert.equal(f.storage.get('agent-platform-session-pending-id:owner'), 'ordinary-retry')
+    assert.equal(f.storage.get('agent-platform-session:owner'), 'ordinary')
+    assert.equal(f.storage.get('agent-platform-session:owner:due_diligence'), 'due')
+  } finally { f.cleanup() }
+})
+
 test('delete API accepts an empty 204 response', async () => {
   const f = streamApiFixture()
   const previous = global.fetch
@@ -101,7 +137,7 @@ test('delete API accepts an empty 204 response', async () => {
   global.fetch = async (url, init) => { request = { url, ...init }; return { ok: true, status: 204, json: () => { throw Error('204 must not parse JSON') } } }
   try {
     const controller = new AbortController()
-    assert.equal(await f.api.deleteSession('a/b', controller.signal), undefined)
+    assert.equal(await f.api.deleteSession('a/b', { signal: controller.signal }), undefined)
     assert.equal(request.method, 'DELETE')
     assert.equal(request.url, '/api/v1/sessions/a%2Fb')
     assert.equal(request.signal, controller.signal)
@@ -380,7 +416,7 @@ test('deletion outcomes distinguish busy incomplete and unconfirmed', async () =
 
 test('deletion request serializes page actions and survives suspension', async () => {
   let finish, deleted = 0, reads = 0
-  const f = deletionFixture({ deleteSession: async (_id, signal) => {
+  const f = deletionFixture({ deleteSession: async (_id, { signal }) => {
     deleted++
     return new Promise((resolve, reject) => {
       finish = resolve

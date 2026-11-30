@@ -36,7 +36,7 @@ test('direct home navigation resolves while the initial identity request is pend
 })
 
 test('same login keeps assistant drafts across public navigation; new epoch destroys them', async () => {
-  const route = vue.reactive({ name: 'agent-conversation', meta: { private: true } })
+  const route = vue.reactive({ name: 'agent-conversation', meta: { private: true, conversationWorkspace: 'conversation_assistant' } })
   const auth = { user: vue.ref({ user_id: 'a' }), phase: vue.ref('authenticated'), epoch: vue.ref(1), storageAvailable: vue.ref(true) }
   const drafts = []
   let destroyed = 0
@@ -62,11 +62,19 @@ test('same login keeps assistant drafts across public navigation; new epoch dest
     await vue.nextTick()
     assert.equal(drafts.length, 1)
     assert.equal(drafts[0].value, 'private unsent draft')
+    route.name = 'agent-due-diligence'; route.meta.conversationWorkspace = 'due_diligence'
+    await vue.nextTick()
+    assert.equal(drafts.length, 2, 'the same conversation component needs separate workspace instances')
+    assert.equal(app.get('textarea').element.value, '')
+    drafts[1].value = 'unfinished diligence'
+    route.name = 'agent-conversation'; route.meta.conversationWorkspace = 'conversation_assistant'
+    await vue.nextTick()
+    assert.equal(app.get('textarea').element.value, 'private unsent draft')
     auth.epoch.value++; auth.user.value = { user_id: 'b' }
     await vue.nextTick()
-    assert.equal(destroyed, 1)
-    assert.equal(drafts.length, 2)
-    assert.equal(drafts[1].value, '')
+    assert.equal(destroyed, 2)
+    assert.equal(drafts.length, 3)
+    assert.equal(drafts[2].value, '')
   } finally { app.unmount() }
 })
 

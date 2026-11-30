@@ -2,8 +2,8 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import * as api from '../../api/conversations'
 import { ApiError } from '../../api/client'
 import type { AuthController } from '../auth/types'
-import { isTerminal } from './types'
-import type { SessionSummary, SessionView, FileView, MessageCreate, MessageView, RunView } from './types'
+import { DEFAULT_CONVERSATION_WORKSPACE, isTerminal } from './types'
+import type { ConversationWorkspaceId, SessionSummary, SessionView, FileView, MessageCreate, MessageView, RunView } from './types'
 import { ConversationSnapshots, type RetryAction } from './conversationSnapshots'
 import { createConversationDeletions } from './conversationDeletions'
 import { mergeMessages, mergeSessions } from './conversationHistory'
@@ -18,9 +18,21 @@ function isMissing(reason: unknown) {
   return reason instanceof ApiError && reason.status === 404
 }
 
-export function useConversation(options?: { auth: AuthController }) {
-  const owner = options?.auth.capture()
-  const storageKey = (key: string) => owner ? `${key}:${owner.userId}` : key
+export function useConversation({ auth, workspaceId = DEFAULT_CONVERSATION_WORKSPACE }:
+  { auth?: AuthController; workspaceId?: ConversationWorkspaceId } = {}) {
+  const owner = auth?.capture()
+  const workspaceSuffix = workspaceId === DEFAULT_CONVERSATION_WORKSPACE ? '' : `:${workspaceId}`
+  const storageKey = (key: string) => `${key}${owner ? `:${owner.userId}` : ''}${workspaceSuffix}`
+  const matchesWorkspace = (view: SessionSummary) => view.agent_id === workspaceId
+  function requireWorkspace(view: SessionView) {
+    if (!matchesWorkspace(view)) {
+      throw new ApiError({ status: 404, code: 'CONVERSATION_NOT_FOUND', message: '会话不存在。' })
+    }
+    return view
+  }
+  async function readWorkspaceSession(id: string, page: api.MessagePageOptions, signal: AbortSignal) {
+    return requireWorkspace(await api.getSession(id, { ...page, agentId: workspaceId }, signal))
+  }
   let identityCleared = false
   const sessionId = ref<string | null>(null)
   const sessions = ref<SessionSummary[]>([])
@@ -44,7 +56,7 @@ export function useConversation(options?: { auth: AuthController }) {
     canDelete: () => canDelete.value,
     readPending: () => stored(DELETIONS_KEY),
     writePending: value => remember(DELETIONS_KEY, value),
-    remove: (id, signal) => api.deleteSession(id, signal),
+    remove: (id, signal) => api.deleteSession(id, { agentId: workspaceId, signal }),
     onRemoved: async (id, resume) => {
       const wasCurrent = id === sessionId.value
       invalidateSession(id)
@@ -122,7 +134,7 @@ export function useConversation(options?: { auth: AuthController }) {
   }
 
   function remember(key: string, value: string | null) {
-    if (identityCleared || (owner && !options?.auth.isCurrent(owner))) return
+    if (identityCleared || (owner && !auth?.isCurrent(owner))) return
     key = storageKey(key)
     try { if (value === null) sessionStorage.removeItem(key); else sessionStorage.setItem(key, value) } catch { /* storage may be disabled */ }
   }
@@ -156,7 +168,6 @@ export function useConversation(options?: { auth: AuthController }) {
   }
   function waitForVerifiedOwner(signal: AbortSignal): boolean | Promise<boolean> {
     if (signal.aborted) return false
-    const auth = options?.auth
     if (!auth) return true
     if (!owner || !auth.isCurrent(owner)) return false
     if (auth.phase.value === 'authenticated') return true
@@ -182,7 +193,7 @@ export function useConversation(options?: { auth: AuthController }) {
     if (messages.value.length) {
       while (after < view.last_sequence) {
         if (!await waitForVerifiedOwner(signal) || current !== generation) return false
-        const page = await api.getSession(view.session_id, { afterSequence: after }, signal)
+        const page = await readWorkspaceSession(view.session_id, { afterSequence: after }, signal)
         if (current !== generation || sessionId.value !== view.session_id) return false
         const last = page.messages.at(-1)?.sequence
         if (last === undefined || last <= after) throw new Error('消息分页位置无效，请重新连接。')
@@ -231,7 +242,7 @@ export function useConversation(options?: { auth: AuthController }) {
       let after = receivedSequence.value
       while (valid()) {
         if (!await waitForVerifiedOwner(signal) || !valid()) return
-        const view = await api.getSession(id, { afterSequence: after }, signal)
+        const view = await readWorkspaceSession(id, { afterSequence: after }, signal)
         if (!valid()) return
         receive(view, 'after')
         if (!view.has_more) break
@@ -287,16 +298,16 @@ export function useConversation(options?: { auth: AuthController }) {
     initializing.value = true
     error.value = ''
     try {
-      const list = await api.listSessions({}, controller.signal)
+      const list = await api.listSessions({ agentId: workspaceId }, controller.signal)
       if (current !== generation) return
-      sessions.value = list.items.filter(item => !deletedSessionIds.has(item.session_id))
+      sessions.value = list.items.filter(item => matchesWorkspace(item) && !deletedSessionIds.has(item.session_id))
       listCursor.value = list.next_cursor
-      const ids = new Set([sessionId.value, stored(SESSION_KEY), ...list.items.map(item => item.session_id)])
+      const ids = new Set([sessionId.value, stored(SESSION_KEY), ...sessions.value.map(item => item.session_id)])
       let view: SessionView | undefined
       for (const id of ids) {
         if (!id || deletedSessionIds.has(id)) continue
         try {
-          view = await api.getSession(id, {}, controller.signal)
+          view = await readWorkspaceSession(id, {}, controller.signal)
           break
         } catch (reason) {
           if (current !== generation) return
@@ -333,9 +344,9 @@ export function useConversation(options?: { auth: AuthController }) {
     const version = historyVersion
     loadingHistory.value = true
     try {
-      const page = await api.listSessions({ cursor: listCursor.value }, controller.signal)
+      const page = await api.listSessions({ agentId: workspaceId, cursor: listCursor.value }, controller.signal)
       if (current !== generation || version !== historyVersion) return
-      sessions.value = mergeSessions(sessions.value, page.items, deletedSessionIds)
+      sessions.value = mergeSessions(sessions.value, page.items.filter(matchesWorkspace), deletedSessionIds)
       listCursor.value = page.next_cursor
     } catch (reason) { if (current === generation && !controller.signal.aborted) fail(reason) }
     finally { if (current === generation && version === historyVersion) loadingHistory.value = false }
@@ -345,7 +356,7 @@ export function useConversation(options?: { auth: AuthController }) {
     if (deleting.value || !id || before === null || loadingEarlier.value) return
     loadingEarlier.value = true
     try {
-      const page = await api.getSession(id, { beforeSequence: before }, controller.signal)
+      const page = await readWorkspaceSession(id, { beforeSequence: before }, controller.signal)
       if (current !== generation || id !== sessionId.value) return
       receive(page, 'earlier')
     } catch (reason) { if (current === generation && !controller.signal.aborted) fail(reason) }
@@ -362,7 +373,7 @@ export function useConversation(options?: { auth: AuthController }) {
     initializing.value = true
     error.value = ''
     try {
-      const view = await api.createSession(controller.signal)
+      const view = requireWorkspace(await api.createSession({ agentId: workspaceId, signal: controller.signal }))
       if (current !== generation) return
       restore(null)
       remember(PENDING_KEY, null)
@@ -375,7 +386,7 @@ export function useConversation(options?: { auth: AuthController }) {
       // 新会话创建失败时恢复原会话的实际状态，避免旧请求的标记永久禁用输入。
       if (previousId) {
         try {
-          const previous = await api.getSession(previousId, {}, controller.signal)
+          const previous = await readWorkspaceSession(previousId, {}, controller.signal)
           if (current !== generation) return
           if (!await receiveLatest(previous, current)) return
           await resume(previous, current)
@@ -392,7 +403,7 @@ export function useConversation(options?: { auth: AuthController }) {
     const current = resetRequests()
     initializing.value = true
     try {
-      const view = await api.getSession(id, {}, controller.signal)
+      const view = await readWorkspaceSession(id, {}, controller.signal)
       if (current !== generation) return
       restore(id)
       if (!await receiveLatest(view, current)) return
@@ -435,7 +446,7 @@ export function useConversation(options?: { auth: AuthController }) {
       retryAction.value = null
       activeRun.value = run
       if (!await waitForVerifiedOwner(signal) || current !== generation) return
-      const view = await api.getSession(id, {}, signal)
+      const view = await readWorkspaceSession(id, {}, signal)
       if (current !== generation) return
       if (!await receiveLatest(view, current)) return
       watchRun(id, run.run_id, current)
@@ -502,7 +513,7 @@ export function useConversation(options?: { auth: AuthController }) {
     pendingDeletions.value = []; error.value = ''; deletionError.value = ''
     listCursor.value = null; earlierCursor.value = null
   }
-  const unregister = options?.auth.registerCleanup(resetForIdentityChange)
+  const unregister = auth?.registerCleanup(resetForIdentityChange)
   onBeforeUnmount(() => { unregister?.(); resetForIdentityChange() })
   return { resetForIdentityChange, sessionId, sessions, messages, files, selectedFileIds, draft, activeRun, streamingText, busy,
     selectedModelId, modelSelectionLocked,

@@ -1,9 +1,11 @@
 import { ApiError, apiRequest, authStreamContext, getApiBaseUrl } from './client'
-import { isTerminal } from '../features/conversation-assistant/types'
-import type { SessionListView, SessionView, FileView, MessageCreate, RunEvent, RunView } from '../features/conversation-assistant/types'
+import { DEFAULT_CONVERSATION_WORKSPACE, isTerminal } from '../features/conversation-assistant/types'
+import type { ConversationWorkspaceId, SessionListView, SessionView, FileView, MessageCreate, RunEvent, RunView } from '../features/conversation-assistant/types'
 
 const root = '/api/v1/sessions'
 const path = (id: string) => `${root}/${encodeURIComponent(id)}`
+const scopedPath = (url: string, agentId?: ConversationWorkspaceId) =>
+  agentId ? `${url}?${new URLSearchParams({ agent_id: agentId })}` : url
 
 async function request<T>(url: string, init: RequestInit = {}): Promise<T> {
   try {
@@ -14,20 +16,24 @@ async function request<T>(url: string, init: RequestInit = {}): Promise<T> {
   }
 }
 
-export const createSession = (signal?: AbortSignal) =>
-  request<SessionView>(root, { method: 'POST', signal })
-export const deleteSession = (id: string, signal?: AbortSignal) =>
-  request<void>(path(id), { method: 'DELETE', signal })
-export interface MessagePageOptions { limit?: number; beforeSequence?: number; afterSequence?: number }
+interface WorkspaceRequestOptions { agentId?: ConversationWorkspaceId; signal?: AbortSignal }
+export const createSession = ({ agentId, signal }: WorkspaceRequestOptions = {}) =>
+  request<SessionView>(scopedPath(root, agentId), { method: 'POST', signal })
+export const deleteSession = (id: string, { agentId, signal }: WorkspaceRequestOptions = {}) =>
+  request<void>(scopedPath(path(id), agentId), { method: 'DELETE', signal })
+export interface MessagePageOptions {
+  limit?: number; beforeSequence?: number; afterSequence?: number; agentId?: ConversationWorkspaceId
+}
 export const getSession = (id: string, options: MessagePageOptions = {}, signal?: AbortSignal) => {
   const query = new URLSearchParams()
   if (options.limit !== undefined) query.set('limit', String(options.limit))
   if (options.beforeSequence !== undefined) query.set('before_sequence', String(options.beforeSequence))
   if (options.afterSequence !== undefined) query.set('after_sequence', String(options.afterSequence))
+  if (options.agentId) query.set('agent_id', options.agentId)
   return request<SessionView>(`${path(id)}?${query}`, { signal })
 }
-export const listSessions = (options: { limit?: number; cursor?: string; agentId?: string } = {}, signal?: AbortSignal) => {
-  const query = new URLSearchParams({ agent_id: options.agentId ?? 'conversation_assistant' })
+export const listSessions = (options: { limit?: number; cursor?: string; agentId?: ConversationWorkspaceId } = {}, signal?: AbortSignal) => {
+  const query = new URLSearchParams({ agent_id: options.agentId ?? DEFAULT_CONVERSATION_WORKSPACE })
   if (options.limit !== undefined) query.set('limit', String(options.limit))
   if (options.cursor) query.set('cursor', options.cursor)
   return request<SessionListView>(`${root}?${query}`, { signal })

@@ -1,3 +1,5 @@
+export const DEFAULT_CONVERSATION_WORKSPACE = 'conversation_assistant'
+export type ConversationWorkspaceId = typeof DEFAULT_CONVERSATION_WORKSPACE | 'due_diligence'
 export type RunStatus = 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled'
 export interface PendingSessionDeletion { session_id: string; phase: 'unconfirmed' | 'cleanup_pending' }
 export interface SafeError { code: string; message: string }

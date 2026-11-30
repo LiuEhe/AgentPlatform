@@ -15,7 +15,7 @@ const identityReady = computed(() => ['authenticated', 'password-required'].incl
 const privateAllowed = computed(() => !route.meta.private || (identityReady.value &&
   (auth.phase.value !== 'password-required' || route.name === 'password') &&
   (!route.meta.admin || auth.user.value?.role === 'admin')))
-const isConversation = computed(() => route.name === 'agent-conversation')
+const isConversation = computed(() => Boolean(route.meta.conversationWorkspace))
 const showVerification = computed(() => Boolean(route.meta.private && !privateAllowed.value))
 const checkingIdentity = computed(() => ['unknown', 'checking'].includes(auth.phase.value))
 const isPublic = computed(() => ['agent-home', 'agent-plaza'].includes(String(route.name)))
@@ -38,7 +38,7 @@ const isPublic = computed(() => ['agent-home', 'agent-plaza'].includes(String(ro
     <main class="main-content">
       <RouterView v-slot="{ Component }">
         <div v-if="auth.user.value" :key="auth.epoch.value" v-show="route.meta.private && privateAllowed" :inert="!route.meta.private || !privateAllowed" class="route-content private-content">
-          <KeepAlive include="AgentConversationView"><component :is="Component" v-if="route.meta.private" /></KeepAlive>
+          <KeepAlive include="AgentConversationView"><component :is="Component" v-if="route.meta.private" :key="route.meta.conversationWorkspace" /></KeepAlive>
         </div>
         <component :is="Component" v-if="!route.meta.private" />
         <LoginStatusPanel v-if="showVerification" :checking="checkingIdentity" @retry="auth.revalidate()" />

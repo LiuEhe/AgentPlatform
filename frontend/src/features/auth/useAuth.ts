@@ -5,6 +5,7 @@ import type { AuthApi, AuthController, AuthInvalidation, AuthPhase, AuthTicket, 
 export const authKey: InjectionKey<AuthController> = Symbol('platform-auth')
 const LOCK = 'agent-platform-logout-lock'
 const SIGNAL = 'agent-platform-identity-signal'
+const privateConversationKeys = ['agent-platform-session', 'agent-platform-session-pending-id', 'agent-platform-session-deletions']
 export function createAuthController(api: AuthApi): AuthController {
   const phase = ref<AuthPhase>('unknown'), user = ref<UserView | null>(null), epoch = ref(0)
   const storageAvailable = ref(true)
@@ -27,11 +28,13 @@ export function createAuthController(api: AuthApi): AuthController {
     cleanups.forEach(fn => fn())
     storage(() => {
       if (typeof sessionStorage === 'undefined') return
-      const retained = new Set(preserveUserId ? ['agent-platform-session', 'agent-platform-session-pending-id', 'agent-platform-session-deletions'].map(key => `${key}:${preserveUserId}`) : [])
+      const retained = new Set(preserveUserId ? privateConversationKeys.map(key => `${key}:${preserveUserId}`) : [])
       for (const key of Object.keys(sessionStorage)) {
-        if (key.startsWith('agent-platform-session') && !retained.has(key)) sessionStorage.removeItem(key)
+        const separator = key.lastIndexOf(':')
+        const retainedWorkspace = retained.has(key.slice(0, separator)) && /^[a-z][a-z0-9_]{0,63}$/.test(key.slice(separator + 1))
+        if (key.startsWith('agent-platform-session') && !retained.has(key) && !retainedWorkspace) sessionStorage.removeItem(key)
       }
-      for (const key of ['agent-platform-session', 'agent-platform-session-pending-id', 'agent-platform-session-deletions']) sessionStorage.removeItem(key)
+      for (const key of privateConversationKeys) sessionStorage.removeItem(key)
     })
     context = null; user.value = null
   }

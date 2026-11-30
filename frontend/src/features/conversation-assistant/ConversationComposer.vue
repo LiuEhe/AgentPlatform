@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { ArrowUp, Paperclip, Square } from '@lucide/vue'
-const props = defineProps<{ modelValue: string; disabled: boolean; canStop: boolean; hasAttachments?: boolean }>()
+const props = defineProps<{ modelValue: string; disabled: boolean; canStop: boolean; hasAttachments?: boolean; placeholder?: string }>()
 const emit = defineEmits<{ 'update:modelValue': [value: string]; send: []; attach: []; stop: [] }>()
 const composing = ref(false)
 const canSend = computed(() => !props.disabled && (Boolean(props.modelValue.trim()) || props.hasAttachments))
@@ -17,7 +17,7 @@ function onKey(event: KeyboardEvent) {
   <form class="composer" @submit.prevent="canSend && emit('send')">
     <slot />
     <textarea :value="modelValue" :disabled="disabled" rows="2" maxlength="12000"
-      aria-label="消息" :placeholder="hasAttachments ? '为文件补充一句说明，或直接发送…' : '说说你想完成的事，也可以直接粘贴正文…'"
+      aria-label="消息" :placeholder="placeholder ?? (hasAttachments ? '为文件补充一句说明，或直接发送…' : '说说你想完成的事，也可以直接粘贴正文…')"
       @input="emit('update:modelValue', ($event.target as HTMLTextAreaElement).value)"
       @keydown="onKey" @compositionstart="composing = true" @compositionend="composing = false" />
     <div class="composer-tools">

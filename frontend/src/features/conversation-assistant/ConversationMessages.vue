@@ -1,12 +1,16 @@
 <script setup lang="ts">
 import { nextTick, ref, watch } from 'vue'
+import type { Component } from 'vue'
 import { LoaderCircle, MessagesSquare } from '@lucide/vue'
 import { marked } from 'marked'
 import DOMPurify from 'dompurify'
 import AgentCallResult from './AgentCallResult.vue'
 import ConversationAttachments from './ConversationAttachments.vue'
 import type { FileView, MessageView } from './types'
-const props = defineProps<{ messages: MessageView[]; files: FileView[]; busy: boolean; stage: string; streamingText: string; sessionId: string | null; earlier: boolean; loadingEarlier: boolean }>()
+const props = defineProps<{
+  messages: MessageView[]; files: FileView[]; busy: boolean; stage: string; streamingText: string;
+  sessionId: string | null; earlier: boolean; loadingEarlier: boolean; assistantName?: string; assistantIcon?: Component
+}>()
 const emit = defineEmits<{ 'load-earlier': []; preview: [file: FileView] }>()
 const viewport = ref<HTMLElement>()
 let anchor: { id: string; offset: number } | null = null
@@ -43,7 +47,7 @@ watch(() => [props.messages, props.busy, props.streamingText], async () => {
   <div ref="viewport" class="messages" role="log" aria-label="会话消息" aria-live="polite" @scroll="onScroll">
     <button v-if="earlier" class="text-button" type="button" :disabled="loadingEarlier" @click="loadEarlier">{{ loadingEarlier ? '正在加载…' : '加载更早消息' }}</button>
     <article v-for="message in messages" :key="message.message_id" :data-message-id="message.message_id" class="message" :class="message.role">
-      <div v-if="message.role === 'assistant'" class="assistant-label"><MessagesSquare :size="20" aria-hidden="true" /><span>会话助手</span></div>
+      <div v-if="message.role === 'assistant'" class="assistant-label"><component :is="assistantIcon ?? MessagesSquare" :size="20" aria-hidden="true" /><span>{{ assistantName ?? '会话助手' }}</span></div>
       <div class="message-main">
         <ConversationAttachments v-if="message.file_ids.length" :files="files" :selected-ids="message.file_ids" readonly @preview="emit('preview', $event)" />
         <div v-if="message.role === 'user'" class="user-text">{{ message.content }}</div>
@@ -52,7 +56,7 @@ watch(() => [props.messages, props.busy, props.streamingText], async () => {
       </div>
     </article>
     <article v-if="streamingText" class="message assistant" aria-label="正在生成的回答" aria-busy="true">
-      <div class="assistant-label"><MessagesSquare :size="20" aria-hidden="true" /><span>会话助手</span></div>
+      <div class="assistant-label"><component :is="assistantIcon ?? MessagesSquare" :size="20" aria-hidden="true" /><span>{{ assistantName ?? '会话助手' }}</span></div>
       <div class="message-main"><div class="markdown-content assistant-text" v-html="html(streamingText)"></div></div>
     </article>
     <div v-if="busy" class="working" role="status"><LoaderCircle class="spin" :size="18" aria-hidden="true" />{{ stage || '正在处理…' }}</div>

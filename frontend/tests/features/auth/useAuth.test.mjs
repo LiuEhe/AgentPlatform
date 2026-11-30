@@ -7,6 +7,9 @@ test('first verified bootstrap preserves only that users scoped refresh pointers
   const previous = global.sessionStorage
   const storage = { 'agent-platform-session:a': 'owned-session',
     'agent-platform-session-deletions:a': 'owned-retry',
+    'agent-platform-session:a:due_diligence': 'owned-diligence',
+    'agent-platform-session-deletions:a:due_diligence': 'owned-diligence-retry',
+    'agent-platform-session:b:due_diligence': 'foreign-diligence',
     'agent-platform-session:b': 'foreign-session', 'agent-platform-session': 'legacy', unrelated: 'keep' }
   Object.defineProperty(storage, 'removeItem', {value:key=>{delete storage[key]}})
   global.sessionStorage = storage
@@ -15,11 +18,16 @@ test('first verified bootstrap preserves only that users scoped refresh pointers
     await auth.bootstrap()
     assert.equal(storage['agent-platform-session:a'], 'owned-session')
     assert.equal(storage['agent-platform-session-deletions:a'], 'owned-retry')
+    assert.equal(storage['agent-platform-session:a:due_diligence'], 'owned-diligence')
+    assert.equal(storage['agent-platform-session-deletions:a:due_diligence'], 'owned-diligence-retry')
+    assert.equal(storage['agent-platform-session:b:due_diligence'], undefined)
     assert.equal(storage['agent-platform-session:b'], undefined)
     assert.equal(storage['agent-platform-session'], undefined)
     await auth.logout()
     assert.equal(storage['agent-platform-session:a'], undefined)
     assert.equal(storage['agent-platform-session-deletions:a'], undefined)
+    assert.equal(storage['agent-platform-session:a:due_diligence'], undefined)
+    assert.equal(storage['agent-platform-session-deletions:a:due_diligence'], undefined)
     assert.equal(storage.unrelated, 'keep')
   } finally { auth.dispose(); global.sessionStorage = previous }
 })
