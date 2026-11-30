@@ -52,7 +52,7 @@ uv run uvicorn app.main:create_app --factory --reload --no-access-log --loop app
 
 登录后通过 `GET /api/v1/models` 取得可选模型。与 `LLM_MODEL` 匹配且可审核的首项为默认项，未配置对应项时由平台提供 `default`。设置 `review=false` 会移除该模型的独立审核选项，也会阻止该模型执行会话的子审核。登记模型前需验证结构化输出，会话模型还需验证流式回答。配置修改后重启后端，页面切换立即作用于新任务。
 
-两个 Agent 的 `graph/graph.py` 负责图装配，节点实现和可独立测试的业务规则放在各自的 `nodes/`。会话收尾节点生成本轮消息和完成标记，审核报告节点单独处理依据、简述和缺少发现时的正文。
+各 Agent 的 `graph/graph.py` 负责图装配，节点实现和可独立测试的业务规则放在各自的 `nodes/`。会话收尾节点生成本轮消息和完成标记，专项报告由各 Agent 组装。
 
 ## 制度审核
 
@@ -77,14 +77,16 @@ uv run uvicorn app.main:create_app --factory --reload --no-access-log --loop app
 
 支持聊天、粘贴正文和 DOCX、PDF、XLSX、PPTX 附件。明确审核意图且参数齐全才调用制度审核，缺少材料或方式时先追问，转移话题时清除待补任务。父子 Agent 共用运行时，审核图在启动时构建并复用，子审核沿用会话本轮模型。
 
+尽调助手从专属工作区直接执行自己的会话图，共用会话服务、附件存储和归档接口。上传 PDF 或 XLSX 后，以“发起尽调”开头说明法定名称、辖区、目的、截止日和时区。选中文件或在正文列出本会话内唯一的文件名。用“材料类别：公开”“材料类别：合成”或“材料类别：公开及合成”确认本轮资料。按提示用“补充尽调”补参。材料缺少签发或披露日期时，可明确给出对应文件名及已知可用日期。尽调助手确认材料符合声明要求后读取附件。新底稿保存为尽调助手的 Markdown 消息，原件凭同一会话权限预览。已有 v4 库部署前须登记 [尽调 Agent 元数据](../docs/database.md#已有-v4-库登记尽调助手)。
+
 以下业务路径默认带 `/api/v1`，可由 `API_PREFIX` 修改。认证要求见下文。
 
 | 方法与路径 | 用途 |
 | --- | --- |
-| `POST /sessions` | 创建会话，返回 201 |
-| `GET /sessions?agent_id=conversation_assistant&limit=20&cursor=...` | 按更新时间和 ID 倒序分页，返回 `items/next_cursor` |
-| `GET /sessions/{session_id}` | 读取消息和文件元数据 |
-| `DELETE /sessions/{session_id}` | 永久删除空闲会话；空 204 才表示清理全部完成 |
+| `POST /sessions?agent_id=…` | 按工作区创建会话，返回 201 |
+| `GET /sessions?agent_id=…&limit=20&cursor=…` | 查询本人在该工作区的会话，按更新时间和 ID 倒序分页，返回 `items/next_cursor` |
+| `GET /sessions/{session_id}` | 读取消息和文件元数据，可传 `agent_id` 验证工作区 |
+| `DELETE /sessions/{session_id}` | 永久删除空闲会话，可传 `agent_id` 验证工作区。空 204 表示清理全部完成 |
 | `POST /sessions/{session_id}/files` | multipart 字段 `file` 上传附件，服务端解析后返回文件 ID 和适用的 PDF 页状态 |
 | `GET /sessions/{session_id}/files/{file_id}/preview` | 读取本人会话附件的已解析 Markdown，响应禁止缓存 |
 | `POST /sessions/{session_id}/messages` | JSON `{client_message_id, content, file_ids: [], model_id?}`，返回 202 和运行记录 |
@@ -93,6 +95,8 @@ uv run uvicorn app.main:create_app --factory --reload --no-access-log --loop app
 | `POST /sessions/{session_id}/runs/{run_id}/cancel` | 请求停止；重复取消已结束任务不产生新操作 |
 
 相同 `client_message_id` 与内容复用原运行。改变正文、附件或显式指定另一个模型会返回 409。每次新任务在入队时锁定实际模型。202 表示已接收，查询 HTTP 200 表示查询成功，执行结果见 `status` 和 `error`。
+
+会话创建和列表支持 `conversation_assistant`、`due_diligence`，省略 `agent_id` 时使用 `conversation_assistant`。详情或删除传入 `agent_id` 后，服务端同时校验用户和工作区。升级前使用旧状态暂存调查范围的会话需重新发送“发起尽调”。
 
 PDF 在受限子进程内逐页提取文字或用随依赖安装的本地模型做 OCR，最多 100 页，解析时间上限 90 秒。结果标记 OCR 页与待核验页。XLSX 保留工作表、单元格和公式缓存状态。PPTX 复用包内 Pandoc，提供页号、文字和普通表格预览。发送消息时按文件 ID 读取持久化正文。
 

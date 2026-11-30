@@ -17,7 +17,8 @@ AgentPlatform/
 │   │   ├── schemas/                  # 共享记录与接口契约
 │   │   ├── agents/
 │   │   │   ├── conversation_assistant/ # 会话图、节点、提示与审核调用
-│   │   │   └── institution_review/   # 审核图、条款子图、节点与提示
+│   │   │   ├── institution_review/   # 审核图、条款子图、节点与提示
+│   │   │   └── due_diligence/        # 尽调会话、补参、材料核验与底稿
 │   │   ├── nodes/
 │   │   │   ├── document/             # DOCX、PDF、XLSX、PPTX 解析
 │   │   │   └── llm/                  # 公共预算、摘要与 Prompt 契约
@@ -34,7 +35,8 @@ AgentPlatform/
 │   ├── database/
 │   │   ├── create_databases.sql      # 创建应用库与专用测试库
 │   │   ├── schema_v4.sql             # 新环境初始化结构
-│   │   └── add_run_model_id.sql      # 已有 v4 库的模型记录升级
+│   │   ├── add_run_model_id.sql      # 已有 v4 库的模型记录升级
+│   │   └── add_due_diligence_agent.sql # 已有 v4 库的尽调目录登记
 │   ├── scripts/                      # 初始化、密码恢复、Prompt 与实验
 │   ├── tests/                        # pytest、受控模型、隔离数据库
 │   ├── documents/                    # 运行时附件，不纳入 Git
@@ -44,6 +46,7 @@ AgentPlatform/
 │   ├── src/
 │   │   ├── api/                      # HTTP/SSE 客户端
 │   │   ├── features/
+│   │   │   ├── agent-directory/      # 目录卡片、网格、轮播交互及 CSS
 │   │   │   ├── auth/                 # 认证、资料、头像、用户管理及对应 CSS
 │   │   │   ├── conversation-assistant/ # 会话协调、快照、删除恢复、组件及 CSS
 │   │   │   └── institution-review/    # 审核上传、报告、Word 下载及 CSS
@@ -87,7 +90,9 @@ AgentPlatform/
 | 摘要与图状态 | 公共 `nodes/llm/memory.py` 接收历史、策略和 Prompt，返回摘要及移除 ID；会话 Agent 的 `nodes/memory_summarize.py` 选择历史，`graph/state.py` 定义持久字段和本轮非持久字段 |
 | 前端账号 | `features/auth/` 管表单和身份控制；`api/client.ts、auth.ts、users.ts` 管请求；`App.vue/router/` 处理私有页面清理与守卫 |
 | 前端会话状态 | `features/conversation-assistant/useConversation.ts` 协调历史、消息和流式运行；`conversationSnapshots.ts` 保存/恢复快照并失效引用，`conversationDeletions.ts` 维护删除待重试项与请求生命周期，两者仅供会话协调入口使用 |
-| 前端样式 | `style.css` 管公共规则；账号的 `auth.css/account.css`、会话的 `conversation.css`、审核的 `review.css`、页面的 `public-pages.css` 管各自样式，全部从 `main.ts` 按固定顺序加载 |
+| 前端会话模板 | `ConversationWorkspace.vue` 组合会话部件，按 `workspaceProfiles.ts` 展示不同助手文案与附件类型。`AgentConversationView.vue` 接收路由工作区配置，按工作区创建独立缓存实例 |
+| 智能体目录 | `views/AgentPlazaView.vue` 加载目录接口；`features/agent-directory/` 将已登记智能体映射到工作入口，展示同一组卡片并管理轮播与网格切换 |
+| 前端样式 | `style.css` 管公共规则；账号的 `auth.css/account.css`、会话的 `conversation.css`、审核的 `review.css`、目录的 `agent-directory.css`、首页的 `public-pages.css` 管各自样式，全部从 `main.ts` 按固定顺序加载 |
 | 通用确认框 | `components/ConfirmDialog.vue` 接收打开状态、标题、说明、目标标签、按钮语气及禁用状态，输出关闭和确认事件；会话删除、退出登录、账号状态、停止等待及放弃资料修改共用，原生 dialog 负责模态，业务操作留在调用方 |
 | 资料选择与离开 | `features/auth/ProfileGenderField.vue` 与 `ProfileBirthdayField.vue` 接收资料值、禁用状态与日期上限，输出值变化；`profileDates.ts` 只管日期校验和 UTC 日期运算。三者由 `ProfileForm.vue` 使用，表单负责保存与异步离开确认 |
 | 头像裁剪 | `AvatarCropper.vue` 用 dialog、Canvas、Pointer Events 将 File 转成确认 PNG 或取消事件，仅供 `ProfileForm.vue` 调用；`UserAvatar.vue` 读取受保护图片 |

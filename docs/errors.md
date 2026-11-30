@@ -55,7 +55,7 @@
 | `INVALID_CONVERSATION_INPUT` | 422 | 消息、文件引用或分页参数无效 |
 | `CONVERSATION_INPUT_TOO_LARGE` | 413 | 消息请求体超过 65536 字节，缩小请求 |
 | `CONVERSATION_INPUT_TOO_LONG` | 422 | 超出模型上下文预算，缩短输入 |
-| `CONVERSATION_NOT_FOUND` | 404 | 会话不存在或不属于当前用户 |
+| `CONVERSATION_NOT_FOUND` | 404 | 会话不存在，或与当前用户或请求指定的工作区不匹配 |
 | `MATERIAL_NOT_FOUND` | 404 | 材料原文不存在、引用非用户消息或不属于指定会话 |
 | `RUN_NOT_FOUND` | 404 | 运行不存在或不属于指定会话 |
 | `MESSAGE_CONFLICT` | 409 | 同一 client_message_id 对应不同内容，不能覆盖旧请求 |

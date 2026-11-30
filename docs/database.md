@@ -41,6 +41,10 @@ uv run python -m scripts.manage_users initialize
 
 停止后端并备份目标应用库。在已核对的 v4 应用库执行一次 [add_run_model_id.sql](../backend/database/add_run_model_id.sql)，再用新代码启动。启动时会检查该字段。脚本可重跑，历史记录的模型 ID 为 NULL，原会话及附件保留。
 
+### 已有 v4 库登记尽调助手
+
+停后端并核对目标应用库。在获授权的已有 v4 库执行 [add_due_diligence_agent.sql](../backend/database/add_due_diligence_agent.sql)，再启动带尽调入口的应用版本。脚本只登记一项公开 Agent 目录元数据，重复执行保留同一条记录。同标识已有不同内容时回滚，由维护人员确认。新库初始化已包含该项。
+
 ### 补建官方检查点表
 
 已直接执行 `schema_v4.sql`、启动提示“检查点结构尚未初始化”时，先停后端，再在 `backend/` 执行：
@@ -175,11 +179,13 @@ VALUES (
 
 保存聊天会话的归属、标题和已成功提交的短期记忆位置；待补齐参数归 Agent 检查点状态。拥有者创建后不变，管理员也不能访问他人会话。
 
+会话记录创建时按入口归属 `conversation_assistant` 或 `due_diligence`。列表同时按用户和 `agent_id` 过滤，附件路径与短期记忆线程沿用该会话归属。已有会话按原 `agent_id` 保存及读取。
+
 | 字段 | 类型 | 可空 | 含义与约束 |
 | --- | --- | --- | --- |
 | `session_id` | uuid | 否 | 业务会话标识，主键 |
 | `user_id` | uuid | 否 | 会话拥有者，外键指向 `users.user_id` |
-| `agent_id` | text | 否 | 入口智能体，外键指向 `agents.agent_id` |
+| `agent_id` | text | 否 | 会话工作区标识，外键指向 `agents.agent_id` |
 | `title` | text | 否 | 会话标题，首次用户提交时生成 |
 | `last_sequence` | bigint | 否 | 会话内已保存消息的最高序号，默认 0，不能为负数 |
 | `memory_checkpoint_id` | text | 是 | 最后业务提交成功的官方 checkpoint_id；空值表示尚无成功轮次，非空值不能为空串 |
@@ -245,7 +251,7 @@ VALUES (
 
 ### agent_calls：成功子调用结果
 
-保存助手调用其他 Agent 后的完整成功结果。当前用于制度审核子调用；失败由父运行记录表示。
+会话历史和运行详情从此表读取制度审核结果。尽调底稿保存在尽调会话的 `messages.content`。需要补参的会话轮只保存追问，失败由会话运行记录表示。
 
 | 字段 | 类型 | 可空 | 含义与约束 |
 | --- | --- | --- | --- |

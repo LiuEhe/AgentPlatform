@@ -1,6 +1,6 @@
 # AgentPlatform
 
-AgentPlatform 是一个智能体应用平台，目前提供**会话助手**和 **DOCX 制度审核**，使用 Vue 前端、FastAPI 后端和 PostgreSQL 数据库。
+AgentPlatform 是一个智能体应用平台，提供**会话助手**、**DOCX 制度审核**和**尽职调查助手试点**，使用 Vue 前端、FastAPI 后端和 PostgreSQL 数据库。
 
 ## 能做什么
 
@@ -8,6 +8,7 @@ AgentPlatform 是一个智能体应用平台，目前提供**会话助手**和 *
 | --- | --- |
 | 会话助手 | 选择模型、聊天和预览 DOCX、PDF、XLSX、PPTX 附件；需要审核且材料齐全时，助手调用制度审核 |
 | 制度审核 | 上传草稿，选择“与标准文档对比”或“查知识库”，生成带条款定位的 Markdown 报告 |
+| 尽职调查 | 从智能体目录进入尽职调查助手，在专属会话中用“发起尽调”提交企业、调查时点和公开或合成材料，生成带证据定位的初筛底稿 |
 | 历史与账号 | 注册、登录、管理个人资料，保存或永久删除自己的会话；管理员可管理账号 |
 | Word 下载 | 将 Markdown 报告导出为 DOCX，可单独重试下载 |
 | 调用追踪（可选） | 接入 Langfuse 查看调用链、Token 用量和 Prompt 版本；默认不上传正文 |
@@ -55,7 +56,7 @@ pnpm dev
 
 前端页面 → HTTP 接口 → 应用服务 → AgentRuntime → 对应 Agent 的 LangGraph 流程。
 
-会话助手可以通过同一运行时调用制度审核。PostgreSQL 保存账号、完整历史和短期记忆，本地目录保存附件与头像；Word 导出由 Pandoc 完成。
+会话助手和尽职调查助手各自处理所属会话。会话助手保留现有制度审核入口。PostgreSQL 保存账号、完整历史和短期记忆，本地目录保存附件与头像。Word 导出由 Pandoc 完成。
 
 主要技术：Python / FastAPI、LangChain / LangGraph、Vue 3 / TypeScript / Vite、PostgreSQL、OpenAI 兼容模型、RAGFlow。
 
