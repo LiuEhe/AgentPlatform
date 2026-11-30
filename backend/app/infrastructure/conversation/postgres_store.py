@@ -89,25 +89,33 @@ class PostgresConversationStore(BaseDatabase):
             raise auth_required()
         return actor
 
-    async def _session(self, conn, actor, session_id, *, lock=False, optional=False):
+    async def _session(self, conn, actor, session_id, *, lock=False, optional=False, agent_id=None):
         uid = await self._principal(conn, actor, write=lock)
         row = await conn.fetchrow(
             "SELECT * FROM chat_sessions WHERE session_id=$1" + (" FOR UPDATE" if lock else ""),
             identifier(session_id),
         )
-        if row is not None and row["user_id"] != uid:
+        if row is not None and (
+            row["user_id"] != uid or (agent_id is not None and row["agent_id"] != agent_id)
+        ):
             raise AppError("CONVERSATION_NOT_FOUND", "会话不存在", 404)
         if row is None and not optional:
             raise AppError("CONVERSATION_NOT_FOUND", "会话不存在", 404)
         return row
 
-    async def authorize(self, actor, session_id, *, optional=False, write=False):
+    async def authorize(self, actor, session_id, *, optional=False, write=False, agent_id=None):
         async with self.transaction(write=write) as conn:
-            return await self._session(conn, actor, session_id, optional=optional, lock=write)
+            return await self._session(
+                conn, actor, session_id, optional=optional, lock=write, agent_id=agent_id,
+            )
 
-    async def inspect_deletion(self, actor, session_id: str) -> SessionDeletionTarget | None:
+    async def inspect_deletion(
+        self, actor, session_id: str, *, agent_id=None,
+    ) -> SessionDeletionTarget | None:
         async with self.transaction(write=True) as conn:
-            row = await self._session(conn, actor, session_id, lock=True, optional=True)
+            row = await self._session(
+                conn, actor, session_id, lock=True, optional=True, agent_id=agent_id,
+            )
             if row is None:
                 return None
             runs = await conn.fetch(
@@ -159,6 +167,7 @@ class PostgresConversationStore(BaseDatabase):
                FROM messages m
                JOIN runs r ON r.session_id=m.session_id AND r.run_id=m.run_id
                LEFT JOIN agent_calls c ON c.message_id=m.message_id
+                    AND c.agent_id='institution_review'
                WHERE m.session_id=$1 AND ($2::uuid IS NULL OR m.run_id=$2)
                  AND ($3::bigint IS NULL OR m.sequence < $3)
                  AND ($4::bigint IS NULL OR m.sequence > $4)
@@ -231,13 +240,17 @@ class PostgresConversationStore(BaseDatabase):
     async def create(self, actor, agent_id="conversation_assistant"):
         session_id = str(uuid4())
         async with self.transaction(write=True) as conn:
-            await conn.execute(
-                "INSERT INTO chat_sessions(session_id,agent_id,title,user_id) VALUES($1,$2,$3,$4)",
+            created = await conn.fetchval(
+                """INSERT INTO chat_sessions(session_id,agent_id,title,user_id)
+                   SELECT $1::uuid, agent_id, $3::text, $4::uuid FROM agents WHERE agent_id=$2
+                   RETURNING session_id""",
                 identifier(session_id),
                 agent_id,
                 "新对话",
                 await self._principal(conn, actor, write=True),
             )
+            if created is None:
+                raise AppError("AGENT_NOT_FOUND", "该助手暂未开放会话", 404)
         return await self.read(actor, session_id)
 
     async def list(self, actor, agent_id, *, limit=20, cursor=None):
@@ -303,9 +316,12 @@ class PostgresConversationStore(BaseDatabase):
             ).decode()
         return ChatSessionListPage(items, next_cursor)
 
-    async def read(self, actor, session_id, *, limit=50, before_sequence=None, after_sequence=None):
+    async def read(
+        self, actor, session_id, *, limit=50, before_sequence=None, after_sequence=None,
+        agent_id=None,
+    ):
         async with self.transaction() as conn:
-            row = await self._session(conn, actor, session_id)
+            row = await self._session(conn, actor, session_id, agent_id=agent_id)
             candidates = await self._messages(
                 conn,
                 session_id,

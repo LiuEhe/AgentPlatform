@@ -1,0 +1,4 @@
+"""单次尽调的本地模型预算。"""
+
+MAX_PROMPT_CHARS = 24000
+MAX_PROMPT_CALLS = 12

@@ -61,13 +61,13 @@ def build_conversation_graph(
     ):
         graph.add_node(name, node)
     sequence = [
-        START,
-        "prepare_materials",
         "summarize_memory",
         "prepare_context",
         "recognize_intent",
         "prepare_action",
     ]
+    graph.add_edge(START, "prepare_materials")
+    graph.add_edge("prepare_materials", "summarize_memory")
     for source, target in zip(sequence, sequence[1:], strict=False):
         graph.add_edge(source, target)
     branches = ["reply_chat", "reply_clarification", "invoke_child_agent"]

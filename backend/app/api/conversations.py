@@ -20,6 +20,7 @@ from app.schemas.conversation import (
     SessionListView,
     SessionView,
 )
+from app.schemas.conversation_turn import DEFAULT_CONVERSATION_WORKSPACE, ConversationWorkspaceId
 from app.services.conversation_service import ConversationService
 
 router = APIRouter(prefix="/sessions", tags=["sessions"])
@@ -33,8 +34,11 @@ def service(request: Request) -> ConversationService:
 
 
 @router.post("", status_code=201, response_model=SessionView)
-async def create_conversation(request: Request) -> SessionView:
-    return await service(request).create(actor(request))
+async def create_conversation(
+    request: Request,
+    agent_id: Annotated[ConversationWorkspaceId, Query()] = DEFAULT_CONVERSATION_WORKSPACE,
+) -> SessionView:
+    return await service(request).create(actor(request), agent_id)
 
 
 @router.get("/{session_id}", response_model=SessionView)
@@ -44,6 +48,7 @@ async def read_conversation(
     after_sequence: int | None = Query(default=None, ge=0),
     before_sequence: int | None = Query(default=None, ge=1),
     limit: int = Query(default=50, ge=1, le=100),
+    agent_id: Annotated[ConversationWorkspaceId | None, Query()] = None,
 ) -> SessionView:
     if before_sequence is not None and after_sequence is not None:
         raise AppError("INVALID_CONVERSATION_INPUT", "不能同时指定前后消息位置", 422)
@@ -52,19 +57,23 @@ async def read_conversation(
         after_sequence=after_sequence,
         before_sequence=before_sequence,
         limit=limit,
+        agent_id=agent_id,
     )
 
 
 @router.delete("/{session_id}", status_code=204, response_class=Response)
-async def delete_conversation(session_id: str, request: Request) -> Response:
-    await service(request).delete(actor(request), session_id)
+async def delete_conversation(
+    session_id: str, request: Request,
+    agent_id: Annotated[ConversationWorkspaceId | None, Query()] = None,
+) -> Response:
+    await service(request).delete(actor(request), session_id, agent_id=agent_id)
     return Response(status_code=204)
 
 
 @router.get("", response_model=SessionListView)
 async def list_conversations(
     request: Request,
-    agent_id: str = Query(default="conversation_assistant", pattern="^conversation_assistant$"),
+    agent_id: Annotated[ConversationWorkspaceId, Query()] = DEFAULT_CONVERSATION_WORKSPACE,
     limit: int = Query(default=20, ge=1, le=100),
     cursor: str | None = Query(default=None, max_length=512),
 ) -> SessionListView:

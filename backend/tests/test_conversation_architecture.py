@@ -18,11 +18,12 @@ def imports(path):
 
 
 def test_agent_does_not_depend_on_services_or_store():
-    for path in (APP / "agents" / "conversation_assistant").rglob("*.py"):
-        assert not any(
-            module.startswith(("app.services", "app.infrastructure.conversation"))
-            for module in imports(path)
-        ), path
+    for agent in ("conversation_assistant", "due_diligence"):
+        for path in (APP / "agents" / agent).rglob("*.py"):
+            assert not any(
+                module.startswith(("app.services", "app.infrastructure.conversation"))
+                for module in imports(path)
+            ), path
 
 
 def test_common_context_is_domain_independent():
@@ -30,6 +31,17 @@ def test_common_context_is_domain_independent():
         module.startswith(("app.agents", "app.services"))
         for module in imports(APP / "nodes" / "llm" / "context.py")
     )
+
+
+def test_conversation_and_due_diligence_do_not_depend_on_each_other():
+    for agent, other in (
+        ("conversation_assistant", "due_diligence"),
+        ("due_diligence", "conversation_assistant"),
+    ):
+        for path in (APP / "agents" / agent).rglob("*.py"):
+            assert not any(
+                module.startswith(f"app.agents.{other}") for module in imports(path)
+            ), path
 
 
 def test_store_does_not_import_http_views():

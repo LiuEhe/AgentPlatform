@@ -19,7 +19,8 @@ def test_delete_contract_errors_and_no_model(monkeypatch):
         for code, status in (("CONVERSATION_BUSY", 409),
                              ("CONVERSATION_DELETE_INCOMPLETE", 503),
                              ("STORAGE_UNAVAILABLE", 503)):
-            async def fail(_actor, _sid, code=code, status=status):
+            async def fail(_actor, _sid, *, agent_id=None, code=code, status=status):
+                assert agent_id is None
                 raise AppError(code, "safe error", status)
             with monkeypatch.context() as patch:
                 patch.setattr(client.app.state.conversation_service, "delete", fail)

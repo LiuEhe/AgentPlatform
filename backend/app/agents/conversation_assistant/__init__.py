@@ -1,7 +1,10 @@
 """会话助手注册入口，启动时编译业务图并注入受限子调用能力。"""
 
 from app.agents import AgentBuildContext
-from app.agents.conversation_assistant.adapter import ConversationAssistantAgent
+from app.agents.conversation_assistant.adapter import (
+    CONVERSATION_ASSISTANT_AGENT_ID,
+    ConversationAssistantAgent,
+)
 from app.agents.conversation_assistant.config import ConversationAgentConfig
 from app.agents.conversation_assistant.graph.graph import build_conversation_graph
 from app.core.errors import AppError
@@ -21,7 +24,7 @@ def register_agent(registry: AgentRegistry, context: AgentBuildContext) -> None:
         ),
     )
     registry.register(
-        "conversation_assistant",
+        CONVERSATION_ASSISTANT_AGENT_ID,
         ConversationAssistantAgent(
             graph,
             graph_config_factory=context.graph_config_factory,

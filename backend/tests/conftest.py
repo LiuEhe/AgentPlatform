@@ -129,10 +129,11 @@ def docx_bytes_factory():
 
 @pytest.fixture
 def turn_factory():
-    def make(*, role="user", content="你好", documents=(), session_id=None,
+    def make(*, agent_id="conversation_assistant", role="user", content="你好",
+             documents=(), session_id=None,
              checkpoint_id=None, sequence=1):
         return ConversationTurnInput(
-            agent_id="conversation_assistant", session_id=session_id or str(uuid4()),
+            agent_id=agent_id, session_id=session_id or str(uuid4()),
             run_id=str(uuid4()), checkpoint_id=checkpoint_id,
             message=TurnMessage(id=f"m{sequence}", sequence=sequence, role=role, content=content,
                                 document_ids=tuple(d.id for d in documents)),

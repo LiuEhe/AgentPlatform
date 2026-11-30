@@ -16,6 +16,8 @@ from app.schemas.conversation_turn import (
     conversation_thread_id,
 )
 
+CONVERSATION_ASSISTANT_AGENT_ID = "conversation_assistant"
+
 
 class ConversationAssistantAgent:
     def __init__(
@@ -32,8 +34,10 @@ class ConversationAssistantAgent:
             turn = ConversationTurnInput.model_validate(payload)
         except ValueError as exc:
             raise AppError("INVALID_AGENT_INPUT", "会话输入无效", 422) from exc
-        if context.agent_id != turn.agent_id or not isinstance(
-            context.resources, ConversationTurnResources
+        if (
+            context.agent_id != CONVERSATION_ASSISTANT_AGENT_ID
+            or turn.agent_id != context.agent_id
+            or not isinstance(context.resources, ConversationTurnResources)
         ):
             raise AppError("INVALID_AGENT_INPUT", "会话执行资源无效", 422)
         config = (

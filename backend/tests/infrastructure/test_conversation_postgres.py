@@ -11,6 +11,49 @@ from app.infrastructure.database import Database
 SCHEMA = Path(__file__).parents[2] / "database/schema_v4.sql"
 
 
+def test_history_only_returns_supported_child_results(actor, postgres_target):
+    from app.core.config import Settings
+    from app.infrastructure.conversation.postgres_store import PostgresConversationStore
+    from app.schemas.conversation_session import SessionSubmission
+    from app.schemas.conversation_turn import ChildAgentResult
+
+    async def scenario():
+        dsn, schema = postgres_target
+        store = PostgresConversationStore(
+            Database(Settings(_env_file=None, database_url=dsn), schema=schema)
+        )
+        await store.database.initialize()
+        try:
+            sid = (await store.create(actor)).summary.session_id
+            results = {}
+            for agent_id in ("due_diligence", "institution_review"):
+                submitted = await store.submit(actor, sid, SessionSubmission(agent_id, "历史提问"))
+                call = ChildAgentResult(
+                    id=str(uuid4()), agent_id=agent_id, agent_name=agent_id,
+                    invocation_id="inv", output_type="markdown", output="# 历史报告",
+                )
+                await finish_success(
+                    store, actor, sid, submitted.run.run_id, "已完成", child_call=call,
+                )
+                results[agent_id] = submitted.run.run_id
+
+            messages = (await store.read(actor, sid)).messages
+            replies = {
+                message.run_id: message for message in messages if message.role == "assistant"
+            }
+            assert replies[results["due_diligence"]].agent_call is None
+            review = replies[results["institution_review"]].agent_call
+            assert review.agent_id == "institution_review"
+            archived = await store.read_run(actor, sid, results["due_diligence"])
+            assert archived.message.agent_call is None
+            async with store.transaction() as conn:
+                assert await conn.fetchval("SELECT count(*) FROM agent_calls") == 2
+        finally:
+            await store.database.aclose()
+
+    asyncio.run(scenario())
+
+
 def test_incremental_turn_and_atomic_checkpoint_publication(actor, postgres_target):
     from app.core.config import Settings
     from app.core.errors import AppError
@@ -127,7 +170,7 @@ def test_delete_session_removes_all_owned_rows(actor, postgres_target, rollback)
             async with store.transaction(write=True) as conn:
                 for table in ("runs", "messages", "files", "message_files", "agent_calls"):
                     assert await conn.fetchval(f"SELECT count(*) FROM {table}") == 0
-                assert await conn.fetchval("SELECT count(*) FROM agents") == 2
+                assert await conn.fetchval("SELECT count(*) FROM agents") == 3
                 assert await conn.fetchval("SELECT version FROM chat_schema_version") == 4
             assert (await store.read(actor, other)).summary.session_id == other
         finally:

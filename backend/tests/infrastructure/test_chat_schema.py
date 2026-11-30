@@ -1,11 +1,13 @@
 """新结构初始化与数据库约束在真实 PostgreSQL 上执行。"""
 
 import asyncio
+from pathlib import Path
 from uuid import uuid4
 
 import pytest
 
 from app.core.config import Settings
+from app.core.errors import AppError
 from app.infrastructure.database import BaseDatabase, DatabaseConstraintError
 
 
@@ -19,7 +21,7 @@ def test_catalog_and_files_have_metadata_only(postgres_target):
         try:
             assert await conn.fetchval("SELECT version FROM chat_schema_version") == 4
             assert set(await conn.fetch("SELECT agent_id FROM agents")) == {
-                ("conversation_assistant",), ("institution_review",)
+                ("conversation_assistant",), ("due_diligence",), ("institution_review",)
             }
             columns = await conn.fetch(
                 "SELECT column_name FROM information_schema.columns "
@@ -73,5 +75,31 @@ def test_catalog_and_files_have_metadata_only(postgres_target):
                 )
         finally:
             await manager.__aexit__(None, None, None)
+
+    asyncio.run(scenario())
+
+
+def test_due_diligence_catalog_seed_preserves_conflicting_row(postgres_target):
+    script = (Path(__file__).parents[2] / "database" / "add_due_diligence_agent.sql").read_text(
+        encoding="utf-8",
+    )
+
+    async def scenario():
+        dsn, schema = postgres_target
+        settings = Settings(_env_file=None, database_url=dsn)
+        async with BaseDatabase.maintenance(settings, schema=schema) as conn:
+            await conn.execute("DELETE FROM agents WHERE agent_id='due_diligence'")
+            await conn.execute(script)
+            await conn.execute(script)
+            assert await conn.fetchval(
+                "SELECT count(*) FROM agents WHERE agent_id='due_diligence'"
+            ) == 1
+            await conn.execute("UPDATE agents SET name='冲突' WHERE agent_id='due_diligence'")
+            with pytest.raises(AppError) as error:
+                await conn.execute(script)
+            assert error.value.code == "STORAGE_UNAVAILABLE"
+            await conn.execute("ROLLBACK")
+            value = await conn.fetchval("SELECT name FROM agents WHERE agent_id='due_diligence'")
+            assert value == "冲突"
 
     asyncio.run(scenario())

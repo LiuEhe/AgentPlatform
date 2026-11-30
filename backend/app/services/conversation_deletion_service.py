@@ -5,7 +5,7 @@ import logging
 from uuid import UUID
 
 from app.core.errors import AppError
-from app.schemas.conversation_turn import conversation_thread_id
+from app.schemas.conversation_turn import ConversationWorkspaceId, conversation_thread_id
 
 logger = logging.getLogger(__name__)
 
@@ -24,20 +24,29 @@ class ConversationDeletionService:
     async def wait_for_pending(self) -> None:
         await asyncio.gather(*self._deletion_tasks.values(), return_exceptions=True)
 
-    async def delete(self, actor, session_id: str) -> None:
+    @staticmethod
+    def _verify_intent(actor, intent, agent_id: ConversationWorkspaceId | None) -> None:
+        if intent is not None and (
+            intent.user_id != str(actor.user.user_id)
+            or (agent_id is not None and intent.agent_id != agent_id)
+        ):
+            raise AppError("CONVERSATION_NOT_FOUND", "会话不存在", 404)
+
+    async def delete(
+        self, actor, session_id: str, *, agent_id: ConversationWorkspaceId | None = None,
+    ) -> None:
         self._check_open()
         try:
             session_id = str(UUID(session_id))
         except (ValueError, TypeError, AttributeError):
             raise AppError("CONVERSATION_NOT_FOUND", "会话不存在", 404) from None
-        await self._store.authorize(actor, session_id, optional=True)
+        await self._store.authorize(actor, session_id, optional=True, agent_id=agent_id)
         intent = await asyncio.to_thread(self._files.read_deletion_intent, session_id)
-        if intent is not None and intent.user_id != str(actor.user.user_id):
-            raise AppError("CONVERSATION_NOT_FOUND", "会话不存在", 404)
+        self._verify_intent(actor, intent, agent_id)
         self._check_open()
         task = self._deletion_tasks.get(session_id)
         if task is None or task.done():
-            task = asyncio.create_task(self._delete_session(actor, session_id))
+            task = asyncio.create_task(self._delete_session(actor, session_id, agent_id))
             self._deletion_tasks[session_id] = task
             def finished(done):
                 if self._deletion_tasks.get(session_id) is done:
@@ -47,11 +56,13 @@ class ConversationDeletionService:
             task.add_done_callback(finished)
         await asyncio.shield(task)
 
-    async def _delete_session(self, actor, session_id: str) -> None:
+    async def _delete_session(
+        self, actor, session_id: str, agent_id: ConversationWorkspaceId | None,
+    ) -> None:
         async with self._active.operation(session_id):
             if self._upload_pending(session_id):
                 raise AppError("CONVERSATION_BUSY", "请等待当前上传结束后再删除", 409)
-            target = await self._store.inspect_deletion(actor, session_id)
+            target = await self._store.inspect_deletion(actor, session_id, agent_id=agent_id)
             if target:
                 if target.active_run_id or any(self._run_pending(key) for key in target.run_ids):
                     raise AppError("CONVERSATION_BUSY", "请等待当前操作结束后再删除", 409)
@@ -85,8 +96,7 @@ class ConversationDeletionService:
                     raise AppError("STORAGE_UNAVAILABLE", "无法核实删除，请稍后重试", 503) from None
                 if intent is None:
                     return
-                if intent.user_id != str(actor.user.user_id):
-                    raise AppError("CONVERSATION_NOT_FOUND", "会话不存在", 404)
+                self._verify_intent(actor, intent, agent_id)
             try:
                 await self._checkpoints.delete_thread(
                     conversation_thread_id(intent.agent_id, session_id),

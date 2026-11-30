@@ -23,6 +23,7 @@ from app.schemas.conversation import (
     SessionView,
 )
 from app.schemas.conversation_session import SessionMessage, SessionRun
+from app.schemas.conversation_turn import DEFAULT_CONVERSATION_WORKSPACE, ConversationWorkspaceId
 from app.services.conversation_deletion_service import ConversationDeletionService
 from app.services.conversation_run_service import ConversationRunService
 from app.services.conversation_upload_service import ConversationUploadService
@@ -131,15 +132,17 @@ class ConversationService:
             else None,
         )
 
-    async def create(self, actor):
+    async def create(
+        self, actor, agent_id: ConversationWorkspaceId = DEFAULT_CONVERSATION_WORKSPACE,
+    ):
         self._check_open()
-        page = await self._store.create(actor, "conversation_assistant")
+        page = await self._store.create(actor, agent_id)
         return await self._page_view(page)
 
     async def authorize(self, actor, session_id, *, optional=False):
         await self._store.authorize(actor, session_id, optional=optional)
 
-    async def list(self, actor, agent_id="conversation_assistant", *, limit=20, cursor=None):
+    async def list(self, actor, agent_id=DEFAULT_CONVERSATION_WORKSPACE, *, limit=20, cursor=None):
         page = await self._store.list(actor, agent_id, limit=limit, cursor=cursor)
         return SessionListView(
             items=[SessionSummaryView(**asdict(s)) for s in page.items],
@@ -158,13 +161,17 @@ class ConversationService:
             next_after_sequence=page.next_after_sequence,
         )
 
-    async def read(self, actor, session_id, *, limit=50, before_sequence=None, after_sequence=None):
+    async def read(
+        self, actor, session_id, *, limit=50, before_sequence=None, after_sequence=None,
+        agent_id: ConversationWorkspaceId | None = None,
+    ):
         return await self._page_view(
             await self._store.read(actor,
                 session_id,
                 limit=limit,
                 before_sequence=before_sequence,
                 after_sequence=after_sequence,
+                agent_id=agent_id,
             )
         )
 
@@ -176,8 +183,10 @@ class ConversationService:
         file = await self._store.get_file(actor, session_id, file_id)
         return await asyncio.to_thread(self._files.read_markdown, file.content_path)
 
-    async def delete(self, actor, session_id: str) -> None:
-        await self._deletions.delete(actor, session_id)
+    async def delete(
+        self, actor, session_id: str, *, agent_id: ConversationWorkspaceId | None = None,
+    ) -> None:
+        await self._deletions.delete(actor, session_id, agent_id=agent_id)
 
     async def recover_deletions(self) -> None:
         await self._deletions.recover_deletions()

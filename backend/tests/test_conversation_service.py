@@ -71,12 +71,12 @@ def test_delete_failure_boundaries_and_retry(actor, monkeypatch, phase, code):
             if phase != "rollback":
                 await original_delete(*args)
             raise AppError("STORAGE_UNAVAILABLE", "unknown", 503)
-        async def inspect(*args):
+        async def inspect(*args, **kwargs):
             nonlocal inspections
             inspections += 1
             if inspections > 1:
                 raise AppError("STORAGE_UNAVAILABLE", "unknown", 503)
-            return await original_inspect(*args)
+            return await original_inspect(*args, **kwargs)
         try:
             with monkeypatch.context() as patch:
                 if phase == "intent":

@@ -20,10 +20,10 @@ def create_child_invoke_node(
     async def invoke(
         state: ConversationGraphState, runtime: Runtime[ConversationExecutionContext],
     ) -> ConversationGraphState:
+        context = runtime.context
         prepared = state["prepared_action"].review
         if prepared is None:
             raise AppError("INVALID_AGENT_ACTION", "缺少已验证的子调用参数", 422)
-        context = runtime.context
         result = await invoke_review(
             invoke_agent, prepared, context.read_materials, model_id=context.model_id,
         )

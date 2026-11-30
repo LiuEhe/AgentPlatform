@@ -9,6 +9,8 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 NonblankOutput = Annotated[str, StringConstraints(min_length=1, max_length=200000, pattern=r"\S")]
+ConversationWorkspaceId = Literal["conversation_assistant", "due_diligence"]
+DEFAULT_CONVERSATION_WORKSPACE: ConversationWorkspaceId = "conversation_assistant"
 
 
 class InternalModel(BaseModel):
@@ -72,7 +74,7 @@ class TurnDocument(InternalModel):
 
 
 class ConversationTurnInput(InternalModel):
-    agent_id: str
+    agent_id: ConversationWorkspaceId
     session_id: str
     run_id: str
     checkpoint_id: str | None = Field(default=None, min_length=1)

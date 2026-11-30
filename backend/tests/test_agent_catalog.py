@@ -9,7 +9,7 @@ def test_agents_are_database_metadata_without_model_configuration():
         response = client.get("/api/v1/agents")
         assert response.status_code == 200
         assert {a["agent_id"] for a in response.json()} == {
-            "conversation_assistant", "institution_review",
+            "conversation_assistant", "due_diligence", "institution_review",
         }
         store = client.app.state.conversation_service._store
 

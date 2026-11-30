@@ -13,9 +13,9 @@ def assemble_result(
 ) -> ConversationGraphState:
     turn = runtime.context.turn
     child_call = state.get("child_call")
+    reply = "制度审核助手已完成，结果如下。" if child_call else state.get("reply")
     result = AssembledReply(
-        reply="制度审核助手已完成，结果如下。" if child_call else state.get("reply"),
-        child_call=child_call,
+        reply=reply, child_call=child_call,
     )
     metadata: dict[str, object] = {
         "sequence": turn.assistant_sequence,
