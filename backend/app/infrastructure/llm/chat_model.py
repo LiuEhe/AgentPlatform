@@ -1,11 +1,18 @@
 """创建 LangChain 聊天模型客户端。"""
 
+from typing import ClassVar, Literal
+from urllib.parse import urlsplit
+
 from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_openai import ChatOpenAI
 from openai import APIStatusError
 
 from app.core.config import Settings
 from app.core.errors import AppError
+
+
+class _BailianOmniChatOpenAI(ChatOpenAI):
+    structured_output_method: ClassVar[Literal["json_mode"]] = "json_mode"
 
 
 def model_quota_error(error: BaseException) -> AppError | None:
@@ -25,11 +32,20 @@ def build_chat_model(settings: Settings) -> BaseChatModel:
     if not settings.llm_model or not settings.llm_api_key:
         raise AppError("MODEL_NOT_CONFIGURED", "模型名称或 API Key 未配置", 503)
 
-    return ChatOpenAI(
+    host = urlsplit(settings.llm_base_url or "").hostname or ""
+    is_bailian_omni = settings.llm_model == "qwen3.8-omni-flash" and (
+        host in {
+            "dashscope.aliyuncs.com", "dashscope-intl.aliyuncs.com", "dashscope-us.aliyuncs.com",
+        }
+        or host.endswith(".maas.aliyuncs.com")
+    )
+    model_type = _BailianOmniChatOpenAI if is_bailian_omni else ChatOpenAI
+    return model_type(
         model=settings.llm_model,
         api_key=settings.llm_api_key,
         base_url=settings.llm_base_url,
         timeout=settings.llm_timeout_seconds,
         max_retries=1,
-        extra_body={"enable_thinking": False},
+        reasoning_effort="none" if is_bailian_omni else None,
+        extra_body=None if is_bailian_omni else {"enable_thinking": False},
     )

@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import logging
 from collections.abc import Mapping
 from contextlib import asynccontextmanager
 from contextvars import ContextVar
@@ -9,10 +10,13 @@ from dataclasses import dataclass
 
 from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.runnables import RunnableLambda
+from langchain_core.utils.function_calling import convert_to_openai_function
 from langgraph.runtime import get_runtime
 
+from app.core.observability import observation_attributes
 from app.nodes.llm.context import ContextBudgetError
 
+logger = logging.getLogger(__name__)
 _active = ContextVar("prompt_resolver", default=None)
 _session = ContextVar("prompt_session", default=None)
 
@@ -93,12 +97,38 @@ async def invoke_prompt(
         messages = [
             ("human" if m.type == "human" else m.type, m.content) for m in prompt.to_messages()
         ]
+        json_mode = output_schema is not None and (
+            getattr(model, "structured_output_method", None) == "json_mode"
+        )
+        if json_mode:
+            schema = convert_to_openai_function(output_schema)["parameters"]
+            instruction = (
+                "仅输出符合下列定义的 JSON 对象。未知字段按定义省略或置为 null，"
+                "日期使用 YYYY-MM-DD。字段定义："
+                + json.dumps(schema, ensure_ascii=False, separators=(",", ":"))
+            )
+            if messages and messages[0][0] == "system" and isinstance(messages[0][1], str):
+                messages[0] = ("system", messages[0][1] + "\n\n" + instruction)
+            else:
+                messages.insert(0, ("system", instruction))
         if max_input_chars is not None and len(json.dumps(
             messages, ensure_ascii=False, separators=(",", ":"),
         )) > max_input_chars:
             raise ContextBudgetError("模型请求超过序列化预算")
-        target = model.with_structured_output(output_schema) if output_schema else model
-        return await target.ainvoke(messages)
+        if output_schema is None:
+            return await model.ainvoke(messages)
+        try:
+            options = {"method": "json_mode"} if json_mode else {}
+            target = model.with_structured_output(output_schema, **options)
+            return await target.ainvoke(messages)
+        except Exception as exc:
+            status = getattr(exc, "status_code", None)
+            logger.warning(
+                "结构化模型调用失败 | Prompt=%s | 运行 ID=%s | 异常类型=%s | 上游 HTTP=%s",
+                spec.name, observation_attributes.get().get("run_id", "-"), type(exc).__name__,
+                status if isinstance(status, int) else "-",
+            )
+            raise
 
     # 保留真实 Prompt Runnable，回调可将版本关联到其后代 generation。
     return await (resolved.template | RunnableLambda(call)).ainvoke(variables)

@@ -50,6 +50,8 @@ uv run uvicorn app.main:create_app --factory --reload --no-access-log --loop app
 
 百炼兼容接口通过 `enable_thinking=false` 关闭思考模式。无模型配置时仍可管理账号、会话和材料，消息执行返回 503；标准文档审核不需要 RAGFlow。
 
+百炼 `qwen3.8-omni-flash` 通过 `reasoning_effort=none` 关闭思考。该型号的结构化调用使用 LangChain OpenAI 1.6.6 的 `with_structured_output(method="json_mode")`，在系统提示中附上字段定义，并在客户端校验返回结果。其他模型沿用现有结构化调用方式。可用模式见[百炼 Omni 文档](https://help.aliyun.com/zh/model-studio/qwen-omni)，兼容性由模拟网关和尽调底稿回归测试覆盖。
+
 登录后通过 `GET /api/v1/models` 取得可选模型。与 `LLM_MODEL` 匹配且可审核的首项为默认项，未配置对应项时由平台提供 `default`。设置 `review=false` 会移除该模型的独立审核选项，也会阻止该模型执行会话的子审核。登记模型前需验证结构化输出，会话模型还需验证流式回答。配置修改后重启后端，页面切换立即作用于新任务。
 
 各 Agent 的 `graph/graph.py` 负责图装配，节点实现和可独立测试的业务规则放在各自的 `nodes/`。会话收尾节点生成本轮消息和完成标记，专项报告由各 Agent 组装。

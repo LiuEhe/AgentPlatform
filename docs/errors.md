@@ -110,7 +110,7 @@
 | `AGENT_EXECUTION_FAILED` | 502 | 未映射的 Agent 执行异常 |
 | `GRAPH_CONFIGURATION_ERROR` | 500 | 审核图配置或分块内部状态不一致 |
 | `CONVERSATION_INTENT_FAILED` | 502 | 意图识别失败 |
-| `MODEL_ERROR` | 502 | 看提示区分模型调用失败、返回格式无效和网关额度不足。确认额度恢复后重新提交 |
+| `MODEL_ERROR` | 502 | 看提示区分模型调用失败、返回格式无效和网关额度不足。结构化调用可按运行 ID 在后端查对应的 Prompt、异常类型和上游 HTTP 状态 |
 | `MODEL_SELECTION_INVALID` | 422 | 模型标识已下架、不存在或不适用于当前任务，重新选择后提交 |
 | `RAGFLOW_NOT_CONFIGURED` | 503 | 知识库模式配置缺失；标准文档模式单独判断 |
 | `RAGFLOW_TIMEOUT` | 503 | 知识库检索超时 |
