@@ -91,6 +91,7 @@ AgentPlatform/
 | 前端账号 | `features/auth/` 管表单和身份控制；`api/client.ts、auth.ts、users.ts` 管请求；`App.vue/router/` 处理私有页面清理与守卫 |
 | 前端会话状态 | `features/conversation-assistant/useConversation.ts` 协调历史、消息和流式运行；`conversationSnapshots.ts` 保存/恢复快照并失效引用，`conversationDeletions.ts` 维护删除待重试项与请求生命周期，两者仅供会话协调入口使用 |
 | 前端会话模板 | `ConversationWorkspace.vue` 组合会话部件，按 `workspaceProfiles.ts` 展示不同助手文案与附件类型。`AgentConversationView.vue` 接收路由工作区配置，按工作区创建独立缓存实例 |
+| 前端尽调表单与底稿 | `DueDiligenceForm.vue` 和 `dueDiligenceScope.ts` 校验表单并生成会话指令，`DueDiligenceReport.vue` 从已归档底稿生成目录和证据预览，由 `ConversationWorkspace.vue` 调用 |
 | 智能体目录 | `views/AgentPlazaView.vue` 加载目录接口；`features/agent-directory/` 将已登记智能体映射到工作入口，展示同一组卡片并管理轮播与网格切换 |
 | 前端样式 | `style.css` 管公共规则；账号的 `auth.css/account.css`、会话的 `conversation.css`、审核的 `review.css`、目录的 `agent-directory.css`、首页的 `public-pages.css` 管各自样式，全部从 `main.ts` 按固定顺序加载 |
 | 通用确认框 | `components/ConfirmDialog.vue` 接收打开状态、标题、说明、目标标签、按钮语气及禁用状态，输出关闭和确认事件；会话删除、退出登录、账号状态、停止等待及放弃资料修改共用，原生 dialog 负责模态，业务操作留在调用方 |
@@ -104,6 +105,4 @@ AgentPlatform/
 
 ## 维护方式
 
-新增或迁移模块时，说明职责、输入输出、依赖与实际调用方；获准实施后再更新当前目录。正式说明引用源码、部署资产和治理文档，不依赖任务记录。
-
-更新本文不授权源码重构、依赖安装、迁移、删除或安全配置变更，仍按[治理流程](governance.md)和[风险管理](risk-management.md)执行。
+实施后更新当前目录与关键调用关系。变更确认和文档维护按[治理流程](governance.md)执行。
