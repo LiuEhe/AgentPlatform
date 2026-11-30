@@ -130,6 +130,43 @@ test('diligence restores only its workspace even if a refresh pointer or respons
   } finally { f.cleanup() }
 })
 
+test('a scope draft prevents reusing that session and follows its own session history', async () => {
+  let sequence = 0
+  const view = id => ({ session_id: id, agent_id: 'due_diligence', messages: [], files: [], active_run_id: null, last_sequence: 0 })
+  const f = fixture({ createSession: async () => view(`scope-${++sequence}`), getSession: async id => view(id) }, [], { workspaceId: 'due_diligence' })
+  try {
+    await f.hook.newSession()
+    const first = { entity: '第一家企业' }
+    f.hook.workspaceDraft.value = first
+    await f.hook.newSession()
+    assert.equal(f.hook.sessionId.value, 'scope-2')
+    assert.equal(f.hook.workspaceDraft.value, null)
+    assert.equal(f.hook.hasDraft('scope-1'), true)
+    await f.hook.switchSession('scope-1')
+    assert.deepEqual(f.hook.workspaceDraft.value, first)
+    f.hook.resetForIdentityChange()
+    assert.equal(f.hook.workspaceDraft.value, null)
+    assert.equal(f.hook.hasDraft('scope-1'), false)
+  } finally { f.cleanup() }
+})
+
+test('a material batch keeps completed uploads when the next upload fails', async () => {
+  const attempted = []
+  const f = fixture({ uploadSessionFile: async (_id, file) => {
+    attempted.push(file.name)
+    if (file.name === 'error.xlsx') throw Error('解析失败')
+    return { file_id: file.name }
+  } })
+  try {
+    await openInitialSession(f)
+    await f.hook.upload([{ name: 'first.pdf' }, { name: 'error.xlsx' }, { name: 'last.pdf' }])
+    assert.deepEqual(attempted, ['first.pdf', 'error.xlsx'])
+    assert.deepEqual(f.hook.selectedFileIds.value, ['first.pdf'])
+    assert.equal(f.hook.error.value, '解析失败')
+    assert.equal(f.hook.uploading.value, false)
+  } finally { f.cleanup() }
+})
+
 test('delete API accepts an empty 204 response', async () => {
   const f = streamApiFixture()
   const previous = global.fetch

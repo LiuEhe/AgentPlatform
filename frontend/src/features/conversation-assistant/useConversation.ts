@@ -1,4 +1,4 @@
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import * as api from '../../api/conversations'
 import { ApiError } from '../../api/client'
 import type { AuthController } from '../auth/types'
@@ -18,7 +18,7 @@ function isMissing(reason: unknown) {
   return reason instanceof ApiError && reason.status === 404
 }
 
-export function useConversation({ auth, workspaceId = DEFAULT_CONVERSATION_WORKSPACE }:
+export function useConversation<WorkspaceDraft = never>({ auth, workspaceId = DEFAULT_CONVERSATION_WORKSPACE }:
   { auth?: AuthController; workspaceId?: ConversationWorkspaceId } = {}) {
   const owner = auth?.capture()
   const workspaceSuffix = workspaceId === DEFAULT_CONVERSATION_WORKSPACE ? '' : `:${workspaceId}`
@@ -40,6 +40,7 @@ export function useConversation({ auth, workspaceId = DEFAULT_CONVERSATION_WORKS
   const files = ref<FileView[]>([])
   const selectedFileIds = ref<string[]>([])
   const draft = ref('')
+  const workspaceDraft = shallowRef<WorkspaceDraft | null>(null)
   const selectedModelId = ref<string>()
   const activeRun = ref<RunView | null>(null)
   const streamingText = ref('')
@@ -73,7 +74,7 @@ export function useConversation({ auth, workspaceId = DEFAULT_CONVERSATION_WORKS
   const retryable = computed(() => retryAction.value !== null)
   const modelSelectionLocked = computed(() => retryAction.value === 'send' && pending !== null)
   let retryTarget: string | null = null
-  const snapshots = new ConversationSnapshots()
+  const snapshots = new ConversationSnapshots<WorkspaceDraft>()
   let generation = 0
   let controller = new AbortController()
   const stream = createConversationStream(waitForVerifiedOwner)
@@ -81,7 +82,7 @@ export function useConversation({ auth, workspaceId = DEFAULT_CONVERSATION_WORKS
     Boolean(activeRun.value && !isTerminal(activeRun.value.status)))
   const canDelete = computed(() => !initializing.value && !sending.value && !uploading.value && !deleting.value)
 
-  function hasDraft(id: string) { return id === sessionId.value ? Boolean(draft.value) : snapshots.hasDraft(id) }
+  function hasDraft(id: string) { return id === sessionId.value ? Boolean(draft.value || workspaceDraft.value) : snapshots.hasDraft(id) }
   function invalidateSession(id: string) {
     deletedSessionIds.add(id)
     historyVersion += 1
@@ -100,7 +101,7 @@ export function useConversation({ auth, workspaceId = DEFAULT_CONVERSATION_WORKS
     if (!id) return
     snapshots.save(id, {
       messages: messages.value, files: files.value,
-      selectedIds: selectedFileIds.value, draft: draft.value, run: activeRun.value,
+      selectedIds: selectedFileIds.value, draft: draft.value, workspaceDraft: workspaceDraft.value, run: activeRun.value,
       pending, retryAction: retryAction.value ?? (pending ? 'send' : null), retryTarget, error: error.value,
       streamingText: streamingText.value, earlierCursor: earlierCursor.value, receivedSequence: receivedSequence.value,
     })
@@ -112,6 +113,7 @@ export function useConversation({ auth, workspaceId = DEFAULT_CONVERSATION_WORKS
     files.value = snapshot.files
     selectedFileIds.value = snapshot.selectedIds
     draft.value = snapshot.draft
+    workspaceDraft.value = snapshot.workspaceDraft ?? null
     activeRun.value = snapshot.run
     pending = snapshot.pending
     error.value = snapshot.error
@@ -366,7 +368,7 @@ export function useConversation({ auth, workspaceId = DEFAULT_CONVERSATION_WORKS
     if (initializing.value || deleting.value) return
     // 当前仍是可用的空白对话时复用它，避免重复点击堆积空会话。
     if (sessionId.value && !busy.value && !messages.value.length && !files.value.length &&
-      !draft.value && !pending && !activeRun.value && !error.value) return
+      !hasDraft(sessionId.value) && !pending && !activeRun.value && !error.value) return
     saveCurrent()
     const previousId = sessionId.value
     const current = resetRequests()
@@ -459,16 +461,19 @@ export function useConversation({ auth, workspaceId = DEFAULT_CONVERSATION_WORKS
       retryAction.value = activeRun.value?.client_message_id === submittedId ? 'stream' : 'send'
     } finally { if (current === generation) sending.value = false }
   }
-  async function upload(file: File) {
+  async function upload(input: File | File[]) {
     const id = sessionId.value
-    if (!id || busy.value) return
+    const batch = Array.isArray(input) ? input : [input]
+    if (!id || busy.value || !batch.length) return
     const current = generation
     uploading.value = true; error.value = ''
     try {
-      const result = await api.uploadSessionFile(id, file, controller.signal)
-      if (current !== generation) return
-      files.value.push(result)
-      selectedFileIds.value.push(result.file_id)
+      for (const file of batch) {
+        const result = await api.uploadSessionFile(id, file, controller.signal)
+        if (current !== generation) return
+        files.value.push(result)
+        selectedFileIds.value.push(result.file_id)
+      }
     } catch (reason) { if (current === generation && !controller.signal.aborted) fail(reason) }
     finally { if (current === generation) uploading.value = false }
   }
@@ -509,13 +514,14 @@ export function useConversation({ auth, workspaceId = DEFAULT_CONVERSATION_WORKS
     snapshots.clear(); deletedSessionIds.clear(); deletions.clear()
     sessionId.value = null; sessions.value = []; messages.value = []; files.value = []
     selectedFileIds.value = []; draft.value = ''; activeRun.value = null; streamingText.value = ''
+    workspaceDraft.value = null
     pending = null
     pendingDeletions.value = []; error.value = ''; deletionError.value = ''
     listCursor.value = null; earlierCursor.value = null
   }
   const unregister = auth?.registerCleanup(resetForIdentityChange)
   onBeforeUnmount(() => { unregister?.(); resetForIdentityChange() })
-  return { resetForIdentityChange, sessionId, sessions, messages, files, selectedFileIds, draft, activeRun, streamingText, busy,
+  return { resetForIdentityChange, sessionId, sessions, messages, files, selectedFileIds, draft, workspaceDraft, activeRun, streamingText, busy,
     selectedModelId, modelSelectionLocked,
     deleting, canDelete, pendingDeletions, deletionError, deleteSession, retryDeletion, hasDraft,
     initializing, uploading, error, retryable, initialize, send, upload, stop, newSession, switchSession, suspend, retry,

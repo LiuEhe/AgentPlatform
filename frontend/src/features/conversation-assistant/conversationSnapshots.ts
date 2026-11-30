@@ -2,11 +2,12 @@ import type { FileView, MessageCreate, MessageView, RunView } from './types'
 
 export type RetryAction = 'initialize' | 'create' | 'send' | 'stream' | 'refresh' | 'switch' | null
 
-interface ConversationSnapshot {
+interface ConversationSnapshot<WorkspaceDraft> {
   messages: MessageView[]
   files: FileView[]
   selectedIds: string[]
   draft: string
+  workspaceDraft?: WorkspaceDraft | null
   run: RunView | null
   pending: MessageCreate | null
   retryAction: RetryAction
@@ -17,20 +18,20 @@ interface ConversationSnapshot {
   receivedSequence: number
 }
 
-export class ConversationSnapshots {
-  private readonly snapshots = new Map<string, ConversationSnapshot>()
+export class ConversationSnapshots<WorkspaceDraft = never> {
+  private readonly snapshots = new Map<string, ConversationSnapshot<WorkspaceDraft>>()
 
-  save(id: string, value: ConversationSnapshot) {
+  save(id: string, value: ConversationSnapshot<WorkspaceDraft>) {
     this.snapshots.set(id, {
       ...value, messages: [...value.messages], files: [...value.files], selectedIds: [...value.selectedIds],
     })
   }
 
-  restore(id: string | null): ConversationSnapshot {
+  restore(id: string | null): ConversationSnapshot<WorkspaceDraft> {
     const value = id ? this.snapshots.get(id) : undefined
     return {
       messages: [...(value?.messages ?? [])], files: [...(value?.files ?? [])],
-      selectedIds: [...(value?.selectedIds ?? [])], draft: value?.draft ?? '', run: value?.run ?? null,
+      selectedIds: [...(value?.selectedIds ?? [])], draft: value?.draft ?? '', workspaceDraft: value?.workspaceDraft ?? null, run: value?.run ?? null,
       pending: value?.pending ?? null, retryAction: value?.retryAction ?? null,
       retryTarget: value?.retryTarget ?? null, error: value?.error ?? '',
       streamingText: value?.streamingText ?? '', earlierCursor: value?.earlierCursor ?? null,
@@ -38,7 +39,10 @@ export class ConversationSnapshots {
     }
   }
 
-  hasDraft(id: string) { return Boolean(this.snapshots.get(id)?.draft) }
+  hasDraft(id: string) {
+    const snapshot = this.snapshots.get(id)
+    return Boolean(snapshot?.draft || snapshot?.workspaceDraft)
+  }
 
   discard(id: string) { this.snapshots.delete(id) }
 

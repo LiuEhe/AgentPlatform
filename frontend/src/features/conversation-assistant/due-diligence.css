@@ -1,0 +1,162 @@
+.diligence-column {
+  max-width: 1440px;
+}
+.diligence-scroll { overflow-y: auto; }
+.diligence-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 16px;
+  flex-shrink: 0;
+}
+.diligence-nav [aria-pressed='true'] { border-color: var(--accent); color: var(--accent-ink); background: var(--accent-soft); }
+.diligence-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 24px;
+}
+.diligence-heading h1 { margin-bottom: 6px; font-size: clamp(26px, 3vw, 40px); }
+.diligence-start { margin-bottom: 16px; }
+.diligence-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(240px, 30%);
+  align-items: start;
+  gap: 16px;
+  flex-shrink: 0;
+}
+.diligence-panel {
+  min-width: 0;
+  padding: 20px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+}
+.diligence-panel > h2 { margin-bottom: 10px; }
+.diligence-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px 16px;
+}
+.diligence-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.diligence-field > label, .diligence-field legend { font-size: 13px; font-weight: 600; }
+.diligence-field legend { margin-bottom: 5px; padding: 0; }
+.diligence-wide { grid-column: 1 / -1; }
+.diligence-required { color: var(--error); }
+.diligence-field > input, .diligence-field > textarea {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--canvas);
+  color: var(--ink);
+  font-size: 13px;
+}
+.diligence-field textarea { resize: vertical; }
+.diligence-field > input[aria-invalid='true'], .diligence-field > textarea[aria-invalid='true'], .diligence-file-button[aria-invalid='true'] {
+  border-color: var(--error);
+  background: var(--error-soft);
+}
+.diligence-field-error { margin: 0; align-items: flex-start; }
+.diligence-field-error svg { flex-shrink: 0; margin-top: 3px; }
+.diligence-options { display: flex; flex-wrap: wrap; gap: 6px; }
+.diligence-options label { position: relative; }
+.diligence-options input { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; }
+.diligence-options span {
+  display: grid;
+  place-items: center;
+  min-height: 44px;
+  min-width: 44px;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--canvas);
+  color: var(--ink);
+  font-size: 13px;
+  cursor: pointer;
+}
+.diligence-options input:checked + span { border-color: var(--accent); color: var(--accent-ink); background: var(--accent-soft); }
+.diligence-options input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
+.diligence-options input:disabled + span { cursor: default; opacity: .7; }
+.diligence-file-button { width: 100%; border-style: dashed; }
+.diligence-materials > p + .diligence-file-button, .diligence-materials .attachment-list { margin-top: 10px; }
+.diligence-materials .attachment-card { width: 100%; flex-wrap: wrap; padding: 10px; }
+.diligence-materials .attachment-open { flex: 1; }
+.diligence-materials .attachment-name { max-width: none; white-space: normal; overflow-wrap: anywhere; }
+.diligence-materials .attachment-open > svg { flex-shrink: 0; }
+.diligence-material-date { flex-basis: 100%; }
+.diligence-material-date > input { max-width: 180px; }
+.diligence-materials .diligence-field-error { margin-top: 8px; }
+.diligence-followup {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  align-items: center;
+  margin-bottom: 16px;
+  padding: 12px 14px;
+  border: 1px solid var(--accent);
+  border-radius: 9px;
+  background: var(--accent-soft);
+}
+.diligence-followup svg { flex-shrink: 0; color: var(--accent); }
+.diligence-followup p { flex: 1 1 260px; margin: 0; overflow-wrap: anywhere; }
+.diligence-library { margin: 10px 0; }
+.diligence-library summary { width: fit-content; min-height: 32px; color: var(--muted); cursor: pointer; }
+.diligence-library summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.diligence-library button { display: flex; text-align: start; overflow-wrap: anywhere; }
+.diligence-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
+.diligence-actions > p { margin-right: auto; }
+.diligence-report + .input-dock { margin-top: 12px; }
+.diligence-index nav, .diligence-evidence-list { display: grid; gap: 5px; }
+.diligence-index nav + .diligence-evidence-list { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
+.diligence-index .text-button { min-height: 34px; padding: 4px 8px; text-align: start; }
+.diligence-evidence {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-height: 44px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.diligence-evidence:hover { background: var(--sidebar); }
+.diligence-citation { min-height: 24px; padding: 0 6px; border-radius: 4px; background: var(--accent-soft); color: var(--accent-ink); font-weight: 600; }
+.diligence-citation:hover { text-decoration: underline; }
+.diligence-evidence-dialog { width: min(480px, calc(100vw - 24px)); overflow-wrap: anywhere; }
+
+@media (max-width: 920px) {
+  .diligence-layout { grid-template-columns: minmax(0, 1fr); }
+  .diligence-panel { padding: 16px; }
+}
+@media (max-width: 560px) {
+  .diligence-workspace .conversation-header .row { gap: 5px; }
+  .diligence-workspace .conversation-header .back-link { min-width: 32px; justify-content: center; }
+  .diligence-workspace .conversation-header .back-link > span, .diligence-workspace .breadcrumb-separator { display: none; }
+  .diligence-workspace .breadcrumb-separator + span { white-space: nowrap; }
+  .diligence-fields { grid-template-columns: minmax(0, 1fr); }
+  .diligence-actions { justify-content: flex-start; }
+  .diligence-actions > p { width: 100%; }
+}

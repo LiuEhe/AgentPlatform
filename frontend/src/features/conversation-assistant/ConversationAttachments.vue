@@ -15,7 +15,7 @@ function remove(id: string) {
 
 <template>
   <div v-if="selected.length || uploading" class="attachment-list" :aria-label="readonly ? '消息中的文件' : '待发送文件'">
-    <span v-for="file in selected" :key="file.file_id" class="attachment-card">
+    <div v-for="file in selected" :key="file.file_id" class="attachment-card">
       <button class="attachment-open" type="button" :aria-label="'预览 ' + file.original_name" @click="emit('preview', file)">
         <FileText :size="20" aria-hidden="true" />
         <span class="attachment-name" :title="file.original_name">{{ file.original_name }}</span>
@@ -24,7 +24,8 @@ function remove(id: string) {
       <span v-if="file.pdf?.ocr_pages.length" class="attachment-format">OCR · {{ file.pdf.ocr_pages.length }} 页</span>
       <span v-if="file.pdf?.unreadable_pages.length" class="attachment-warning">第 {{ file.pdf.unreadable_pages.join('、') }} 页待核验</span>
       <button v-if="!readonly" class="icon-button" type="button" :disabled="disabled" :aria-label="'移除文件 ' + file.original_name" @click="remove(file.file_id)"><X :size="16" aria-hidden="true" /></button>
-    </span>
+      <slot name="file-details" :file="file" />
+    </div>
     <span v-if="uploading" class="uploading" role="status"><LoaderCircle class="spin" :size="17" aria-hidden="true" />正在读取文档…</span>
   </div>
 </template>

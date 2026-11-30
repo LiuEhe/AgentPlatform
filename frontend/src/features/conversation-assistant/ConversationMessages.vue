@@ -7,11 +7,13 @@ import DOMPurify from 'dompurify'
 import AgentCallResult from './AgentCallResult.vue'
 import ConversationAttachments from './ConversationAttachments.vue'
 import type { FileView, MessageView } from './types'
+import { isDiligenceReport } from './dueDiligenceScope'
 const props = defineProps<{
   messages: MessageView[]; files: FileView[]; busy: boolean; stage: string; streamingText: string;
-  sessionId: string | null; earlier: boolean; loadingEarlier: boolean; assistantName?: string; assistantIcon?: Component
+  sessionId: string | null; earlier: boolean; loadingEarlier: boolean; assistantName?: string; assistantIcon?: Component; diligence?: boolean
+  supplementMessageId?: string; supplementReason?: string; supplementDisabled?: boolean
 }>()
-const emit = defineEmits<{ 'load-earlier': []; preview: [file: FileView] }>()
+const emit = defineEmits<{ 'load-earlier': []; preview: [file: FileView]; 'open-report': [id: string]; supplement: [] }>()
 const viewport = ref<HTMLElement>()
 let anchor: { id: string; offset: number } | null = null
 function loadEarlier() {
@@ -51,6 +53,11 @@ watch(() => [props.messages, props.busy, props.streamingText], async () => {
       <div class="message-main">
         <ConversationAttachments v-if="message.file_ids.length" :files="files" :selected-ids="message.file_ids" readonly @preview="emit('preview', $event)" />
         <div v-if="message.role === 'user'" class="user-text">{{ message.content }}</div>
+        <button v-else-if="diligence && isDiligenceReport(message.content)" class="button" type="button" @click="emit('open-report', message.message_id)">查看尽职调查初筛底稿</button>
+        <div v-else-if="message.message_id === supplementMessageId" class="diligence-followup">
+          <p>{{ supplementReason }}</p>
+          <button type="button" class="button button-primary" :disabled="supplementDisabled" @click="emit('supplement')">补充调查信息</button>
+        </div>
         <div v-else class="markdown-content assistant-text" v-html="html(message.content)"></div>
         <AgentCallResult v-if="message.agent_call" :call="message.agent_call" />
       </div>
