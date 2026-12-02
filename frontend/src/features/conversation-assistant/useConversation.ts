@@ -2,7 +2,7 @@ import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import * as api from '../../api/conversations'
 import { ApiError } from '../../api/client'
 import type { AuthController } from '../auth/types'
-import { DEFAULT_CONVERSATION_WORKSPACE, isTerminal } from './types'
+import { AML_CONVERSATION_WORKSPACE, DEFAULT_CONVERSATION_WORKSPACE, isTerminal } from './types'
 import type { ConversationWorkspaceId, SessionSummary, SessionView, FileView, MessageCreate, MessageView, RunView } from './types'
 import { ConversationSnapshots, type RetryAction } from './conversationSnapshots'
 import { createConversationDeletions } from './conversationDeletions'
@@ -13,6 +13,11 @@ import { prepareSubmission } from './conversationSubmission'
 const SESSION_KEY = 'agent-platform-session'
 const PENDING_KEY = 'agent-platform-session-pending-id'
 const DELETIONS_KEY = 'agent-platform-session-deletions'
+const NEW_SESSION_TITLE = '新对话'
+
+function isUnusedSession(view: SessionView) {
+  return view.last_sequence === 0 && !view.messages.length && !view.files.length && !view.active_run_id
+}
 
 function isMissing(reason: unknown) {
   return reason instanceof ApiError && reason.status === 404
@@ -291,6 +296,7 @@ export function useConversation<WorkspaceDraft = never>({ auth, workspaceId = DE
     })
   }
   async function initialize() {
+    if (initializing.value) return
     deletions.resume()
     if (!deleting.value) await initializeSession()
   }
@@ -304,7 +310,9 @@ export function useConversation<WorkspaceDraft = never>({ auth, workspaceId = DE
       if (current !== generation) return
       sessions.value = list.items.filter(item => matchesWorkspace(item) && !deletedSessionIds.has(item.session_id))
       listCursor.value = list.next_cursor
-      const ids = new Set([sessionId.value, stored(SESSION_KEY), ...sessions.value.map(item => item.session_id)])
+      const historyIds = sessions.value.map(item => item.session_id)
+      const aml = workspaceId === AML_CONVERSATION_WORKSPACE
+      const ids = new Set(aml ? historyIds : [sessionId.value, stored(SESSION_KEY), ...historyIds])
       let view: SessionView | undefined
       for (const id of ids) {
         if (!id || deletedSessionIds.has(id)) continue
@@ -326,7 +334,9 @@ export function useConversation<WorkspaceDraft = never>({ auth, workspaceId = DE
       if (!view) {
         restore(null)
         clearStoredSession()
-        return
+        if (!aml) return
+        view = await createWorkspaceSession(controller.signal)
+        if (current !== generation) return
       }
       if (sessionId.value !== view.session_id) restore(view.session_id)
       if (!await receiveLatest(view, current)) return
@@ -339,6 +349,9 @@ export function useConversation<WorkspaceDraft = never>({ auth, workspaceId = DE
       }
     }
     finally { if (current === generation) initializing.value = false }
+  }
+  async function createWorkspaceSession(signal: AbortSignal) {
+    return requireWorkspace(await api.createSession({ agentId: workspaceId, signal }))
   }
   async function loadMoreSessions() {
     if (deleting.value || loadingHistory.value || !listCursor.value) return
@@ -368,14 +381,29 @@ export function useConversation<WorkspaceDraft = never>({ auth, workspaceId = DE
     if (initializing.value || deleting.value) return
     // 当前仍是可用的空白对话时复用它，避免重复点击堆积空会话。
     if (sessionId.value && !busy.value && !messages.value.length && !files.value.length &&
-      !hasDraft(sessionId.value) && !pending && !activeRun.value && !error.value) return
+      !hasDraft(sessionId.value) && !pending && !activeRun.value && !error.value &&
+      !receivedSequence.value && earlierCursor.value === null) return
     saveCurrent()
     const previousId = sessionId.value
     const current = resetRequests()
     initializing.value = true
     error.value = ''
     try {
-      const view = requireWorkspace(await api.createSession({ agentId: workspaceId, signal: controller.signal }))
+      let view: SessionView | undefined
+      for (const item of sessions.value) {
+        const id = item.session_id
+        if (id === previousId || item.title !== NEW_SESSION_TITLE || snapshots.blocksReuse(id)) continue
+        try {
+          const candidate = await readWorkspaceSession(id, {}, controller.signal)
+          if (current !== generation) return
+          if (isUnusedSession(candidate)) { view = candidate; break }
+        } catch (reason) {
+          if (current !== generation) return
+          if (!isMissing(reason)) throw reason
+          invalidateSession(id)
+        }
+      }
+      view ??= await createWorkspaceSession(controller.signal)
       if (current !== generation) return
       restore(null)
       remember(PENDING_KEY, null)

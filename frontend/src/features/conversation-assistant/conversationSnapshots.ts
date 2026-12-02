@@ -44,6 +44,12 @@ export class ConversationSnapshots<WorkspaceDraft = never> {
     return Boolean(snapshot?.draft || snapshot?.workspaceDraft)
   }
 
+  blocksReuse(id: string) {
+    const value = this.snapshots.get(id)
+    return Boolean(value && (value.draft || value.workspaceDraft || value.messages.length ||
+      value.files.length || value.run || value.pending || value.receivedSequence || value.earlierCursor !== null))
+  }
+
   discard(id: string) { this.snapshots.delete(id) }
 
   invalidate(id: string) {

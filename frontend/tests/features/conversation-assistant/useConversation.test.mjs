@@ -94,6 +94,48 @@ test('empty history stays empty across initialization and activation', async () 
   } finally { f.cleanup() }
 })
 
+test('AML opens the first history record on entry even when another record was last selected', async () => {
+  const agent_id = 'anti_money_laundering'
+  const first = { session_id: 'first', agent_id, title: '第一条', updated_at: '2026-10-02T00:00:00Z',
+    messages: [], files: [], active_run_id: null, last_sequence: 0 }
+  const other = { ...first, session_id: 'other', title: '另一条', updated_at: '2026-10-01T00:00:00Z' }
+  const createSession = vi.fn()
+  const f = fixture({
+    listSessions: async () => ({ items: [first, other], next_cursor: null }),
+    getSession: async id => id === first.session_id ? first : other,
+    createSession,
+  }, [['agent-platform-session:anti_money_laundering', other.session_id]], { workspaceId: agent_id })
+  try {
+    await f.hook.initialize()
+    assert.equal(f.hook.sessionId.value, first.session_id)
+    await f.hook.switchSession(other.session_id)
+    f.hook.suspend()
+    await f.hook.initialize()
+    assert.equal(f.hook.sessionId.value, f.hook.sessions.value[0].session_id)
+    assert.equal(f.hook.sessionId.value, first.session_id)
+    assert.equal(createSession.mock.calls.length, 0)
+  } finally { f.cleanup() }
+})
+
+test('AML opens a single blank audit session when history is empty', async () => {
+  const agent_id = 'anti_money_laundering'
+  const blank = { session_id: 'blank', agent_id, messages: [], files: [], active_run_id: null, last_sequence: 0 }
+  const createSession = vi.fn(async () => blank)
+  const f = fixture({
+    listSessions: async () => ({ items: createSession.mock.calls.length ? [blank] : [], next_cursor: null }),
+    getSession: async () => blank,
+    createSession,
+  }, [], { workspaceId: agent_id })
+  try {
+    await f.hook.initialize()
+    assert.equal(f.hook.sessionId.value, 'blank')
+    f.hook.suspend()
+    await f.hook.initialize()
+    assert.equal(f.hook.sessionId.value, 'blank')
+    assert.equal(createSession.mock.calls.length, 1)
+  } finally { f.cleanup() }
+})
+
 test('diligence restores only its workspace even if a refresh pointer or response is foreign', async () => {
   const ordinary = { session_id: 'ordinary', agent_id: 'conversation_assistant', title: '普通聊天',
     messages: [{ sequence: 1, content: '普通消息' }], files: [{ file_id: 'ordinary-file' }] }
@@ -210,6 +252,38 @@ test('repeated new conversation clicks reuse the current blank conversation', as
     assert.deepEqual(f.hook.sessions.value.map(item => item.session_id), ['c1'])
   } finally { f.cleanup() }
 })
+
+test.each(['conversation_assistant', 'due_diligence', 'anti_money_laundering'])(
+  '%s returns to the unused session after switching away and preserves edited sessions',
+  async agent_id => {
+    const view = { agent_id, title: '新对话', messages: [], files: [], active_run_id: null, last_sequence: 0 }
+    const history = { ...view, session_id: 'history', title: '历史会话', last_sequence: 1,
+      messages: [{ message_id: 'h1', sequence: 1, role: 'user', content: '历史消息', file_ids: [] }] }
+    const documents = { ...view, session_id: 'documents', files: [{ file_id: 'file', original_name: '已有材料.pdf' }],
+      updated_at: '2026-10-02T00:00:00Z' }
+    let created = 0
+    const f = fixture({
+      listSessions: async () => ({ items: [history, documents], next_cursor: null }),
+      createSession: async () => ({ ...view, session_id: `blank-${++created}` }),
+      getSession: async id => id === 'history' ? history : id === 'documents' ? documents : { ...view, session_id: id },
+    }, [], { workspaceId: agent_id })
+    try {
+      await f.hook.initialize()
+      await f.hook.newSession()
+      assert.equal(f.hook.sessionId.value, 'blank-1')
+      await f.hook.switchSession('history')
+      await Promise.all([f.hook.newSession(), f.hook.newSession()])
+      assert.equal(f.hook.sessionId.value, 'blank-1')
+      assert.equal(created, 1)
+      f.hook.draft.value = '已输入的草稿'
+      await f.hook.switchSession('history')
+      await f.hook.newSession()
+      assert.equal(f.hook.sessionId.value, 'blank-2')
+      await f.hook.switchSession('blank-1')
+      assert.equal(f.hook.draft.value, '已输入的草稿')
+    } finally { f.cleanup() }
+  },
+)
 
 test('new conversation clicks while creation is pending do not create extra sessions', async () => {
   let created = 0
