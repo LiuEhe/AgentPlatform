@@ -10,7 +10,7 @@ from app.agents.institution_review.adapter import INSTITUTION_REVIEW_AGENT_ID
 from app.agents.institution_review.schemas import ReviewMode
 from app.core.config import Settings
 from app.core.errors import AppError
-from app.core.observability import NullObserver
+from app.core.observability import NullObserver, observation_attributes
 from app.nodes.document.parse import DocumentParseError, parse_docx
 from app.runtime.agent_runtime import AgentRuntime
 
@@ -99,34 +99,39 @@ class ReviewService:
             entry.id == model_id and entry.review for entry in self._settings.model_options()
         ):
             raise AppError("MODEL_SELECTION_INVALID", "所选模型不适用于制度审核，请重新选择", 422)
-        markdown = await self._read_document(filename, content, label="制度草稿")
-        payload: dict[str, object] = {}
-        if mode == ReviewMode.STANDARD_DOCUMENT:
-            standard_markdown = await self._read_document(
-                standard_filename,
-                standard_content,
-                label="标准文档",
-            )
-            payload.update(
-                review_mode=mode.value,
-                standard_name=" ".join(Path(standard_filename).name.split())[:200],
-                standard_content=standard_markdown,
-            )
 
-        title_match = _TITLE_PATTERN.search(markdown)
-        document_title = title_match.group(1).strip() if title_match else ""
-        if document_title and _STRUCTURAL_HEADING_PATTERN.match(document_title):
-            document_title = ""
-        title = " ".join((document_title or Path(filename).stem).split())[:200]
-        title = title or "未命名制度"
-        if document_title and document_title != title:
-            payload["document_title"] = document_title
-        payload.update(title=title, content=markdown)
-
-        if self._closed:
-            raise AppError("SERVICE_NOT_READY", "审核服务正在关闭", 503)
-
+        log_context = f"方式={mode_label}"
+        if request_id := observation_attributes.get().get("request_id"):
+            log_context += f" | 请求 ID={request_id}"
+        logger.info("制度审核开始 | %s", log_context)
         try:
+            markdown = await self._read_document(filename, content, label="制度草稿")
+            payload: dict[str, object] = {}
+            if mode == ReviewMode.STANDARD_DOCUMENT:
+                standard_markdown = await self._read_document(
+                    standard_filename,
+                    standard_content,
+                    label="标准文档",
+                )
+                payload.update(
+                    review_mode=mode.value,
+                    standard_name=" ".join(Path(standard_filename).name.split())[:200],
+                    standard_content=standard_markdown,
+                )
+
+            title_match = _TITLE_PATTERN.search(markdown)
+            document_title = title_match.group(1).strip() if title_match else ""
+            if document_title and _STRUCTURAL_HEADING_PATTERN.match(document_title):
+                document_title = ""
+            title = " ".join((document_title or Path(filename).stem).split())[:200]
+            title = title or "未命名制度"
+            if document_title and document_title != title:
+                payload["document_title"] = document_title
+            payload.update(title=title, content=markdown)
+
+            if self._closed:
+                raise AppError("SERVICE_NOT_READY", "审核服务正在关闭", 503)
+
             execution = await self._runtime.invoke(
                 INSTITUTION_REVIEW_AGENT_ID,
                 payload,
@@ -135,13 +140,17 @@ class ReviewService:
             report = execution.output
             if not isinstance(report, str):
                 raise AppError("AGENT_OUTPUT_INVALID", "制度审核未返回 Markdown 报告", 502)
+        except asyncio.CancelledError:
+            logger.info("制度审核取消，用时 %.1f 秒 | %s", monotonic() - started_at, log_context)
+            raise
         except AppError as exc:
             logger.warning(
-                "制度审核失败 | 方式=%s | 错误码=%s",
-                mode_label,
+                "制度审核失败，用时 %.1f 秒 | %s | 错误码=%s",
+                monotonic() - started_at,
+                log_context,
                 exc.code,
             )
             raise
 
-        logger.info("制度审核完成，用时 %.1f 秒 | 方式=%s", monotonic() - started_at, mode_label)
+        logger.info("制度审核完成，用时 %.1f 秒 | %s", monotonic() - started_at, log_context)
         return report

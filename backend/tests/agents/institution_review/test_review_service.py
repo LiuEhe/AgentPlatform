@@ -1,4 +1,5 @@
 import asyncio
+import logging
 from io import BytesIO
 from threading import Event
 from types import SimpleNamespace
@@ -6,9 +7,13 @@ from zipfile import ZipFile
 
 import pytest
 from docx import Document
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
 
+from app.api.reviews import router
 from app.core.config import Settings
 from app.core.errors import AppError
+from app.core.logging import install_request_logging
 from app.services.review_service import ReviewService
 
 
@@ -52,6 +57,38 @@ def run_review(service: ReviewService, filename: str, content: bytes) -> str:
     return asyncio.run(service.review_document(filename, content))
 
 
+def test_upload_and_review_lifecycle_share_the_http_request_id(caplog):
+    app = FastAPI()
+    app.state.settings = Settings(_env_file=None)
+    app.state.review_service, _ = make_service()
+    install_request_logging(app)
+    app.include_router(router, prefix="/api/v1")
+    draft = make_docx(body="草稿正文不应写入日志")
+    standard = make_docx(body="标准正文不应写入日志")
+
+    with TestClient(app) as client, caplog.at_level(logging.INFO):
+        response = client.post("/api/v1/reviews", data={"review_mode": "standard_document"}, files={
+            "file": (r"C:\private-dir\草稿.docx", draft),
+            "standard_file": ("标准.docx", standard),
+        })
+
+    assert response.status_code == 200
+    request_id = response.headers["X-Request-ID"]
+    messages = [
+        record.getMessage() for record in caplog.records
+        if record.name in {"app.api.reviews", "app.services.review_service"}
+    ]
+    assert [message.split(" | ", 1)[0].split("，", 1)[0] for message in messages] == [
+        "制度审核文件已接收", "制度审核文件已接收", "制度审核开始", "制度审核完成",
+    ]
+    assert all(f"请求 ID={request_id}" in message for message in messages)
+    assert f"角色=制度草稿 | 文件名='草稿.docx' | 大小={len(draft)} 字节" in messages[0]
+    assert f"角色=标准文档 | 文件名='标准.docx' | 大小={len(standard)} 字节" in messages[1]
+    assert all("方式=标准文档对比" in message for message in messages[2:])
+    assert "private-dir" not in caplog.text
+    assert "正文不应写入日志" not in caplog.text
+
+
 def test_rejects_non_docx_upload() -> None:
     service, runtime = make_service()
 
@@ -85,15 +122,19 @@ def test_rejects_upload_over_configured_byte_limit() -> None:
     assert runtime.calls == []
 
 
-def test_rejects_unreadable_docx() -> None:
+def test_rejects_unreadable_docx(caplog) -> None:
     service, runtime = make_service()
 
-    with pytest.raises(AppError) as raised:
+    with pytest.raises(AppError) as raised, caplog.at_level(logging.INFO):
         run_review(service, "policy.docx", b"not a Word document")
 
     assert raised.value.code == "INVALID_DOCX"
     assert raised.value.status_code == 422
     assert runtime.calls == []
+    messages = [record.getMessage() for record in caplog.records]
+    assert messages[0].startswith("制度审核开始")
+    assert messages[-1].startswith("制度审核失败")
+    assert "错误码=INVALID_DOCX" in messages[-1]
 
 
 def test_rejects_converted_document_over_character_limit() -> None:

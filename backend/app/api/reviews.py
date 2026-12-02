@@ -1,15 +1,26 @@
 """接收制度草稿并以 Markdown 返回审核报告。"""
 
+import logging
+from pathlib import PureWindowsPath
 from typing import Annotated
 
 from fastapi import APIRouter, File, Form, Request, UploadFile
 from fastapi.responses import Response
 
 from app.agents.institution_review.schemas import ReviewMode
-from app.core.errors import AppError
+from app.core.errors import AppError, request_id_for
 from app.services.review_service import ReviewService
 
 router = APIRouter(tags=["institution-review"])
+logger = logging.getLogger(__name__)
+
+
+def _log_received_file(upload: UploadFile, size_read: int, role: str, request_id: str) -> None:
+    name = PureWindowsPath(upload.filename or "").name[:200] or "未命名"
+    logger.info(
+        "制度审核文件已接收 | 角色=%s | 文件名=%r | 大小=%d 字节 | 请求 ID=%s",
+        role, name, upload.size if upload.size is not None else size_read, request_id,
+    )
 
 
 @router.post(
@@ -42,10 +53,13 @@ async def create_review(
         if review_mode == ReviewMode.KNOWLEDGE_BASE and settings.ragflow_issues():
             raise AppError("RAGFLOW_NOT_CONFIGURED", "知识库审核所需的 RAGFlow 配置不完整", 503)
 
+        request_id = request_id_for(request)
         content = await file.read(settings.max_upload_bytes + 1)
+        _log_received_file(file, len(content), "制度草稿", request_id)
         standard_content = None
         if standard_file is not None:
             standard_content = await standard_file.read(settings.max_upload_bytes + 1)
+            _log_received_file(standard_file, len(standard_content), "标准文档", request_id)
         report = await service.review_document(
             file.filename or "",
             content,
