@@ -1,24 +1,30 @@
-import { FileSearch, MessagesSquare, ScanLine } from '@lucide/vue'
+import { FileSearch, MessagesSquare } from '@lucide/vue'
 import type { Component } from 'vue'
 import type { ConversationWorkspaceId } from './types'
 import { AML_CONVERSATION_WORKSPACE } from './types'
 
-export interface ConversationWorkspaceProfile {
-  workspaceId: ConversationWorkspaceId
+interface WorkspaceProfile {
   name: string
-  icon: Component
   historyLabel: string
   emptyHistory: string
   newLabel: string
+  accept: string
+}
+
+interface ConversationChatProfile extends WorkspaceProfile {
+  workspaceId: Exclude<ConversationWorkspaceId, typeof AML_CONVERSATION_WORKSPACE>
+  icon: Component
   heading: string
   welcome: string
   noSessionWelcome?: string
-  accept: string
   composerPlaceholder?: string
   disabledPlaceholder?: string
   inputNote: string
   prompts: ReadonlyArray<{ label: string; text: string }>
 }
+
+export type ConversationWorkspaceProfile = ConversationChatProfile
+  | (WorkspaceProfile & { workspaceId: typeof AML_CONVERSATION_WORKSPACE })
 
 export const workspaceProfiles: Record<ConversationWorkspaceId, ConversationWorkspaceProfile> = {
   conversation_assistant: {
@@ -53,15 +59,9 @@ export const workspaceProfiles: Record<ConversationWorkspaceId, ConversationWork
   [AML_CONVERSATION_WORKSPACE]: {
     workspaceId: AML_CONVERSATION_WORKSPACE,
     name: '反洗钱报告助手',
-    icon: ScanLine,
     historyLabel: '反洗钱审核记录',
     emptyHistory: '暂无反洗钱审核记录。',
     newLabel: '新建反洗钱审核',
-    heading: '发起反洗钱审核',
-    welcome: '上传合成交易流水（XLSX）和尽调表（PDF 或 DOCX），填写可疑客户姓名。',
-    noSessionWelcome: '新建审核会话后，即可提交合成流水和尽调材料。',
     accept: '.xlsx,.pdf,.docx',
-    inputNote: '支持扫描 PDF · 材料与报告保存在当前审核会话',
-    prompts: [],
   },
 }

@@ -9,7 +9,6 @@ import type { FileView, MessageView } from './types'
 import './aml-review.css'
 
 const props = defineProps<{
-  sessionId: string | null
   messages: MessageView[]
   files: FileView[]
   selectedIds: string[]
@@ -18,7 +17,7 @@ const props = defineProps<{
   uploading?: boolean
   controlsDisabled?: boolean
 }>()
-const emit = defineEmits<{ preview: [file: FileView]; remove: [id: string]; new: [] }>()
+const emit = defineEmits<{ preview: [file: FileView]; remove: [id: string] }>()
 const review = computed(() => readAmlReview(props.messages, props.files, props.selectedIds, props.processing))
 const stepNames = ['材料与范围', '研判与复核', '报告定稿']
 const step = computed(() => review.value.phase === 'final' ? 2
@@ -63,24 +62,18 @@ function linkedFiles(ids: string[]) {
         <p v-else-if="!loading">上传合成交易流水和尽调表，填写客户姓名后发起审核。</p>
       </header>
 
-      <ol class="aml-steps" aria-label="审核进度">
-        <li v-for="(name, index) in stepNames" :key="name" :aria-current="index === step ? 'step' : undefined"
-          :class="{ 'aml-step-done': index < step }">
-          <span class="aml-step-number" aria-hidden="true"><Check v-if="index < step" :size="14" /><template v-else>{{ index + 1 }}</template></span>
-          {{ name }}
-        </li>
-      </ol>
-
-      <slot name="notices" />
       <div class="aml-workbench-grid">
         <div class="aml-workbench-stack">
-          <section v-if="loading" class="aml-card" role="status">正在加载审核记录…</section>
-          <section v-else-if="!sessionId" class="aml-card aml-start-card">
-            <h2>新建反洗钱审核</h2>
-            <p>准备一份 XLSX 流水和一份 PDF 或 DOCX 尽调表。</p>
-            <button class="button button-primary" type="button" :disabled="controlsDisabled" @click="emit('new')">新建反洗钱审核</button>
-          </section>
+          <ol class="aml-steps" aria-label="审核进度">
+            <li v-for="(name, index) in stepNames" :key="name" :aria-current="index === step ? 'step' : undefined"
+              :class="{ 'aml-step-done': index < step }">
+              <span class="aml-step-number" aria-hidden="true"><Check v-if="index < step" :size="14" /><template v-else>{{ index + 1 }}</template></span>
+              {{ name }}
+            </li>
+          </ol>
 
+          <slot name="notices" />
+          <section v-if="loading" class="aml-card" role="status">正在加载审核记录…</section>
           <template v-else>
             <section v-if="verdict && !processing"
               class="aml-card aml-verdict" :class="{ 'aml-verdict-final': review.phase === 'final' }">
@@ -150,7 +143,7 @@ function linkedFiles(ids: string[]) {
         </div>
 
         <aside class="aml-card aml-evidence" aria-labelledby="aml-evidence-title">
-          <div class="aml-card-heading"><h2 id="aml-evidence-title">材料证据</h2><span class="small muted">{{ review.materials.length }} 份材料</span></div>
+          <div class="aml-card-heading"><h2 id="aml-evidence-title">材料引用</h2><span class="small muted">{{ review.materials.length }} 份材料</span></div>
           <ul v-if="review.materials.length" class="aml-evidence-list">
             <li v-for="file in review.materials" :key="file.file_id">
               <button class="aml-file-open" type="button" :aria-label="'预览' + file.original_name" @click="emit('preview', file)">

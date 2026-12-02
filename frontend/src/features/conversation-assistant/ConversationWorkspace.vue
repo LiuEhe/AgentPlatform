@@ -40,6 +40,7 @@ const deletionTarget = ref<{ id: string; title: string; hasDraft: boolean } | nu
 const deletionTrigger = ref<HTMLElement | null>(null)
 const diligence = props.profile.workspaceId === 'due_diligence'
 const aml = props.profile.workspaceId === AML_CONVERSATION_WORKSPACE
+const chatProfile = props.profile.workspaceId !== AML_CONVERSATION_WORKSPACE ? props.profile : undefined
 const multipleFiles = diligence || aml
 const pane = ref<'scope' | 'supplement' | 'conversation' | 'report' | null>(null)
 const supplementReason = ref('')
@@ -219,9 +220,9 @@ async function confirmDeletion() {
             <AccountMenu />
           </div>
       </header>
-      <AmlReviewWorkspace v-if="aml" :key="sessionId ?? 'new'" :session-id="sessionId" :messages="messages" :files="files"
+      <AmlReviewWorkspace v-if="aml" :key="sessionId ?? 'new'" :messages="messages" :files="files"
         :selected-ids="selectedFileIds" :loading="initializing" :processing="canStop" :uploading="uploading"
-        :controls-disabled="busy || modelSelectionLocked" @new="create" @preview="previewFile = $event"
+        :controls-disabled="busy || modelSelectionLocked" @preview="previewFile = $event"
         @remove="id => { selectedFileIds = selectedFileIds.filter(value => value !== id) }">
         <template #notices>
           <ConversationNotices :deletion-error="deletionError" :pending-deletions="pendingDeletions" :can-delete="canDelete"
@@ -229,13 +230,13 @@ async function confirmDeletion() {
         </template>
         <template #controls>
           <AmlConversationTools v-model:draft="draft" v-model:selected-ids="selectedFileIds" :messages="messages" :files="files"
-            :disabled="busy || modelSelectionLocked" :can-stop="canStop" :upload-error="uploadError"
+            :disabled="!sessionId || busy || modelSelectionLocked" :can-stop="canStop" :upload-error="uploadError"
             @add-material="addMaterial" @submit="submitAml" @attach="fileInput?.click()" @stop="stop" @preview="previewFile = $event">
             <template #model><ModelSelector v-model="selectedModelId" custom :disabled="busy || modelSelectionLocked" /></template>
           </AmlConversationTools>
         </template>
       </AmlReviewWorkspace>
-      <div v-else class="chat-column" :class="{ 'is-empty': !diligence && !messages.length, 'diligence-column': diligence, 'diligence-scroll': showScope || report }">
+      <div v-else-if="chatProfile" class="chat-column" :class="{ 'is-empty': !diligence && !messages.length, 'diligence-column': diligence, 'diligence-scroll': showScope || report }">
         <nav v-if="diligence && sessionId && (messages.length || canStop)" class="diligence-nav" aria-label="尽调工作区">
           <button type="button" class="button" :aria-pressed="showScope" @click="openScope">调查范围</button>
           <button type="button" class="button" :aria-pressed="!showScope && !report" @click="pane = 'conversation'">会话记录</button>
@@ -243,13 +244,13 @@ async function confirmDeletion() {
         </nav>
         <DueDiligenceReport v-if="report" :key="report.message_id" :markdown="report.content" />
         <div v-else-if="!diligence && !messages.length" class="chat-welcome">
-          <div class="eyebrow"><component :is="profile.icon" :size="21" aria-hidden="true" />{{ profile.name }}</div>
-          <h1>{{ profile.heading }}</h1>
-          <p>{{ sessionId ? profile.welcome : profile.noSessionWelcome ?? profile.welcome }}</p>
+          <div class="eyebrow"><component :is="chatProfile.icon" :size="21" aria-hidden="true" />{{ profile.name }}</div>
+          <h1>{{ chatProfile.heading }}</h1>
+          <p>{{ sessionId ? chatProfile.welcome : chatProfile.noSessionWelcome ?? chatProfile.welcome }}</p>
         </div>
         <template v-else-if="!showScope">
           <div class="dialogue-heading"><h1>{{ profile.name }}</h1><span class="muted small">已加载 {{ messages.length }} 条消息</span></div>
-          <ConversationMessages :assistant-name="profile.name" :assistant-icon="profile.icon" :session-id="sessionId" :earlier="hasEarlierMessages" :loading-earlier="loadingEarlier" @load-earlier="loadEarlierMessages" :messages="messages" :files="files" :busy="busy && !initializing && !uploading" :stage="activeRun?.stage ?? ''" :streaming-text="streamingText" :diligence="diligence"
+          <ConversationMessages :assistant-name="profile.name" :assistant-icon="chatProfile.icon" :session-id="sessionId" :earlier="hasEarlierMessages" :loading-earlier="loadingEarlier" @load-earlier="loadEarlierMessages" :messages="messages" :files="files" :busy="busy && !initializing && !uploading" :stage="activeRun?.stage ?? ''" :streaming-text="streamingText" :diligence="diligence"
             :supplement-message-id="followup?.message.message_id" :supplement-reason="followup?.reason" :supplement-disabled="busy || modelSelectionLocked"
             @supplement="openSupplement" @preview="previewFile = $event" @open-report="openReport" />
         </template>
@@ -276,7 +277,7 @@ async function confirmDeletion() {
               </DueDiligenceForm>
             </div>
           </template>
-          <ConversationComposer v-else-if="!report" v-model="draft" :placeholder="sessionId ? profile.composerPlaceholder : profile.disabledPlaceholder" :disabled="busy || !sessionId || (diligence && modelSelectionLocked)" :has-attachments="selectedFileIds.length > 0"
+          <ConversationComposer v-else-if="!report" v-model="draft" :placeholder="sessionId ? chatProfile.composerPlaceholder : chatProfile.disabledPlaceholder" :disabled="busy || !sessionId || (diligence && modelSelectionLocked)" :has-attachments="selectedFileIds.length > 0"
             :can-stop="canStop"
             @send="send" @attach="fileInput?.click()" @stop="stop">
             <p v-if="diligence && uploadError" class="field-error" role="alert">{{ uploadError }}</p>
@@ -284,10 +285,10 @@ async function confirmDeletion() {
             <template #model><ModelSelector v-model="selectedModelId" :custom="diligence" :disabled="busy || modelSelectionLocked" /></template>
           </ConversationComposer>
           <p v-if="initializing" class="input-note" role="status">正在连接会话…</p>
-          <p v-else class="input-note">{{ profile.inputNote }}</p>
+          <p v-else class="input-note">{{ chatProfile.inputNote }}</p>
         </div>
-        <div v-if="profile.prompts.length && !messages.length && (sessionId || profile.noSessionWelcome)" class="prompts">
-          <button v-for="prompt in profile.prompts" :key="prompt.label" class="prompt" type="button" :disabled="busy || !sessionId" @click="draft = prompt.text">{{ prompt.label }}<ArrowUpRight :size="14" aria-hidden="true" /></button>
+        <div v-if="chatProfile.prompts.length && !messages.length && (sessionId || chatProfile.noSessionWelcome)" class="prompts">
+          <button v-for="prompt in chatProfile.prompts" :key="prompt.label" class="prompt" type="button" :disabled="busy || !sessionId" @click="draft = prompt.text">{{ prompt.label }}<ArrowUpRight :size="14" aria-hidden="true" /></button>
         </div>
       </div>
       <input ref="fileInput" hidden type="file" :accept="profile.accept" :multiple="multipleFiles" @change="attach" />

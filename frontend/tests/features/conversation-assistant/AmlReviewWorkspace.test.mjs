@@ -19,10 +19,20 @@ const final = { role: 'assistant', run_id: 'final', content: '# 反洗钱审核�
 let wrapper
 afterEach(() => { wrapper?.unmount(); vi.restoreAllMocks(); vi.unstubAllGlobals() })
 
+test('no selected history renders the intake controls directly', () => {
+  wrapper = mount(AmlReviewWorkspace, {
+    props: { messages: [], files: [], selectedIds: [] },
+    slots: { controls: '<form aria-label="材料与范围" />' },
+  })
+  expect(wrapper.get('form').attributes('aria-label')).toBe('材料与范围')
+  expect(wrapper.text()).not.toContain('新建反洗钱审核')
+})
+
 test('the review layout shows transaction summaries and only the files cited by the current run', async () => {
-  wrapper = mount(AmlReviewWorkspace, { props: { sessionId: 'case', messages: [user, draft], files, selectedIds: ['other'] } })
+  wrapper = mount(AmlReviewWorkspace, { props: { messages: [user, draft], files, selectedIds: ['other'] } })
   expect(wrapper.get('[aria-current=step]').text()).toContain('研判与复核')
   expect(wrapper.get('dl').text()).toContain('137,650.00')
+  expect(wrapper.get('aside h2').text()).toBe('材料引用')
   expect(wrapper.get('aside').text()).toContain('尽调扫描件.pdf')
   expect(wrapper.get('aside').text()).not.toContain('未提交的附件')
   expect(wrapper.text()).not.toContain('预览表格 2 第 99 数据行')
@@ -36,9 +46,9 @@ test('an existing finalized report downloads and retries without re-running the 
   const download = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
   vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:test'), revokeObjectURL: vi.fn() }))
   exportMarkdownToWord.mockRejectedValueOnce(new Error('request failed')).mockResolvedValueOnce(new Blob(['report']))
-  wrapper = mount(AmlReviewWorkspace, { props: { sessionId: 'case', messages: [user, draft, final], files, selectedIds: [] } })
+  wrapper = mount(AmlReviewWorkspace, { props: { messages: [user, draft, final], files, selectedIds: [] } })
   const button = wrapper.get('[data-word-download]')
-  expect(wrapper.get('[aria-current=step]').text()).toContain('报告定稿')
+  expect(wrapper.get('[aria-label="审核进度"]').get('[aria-current=step]').text()).toContain('报告定稿')
   await button.trigger('click')
   await flushPromises()
   expect(wrapper.get('[role=alert]').text()).toContain('可以重试')
