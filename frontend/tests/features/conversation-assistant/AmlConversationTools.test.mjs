@@ -3,6 +3,9 @@ import { mount } from '@vue/test-utils'
 import { expect, test } from 'vitest'
 import AmlConversationTools from '../../../src/features/conversation-assistant/AmlConversationTools.vue'
 
+HTMLDialogElement.prototype.showModal ??= function () { this.open = true }
+HTMLDialogElement.prototype.close ??= function () { this.open = false }
+
 const runId = '1dfcbea8-d9d1-4d94-acfa-9a78eba7d685'
 const draft = {
   role: 'assistant', run_id: runId,
@@ -34,10 +37,10 @@ test('uploads and submits a compact named review without displaying protocol fie
 test('review uses the current draft ID and a return requires an opinion', async () => {
   const wrapper = mount(AmlConversationTools, { props: { messages: [draft], files, draft: '', selectedIds: [] } })
   await wrapper.findAll('button').find(button => button.text() === '退回补查').trigger('click')
-  await wrapper.get('form').trigger('submit')
-  expect(wrapper.get('[role="alert"]').text()).toBe('请填写退回补查的原因。')
+  expect(wrapper.get('#aml-review-confirm').attributes('disabled')).toBeDefined()
+  expect(wrapper.get('dialog').text()).toContain('退回原因（必填）')
   await wrapper.setProps({ draft: '补查合同' })
-  await wrapper.get('form').trigger('submit')
+  await wrapper.get('#aml-review-confirm').trigger('click')
   expect(wrapper.emitted('submit')).toEqual([['退回反洗钱审核\n草稿运行ID：'+runId+'\n复核意见：补查合同']])
   wrapper.unmount()
 })

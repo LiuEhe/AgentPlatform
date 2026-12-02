@@ -33,30 +33,6 @@
 .chat-welcome { margin-bottom: 28px; flex-shrink: 0; }
 .chat-welcome h1 { font-size: 36px; margin-bottom: 14px; }
 .chat-welcome p { color: var(--muted); font-size: 13px; }
-.aml-start { margin-top: 14px; }
-.chat-column.aml-column { max-width: 1440px; padding-top: 12px; }
-.aml-column .chat-welcome { margin-bottom: 18px; }
-.aml-column .dialogue-heading { margin-bottom: 10px; padding-bottom: 10px; }
-.aml-column .messages { gap: 16px; }
-.aml-column .message.assistant { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 18px clamp(12px, 2.5vw, 28px); }
-.aml-column .assistant-text { overflow: auto; }
-.aml-column .assistant-text table { width: 100%; max-width: 100%; }
-.aml-column .assistant-text h2:first-of-type + ul { display: grid; grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); gap: 8px; padding: 0; list-style: none; }
-.aml-column .assistant-text h2:first-of-type + ul > li { margin: 0; padding: 8px; border: 1px solid var(--border); border-radius: 7px; background: var(--canvas); }
-@media (min-width: 651px) { .aml-column .assistant-text table { display: table; } }
-.aml-column .aml-form { padding: 10px 12px; }
-.aml-form .attachment-list { margin-bottom: 8px; max-height: 100px; overflow: auto; }
-.aml-form .attachment-card { min-height: 32px; }
-.aml-input-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
-.aml-input-row .button { min-height: 36px; }
-.aml-name { display: flex; align-items: center; flex-wrap: wrap; flex: 1 1 250px; gap: 8px; font-size: 13px; }
-.aml-name input { flex: 1 1 130px; min-width: 0; padding: 6px 9px; border: 1px solid var(--border); border-radius: 7px; background: var(--canvas); color: var(--ink); }
-.aml-materials { display: flex; align-items: flex-start; flex-wrap: wrap; gap: 10px; }
-.aml-materials .diligence-library { margin: 0; }
-.aml-form .field-error { margin: 5px 0 0; }
-.aml-template-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 8px; }
-.aml-template-actions button { overflow-wrap: anywhere; text-align: start; }
-.aml-template-actions button[aria-pressed='true'] { background: var(--accent-soft); color: var(--accent-ink); }
 .conversation-scope-hint { margin-top: 12px; }
 .dialogue-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-bottom: 16px; border-bottom: 1px solid var(--border); margin-bottom: 18px; flex-shrink: 0; }
 .dialogue-heading h1 { font-family: inherit; font-size: 19px; font-weight: 500; line-height: 1.7; letter-spacing: 0; }
@@ -153,11 +129,4 @@
   .attachment-name { max-width: 160px; }
   .attachment-format { display: none; }
   .composer .attachment-list { max-height: 160px; overflow-y: auto; }
-  .aml-column .aml-form .attachment-list { max-height: 76px; }
-  .aml-input-row .aml-name { flex-basis: 100%; order: -1; }
-  .aml-input-row .button { min-height: 40px; }
-  .aml-workspace .conversation-header .row { gap: 7px; min-width: 0; }
-  .aml-workspace .conversation-header .back-link span,
-  .aml-workspace .conversation-header .breadcrumb-separator { display: none; }
-  .aml-workspace .conversation-header .breadcrumb-separator + span { display: inline; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 }

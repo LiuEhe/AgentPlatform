@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onActivated, onDeactivated, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
-import { ArrowLeft, ArrowUpRight, CircleAlert, Menu } from '@lucide/vue'
+import { ArrowLeft, ArrowUpRight, Menu } from '@lucide/vue'
 import ConversationComposer from './ConversationComposer.vue'
 import ConversationMessages from './ConversationMessages.vue'
 import ConversationAttachments from './ConversationAttachments.vue'
@@ -10,6 +10,8 @@ import ConversationHistory from './ConversationHistory.vue'
 import DueDiligenceForm from './DueDiligenceForm.vue'
 import DueDiligenceReport from './DueDiligenceReport.vue'
 import AmlConversationTools from './AmlConversationTools.vue'
+import AmlReviewWorkspace from './AmlReviewWorkspace.vue'
+import ConversationNotices from './ConversationNotices.vue'
 import {
   blankDiligenceScope, diligenceFollowup, exampleDiligenceScope, formatDiligenceRequest,
   isDiligenceFile, isDiligenceReport, readDiligenceRequest, type DueDiligenceScope,
@@ -217,7 +219,23 @@ async function confirmDeletion() {
             <AccountMenu />
           </div>
       </header>
-        <div class="chat-column" :class="{ 'is-empty': !diligence && !messages.length, 'aml-column': aml, 'diligence-column': diligence, 'diligence-scroll': showScope || report }">
+      <AmlReviewWorkspace v-if="aml" :key="sessionId ?? 'new'" :session-id="sessionId" :messages="messages" :files="files"
+        :selected-ids="selectedFileIds" :loading="initializing" :processing="canStop" :uploading="uploading"
+        :controls-disabled="busy || modelSelectionLocked" @new="create" @preview="previewFile = $event"
+        @remove="id => { selectedFileIds = selectedFileIds.filter(value => value !== id) }">
+        <template #notices>
+          <ConversationNotices :deletion-error="deletionError" :pending-deletions="pendingDeletions" :can-delete="canDelete"
+            :error="error" :retryable="retryable" @retry="retry" @retry-deletion="retryDeletion" />
+        </template>
+        <template #controls>
+          <AmlConversationTools v-model:draft="draft" v-model:selected-ids="selectedFileIds" :messages="messages" :files="files"
+            :disabled="busy || modelSelectionLocked" :can-stop="canStop" :upload-error="uploadError"
+            @add-material="addMaterial" @submit="submitAml" @attach="fileInput?.click()" @stop="stop" @preview="previewFile = $event">
+            <template #model><ModelSelector v-model="selectedModelId" custom :disabled="busy || modelSelectionLocked" /></template>
+          </AmlConversationTools>
+        </template>
+      </AmlReviewWorkspace>
+      <div v-else class="chat-column" :class="{ 'is-empty': !diligence && !messages.length, 'diligence-column': diligence, 'diligence-scroll': showScope || report }">
         <nav v-if="diligence && sessionId && (messages.length || canStop)" class="diligence-nav" aria-label="尽调工作区">
           <button type="button" class="button" :aria-pressed="showScope" @click="openScope">调查范围</button>
           <button type="button" class="button" :aria-pressed="!showScope && !report" @click="pane = 'conversation'">会话记录</button>
@@ -228,23 +246,16 @@ async function confirmDeletion() {
           <div class="eyebrow"><component :is="profile.icon" :size="21" aria-hidden="true" />{{ profile.name }}</div>
           <h1>{{ profile.heading }}</h1>
           <p>{{ sessionId ? profile.welcome : profile.noSessionWelcome ?? profile.welcome }}</p>
-          <button v-if="aml && !sessionId && !initializing" class="button button-primary aml-start" type="button" @click="create">{{ profile.newLabel }}</button>
         </div>
         <template v-else-if="!showScope">
-          <div class="dialogue-heading"><h1>{{ aml ? '反洗钱审核' : profile.name }}</h1><span v-if="!aml" class="muted small">已加载 {{ messages.length }} 条消息</span></div>
+          <div class="dialogue-heading"><h1>{{ profile.name }}</h1><span class="muted small">已加载 {{ messages.length }} 条消息</span></div>
           <ConversationMessages :assistant-name="profile.name" :assistant-icon="profile.icon" :session-id="sessionId" :earlier="hasEarlierMessages" :loading-earlier="loadingEarlier" @load-earlier="loadEarlierMessages" :messages="messages" :files="files" :busy="busy && !initializing && !uploading" :stage="activeRun?.stage ?? ''" :streaming-text="streamingText" :diligence="diligence"
-            :aml="aml" :supplement-message-id="followup?.message.message_id" :supplement-reason="followup?.reason" :supplement-disabled="busy || modelSelectionLocked"
+            :supplement-message-id="followup?.message.message_id" :supplement-reason="followup?.reason" :supplement-disabled="busy || modelSelectionLocked"
             @supplement="openSupplement" @preview="previewFile = $event" @open-report="openReport" />
         </template>
         <div class="input-dock">
-          <div v-if="deletionError" class="conversation-error" role="alert"><CircleAlert :size="18" aria-hidden="true" /><span>{{ deletionError }}</span></div>
-          <div v-for="item in pendingDeletions" :key="item.session_id" class="conversation-error" role="status">
-            <span>{{ item.phase === 'cleanup_pending' ? '有一段对话的附件尚待清理。' : '有一段对话的删除结果尚未确认。' }}</span>
-            <button class="text-button" type="button" :disabled="!canDelete" @click="retryDeletion(item.session_id)">{{ item.phase === 'cleanup_pending' ? '重试清理' : '重试删除' }}</button>
-          </div>
-          <div v-if="error" class="conversation-error" role="alert">
-            <CircleAlert :size="18" aria-hidden="true" /><span>{{ error }}</span><button v-if="retryable" class="text-button" type="button" @click="retry">重试</button>
-          </div>
+          <ConversationNotices :deletion-error="deletionError" :pending-deletions="pendingDeletions" :can-delete="canDelete"
+            :error="error" :retryable="retryable" @retry="retry" @retry-deletion="retryDeletion" />
           <template v-if="showScope">
             <div v-if="!sessionId && !initializing" class="diligence-start"><button class="button button-primary" type="button" @click="create">{{ profile.newLabel }}</button></div>
             <p v-if="canStop" class="working" role="status">{{ activeRun?.stage || '正在处理材料…' }}</p>
@@ -265,14 +276,6 @@ async function confirmDeletion() {
               </DueDiligenceForm>
             </div>
           </template>
-          <template v-else-if="aml">
-            <AmlConversationTools v-if="sessionId" :key="sessionId" v-model:draft="draft" v-model:selected-ids="selectedFileIds"
-              :messages="messages" :files="files" :disabled="busy || modelSelectionLocked" :uploading="uploading"
-              :can-stop="canStop" :upload-error="uploadError" @add-material="addMaterial" @submit="submitAml"
-              @attach="fileInput?.click()" @stop="stop" @preview="previewFile = $event">
-              <template #model><ModelSelector v-model="selectedModelId" :disabled="busy || modelSelectionLocked" /></template>
-            </AmlConversationTools>
-          </template>
           <ConversationComposer v-else-if="!report" v-model="draft" :placeholder="sessionId ? profile.composerPlaceholder : profile.disabledPlaceholder" :disabled="busy || !sessionId || (diligence && modelSelectionLocked)" :has-attachments="selectedFileIds.length > 0"
             :can-stop="canStop"
             @send="send" @attach="fileInput?.click()" @stop="stop">
@@ -280,14 +283,14 @@ async function confirmDeletion() {
             <ConversationAttachments v-model:selected-ids="selectedFileIds" :files="files" :uploading="uploading" :disabled="busy || (diligence && modelSelectionLocked)" @preview="previewFile = $event" />
             <template #model><ModelSelector v-model="selectedModelId" :custom="diligence" :disabled="busy || modelSelectionLocked" /></template>
           </ConversationComposer>
-          <input ref="fileInput" hidden type="file" :accept="profile.accept" :multiple="multipleFiles" @change="attach" />
           <p v-if="initializing" class="input-note" role="status">正在连接会话…</p>
-          <p v-else-if="!aml || (!messages.length && sessionId)" class="input-note">{{ profile.inputNote }}</p>
+          <p v-else class="input-note">{{ profile.inputNote }}</p>
         </div>
         <div v-if="profile.prompts.length && !messages.length && (sessionId || profile.noSessionWelcome)" class="prompts">
           <button v-for="prompt in profile.prompts" :key="prompt.label" class="prompt" type="button" :disabled="busy || !sessionId" @click="draft = prompt.text">{{ prompt.label }}<ArrowUpRight :size="14" aria-hidden="true" /></button>
         </div>
       </div>
+      <input ref="fileInput" hidden type="file" :accept="profile.accept" :multiple="multipleFiles" @change="attach" />
     </div>
     <dialog ref="historyDialog" class="history-dialog" :aria-label="profile.historyLabel" @click="($event.target === historyDialog) && historyDialog?.close()">
       <ConversationHistory :sessions="sessions" :active-id="sessionId" :disabled="initializing || deleting" :delete-disabled="!canDelete" :has-more="hasMoreSessions" :loading="initializing || loadingHistory" :history-label="profile.historyLabel" :empty-history="profile.emptyHistory" :new-label="profile.newLabel" @more="loadMoreSessions" closable @select="select" @delete="requestDeletion" @new="create" @close="historyDialog?.close()" />
