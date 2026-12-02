@@ -1,5 +1,6 @@
-import { FileSearch, MessagesSquare, ShieldCheck } from '@lucide/vue'
+import { FileSearch, MessagesSquare, ScanLine, ShieldCheck } from '@lucide/vue'
 import type { AgentMetadata } from '../../api/agents'
+import { AML_CONVERSATION_WORKSPACE } from '../conversation-assistant/types'
 
 const conversationRoute = '/agents/conversation-assistant'
 export const featuredAgentId = 'due_diligence'
@@ -19,6 +20,11 @@ const entries = [
     id: 'institution_review', to: '/agents/institution-review', icon: ShieldCheck,
     kind: '任务型', tags: ['制度对照', '术语检查', '报告导出'], action: '进入制度审核',
     artwork: { theme: 'review', caption: '制度审查底稿', heading: '条款依据', items: ['对照标准', '定位条款'] },
+  },
+  {
+    id: AML_CONVERSATION_WORKSPACE, to: '/agents/anti-money-laundering', icon: ScanLine,
+    kind: '任务型', tags: ['流水核对', '扫描尽调', '人工复核'], action: '进入反洗钱报告助手',
+    artwork: { theme: 'aml', caption: '反洗钱审核报告', heading: '交易证据', items: ['复算收付', '复核草稿'] },
   },
 ]
 

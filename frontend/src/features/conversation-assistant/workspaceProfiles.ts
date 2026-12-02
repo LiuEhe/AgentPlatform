@@ -1,6 +1,7 @@
-import { FileSearch, MessagesSquare } from '@lucide/vue'
+import { FileSearch, MessagesSquare, ScanLine } from '@lucide/vue'
 import type { Component } from 'vue'
 import type { ConversationWorkspaceId } from './types'
+import { AML_CONVERSATION_WORKSPACE } from './types'
 
 export interface ConversationWorkspaceProfile {
   workspaceId: ConversationWorkspaceId
@@ -47,6 +48,20 @@ export const workspaceProfiles: Record<ConversationWorkspaceId, ConversationWork
     composerPlaceholder: '回复待核实事项时，请以「补充尽调」开头。',
     disabledPlaceholder: '先新建尽调会话，再上传材料并填写调查范围。',
     inputNote: '文件随消息展示 · 底稿归档在尽调会话',
+    prompts: [],
+  },
+  [AML_CONVERSATION_WORKSPACE]: {
+    workspaceId: AML_CONVERSATION_WORKSPACE,
+    name: '反洗钱报告助手',
+    icon: ScanLine,
+    historyLabel: '反洗钱审核记录',
+    emptyHistory: '暂无反洗钱审核记录。',
+    newLabel: '新建反洗钱审核',
+    heading: '发起反洗钱审核',
+    welcome: '上传合成交易流水（XLSX）和尽调表（PDF 或 DOCX），填写可疑客户姓名。',
+    noSessionWelcome: '新建审核会话后，即可提交合成流水和尽调材料。',
+    accept: '.xlsx,.pdf,.docx',
+    inputNote: '支持扫描 PDF · 材料与报告保存在当前审核会话',
     prompts: [],
   },
 }

@@ -1,5 +1,7 @@
 export const DEFAULT_CONVERSATION_WORKSPACE = 'conversation_assistant'
-export type ConversationWorkspaceId = typeof DEFAULT_CONVERSATION_WORKSPACE | 'due_diligence'
+export const CONVERSATION_FILE_LIMIT = 8
+export const AML_CONVERSATION_WORKSPACE = 'anti_money_laundering'
+export type ConversationWorkspaceId = typeof DEFAULT_CONVERSATION_WORKSPACE | 'due_diligence' | typeof AML_CONVERSATION_WORKSPACE
 export type RunStatus = 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled'
 export interface PendingSessionDeletion { session_id: string; phase: 'unconfirmed' | 'cleanup_pending' }
 export interface SafeError { code: string; message: string }

@@ -1,7 +1,5 @@
 import type { FileView } from './types'
 
-export const dueDiligenceFileLimit = 8
-
 export const diligenceTimezones = [
   { value: 'Asia/Shanghai', label: '上海' }, { value: 'UTC', label: 'UTC' },
   { value: 'Europe/London', label: '伦敦' }, { value: 'America/New_York', label: '纽约' },

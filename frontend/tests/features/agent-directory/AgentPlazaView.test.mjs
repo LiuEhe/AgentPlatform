@@ -4,12 +4,14 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { listAgents } from '../../../src/api/agents'
 import AgentPlazaView from '../../../src/views/AgentPlazaView.vue'
+import { router as applicationRouter } from '../../../src/router'
 
 vi.mock('../../../src/api/agents', () => ({ listAgents: vi.fn() }))
 
 const conversation = { agent_id: 'conversation_assistant', name: '会话助手', description: '讨论与整理材料。' }
 const diligence = { agent_id: 'due_diligence', name: '尽职调查助手', description: '来自目录接口的证据核对说明。' }
 const review = { agent_id: 'institution_review', name: '制度审核', description: '检查制度条款。' }
+const aml = { agent_id: 'anti_money_laundering', name: '反洗钱报告助手', description: '来自目录接口的反洗钱说明。' }
 const unknown = { agent_id: 'unregistered', name: '未配置入口', description: '目录暂不展示。' }
 let wrapper
 
@@ -20,7 +22,7 @@ async function openDirectory() {
   const stub = { template: '<div />' }
   const router = createRouter({
     history: createMemoryHistory(),
-    routes: ['/agents', '/agents/conversation-assistant', '/agents/due-diligence', '/agents/institution-review'].map(path => ({ path, component: stub })),
+    routes: applicationRouter.getRoutes().map(({ path, name, meta }) => ({ path, name, meta, component: stub })),
   })
   await router.push('/agents')
   wrapper = mount(AgentPlazaView, { global: { plugins: [router] } })
@@ -52,6 +54,21 @@ test('both modes use a separate workspace entry for each conversational assistan
   await link.trigger('click')
   await flushPromises()
   expect(router.currentRoute.value.path).toBe('/agents/due-diligence')
+})
+
+test('shows the registered AML assistant in both layouts and opens its private conversation workspace', async () => {
+  listAgents.mockResolvedValue([aml, review, unknown, conversation, diligence])
+  const router = await openDirectory()
+
+  expect(wrapper.findAll('.directory-deck h2')).toHaveLength(4)
+  expect(wrapper.get('.directory-position').text()).toBe('02 / 04')
+  expect(wrapper.get('button[aria-label="浏览反洗钱报告助手"]').exists()).toBe(true)
+  await wrapper.get('button[data-view="grid"]').trigger('click')
+  const card = wrapper.get('a[href="/agents/anti-money-laundering"]')
+  expect(card.text()).toContain(aml.description)
+  await card.trigger('click')
+  await flushPromises()
+  expect(router.currentRoute.value.meta).toMatchObject({ private: true, conversationWorkspace: aml.agent_id })
 })
 
 test('a failed request can be retried against an existing catalog without a due diligence entry', async () => {

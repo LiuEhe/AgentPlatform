@@ -9,8 +9,9 @@ import AttachmentPreview from './AttachmentPreview.vue'
 import ConversationHistory from './ConversationHistory.vue'
 import DueDiligenceForm from './DueDiligenceForm.vue'
 import DueDiligenceReport from './DueDiligenceReport.vue'
+import AmlConversationTools from './AmlConversationTools.vue'
 import {
-  blankDiligenceScope, diligenceFollowup, dueDiligenceFileLimit, exampleDiligenceScope, formatDiligenceRequest,
+  blankDiligenceScope, diligenceFollowup, exampleDiligenceScope, formatDiligenceRequest,
   isDiligenceFile, isDiligenceReport, readDiligenceRequest, type DueDiligenceScope,
 } from './dueDiligenceScope'
 import AccountMenu from '../auth/AccountMenu.vue'
@@ -20,7 +21,7 @@ import ConfirmDialog from '../../components/ConfirmDialog.vue'
 import ThemeSwitcher from '../../components/ThemeSwitcher.vue'
 import ModelSelector from '../../components/workbench/ModelSelector.vue'
 import type { FileView } from './types'
-import { isTerminal } from './types'
+import { AML_CONVERSATION_WORKSPACE, CONVERSATION_FILE_LIMIT, isTerminal } from './types'
 
 import type { ConversationWorkspaceProfile } from './workspaceProfiles'
 
@@ -36,6 +37,8 @@ const historyDialog = ref<HTMLDialogElement>()
 const deletionTarget = ref<{ id: string; title: string; hasDraft: boolean } | null>(null)
 const deletionTrigger = ref<HTMLElement | null>(null)
 const diligence = props.profile.workspaceId === 'due_diligence'
+const aml = props.profile.workspaceId === AML_CONVERSATION_WORKSPACE
+const multipleFiles = diligence || aml
 const pane = ref<'scope' | 'supplement' | 'conversation' | 'report' | null>(null)
 const supplementReason = ref('')
 const supplementForm = ref<HTMLElement>()
@@ -134,17 +137,19 @@ function attach(event: Event) {
   const selected = Array.from(input.files ?? [])
   input.value = ''
   if (!selected.length) return
-  if (!diligence) { void upload(selected[0]!); return }
-  const supported = selected.filter(file => isDiligenceFile(file.name) && file.size > 0)
-  if (selectedFileIds.value.length + supported.length > dueDiligenceFileLimit) {
-    uploadError.value = `每轮最多选择 ${dueDiligenceFileLimit} 份材料。`
+  if (!multipleFiles) { void upload(selected[0]!); return }
+  const supportsFile = aml ? (name: string) => /\.(xlsx|pdf|docx)$/i.test(name) : isDiligenceFile
+  const supported = selected.filter(file => supportsFile(file.name) && file.size > 0)
+  if (selectedFileIds.value.length + supported.length > CONVERSATION_FILE_LIMIT) {
+    uploadError.value = `每轮最多选择 ${CONVERSATION_FILE_LIMIT} 份材料。`
     return
   }
-  uploadError.value = supported.length < selected.length ? '请选择非空的 PDF 或 XLSX 材料。' : ''
+  uploadError.value = supported.length < selected.length
+    ? (aml ? '请选择非空的 XLSX、PDF 或 DOCX 材料。' : '请选择非空的 PDF 或 XLSX 材料。') : ''
   if (supported.length) void upload(supported)
 }
 function addMaterial(id: string) {
-  if (busy.value || modelSelectionLocked.value || selectedFileIds.value.length >= dueDiligenceFileLimit || selectedFileIds.value.includes(id)) return
+  if (busy.value || modelSelectionLocked.value || selectedFileIds.value.length >= CONVERSATION_FILE_LIMIT || selectedFileIds.value.includes(id)) return
   selectedFileIds.value = [...selectedFileIds.value, id]
   uploadError.value = ''
 }
@@ -152,6 +157,11 @@ function submitScope(content: string) {
   if (busy.value || !sessionId.value || modelSelectionLocked.value) return
   if (pane.value !== 'supplement') pane.value = 'scope'
   submittedScope = content
+  draft.value = content
+  void send()
+}
+function submitAml(content: string) {
+  if (busy.value || !sessionId.value || modelSelectionLocked.value) return
   draft.value = content
   void send()
 }
@@ -192,7 +202,7 @@ async function confirmDeletion() {
 </script>
 
 <template>
-  <section class="conversation-page" :class="{ 'diligence-workspace': diligence }">
+  <section class="conversation-page" :class="{ 'diligence-workspace': diligence, 'aml-workspace': aml }">
     <aside class="conversation-sidebar">
       <ConversationHistory :sessions="sessions" :active-id="sessionId" :disabled="initializing || deleting" :delete-disabled="!canDelete" :has-more="hasMoreSessions" :loading="initializing || loadingHistory" :history-label="profile.historyLabel" :empty-history="profile.emptyHistory" :new-label="profile.newLabel" @more="loadMoreSessions" @select="select" @delete="requestDeletion" @new="create" />
     </aside>
@@ -207,7 +217,7 @@ async function confirmDeletion() {
             <AccountMenu />
           </div>
       </header>
-      <div class="chat-column" :class="{ 'is-empty': !diligence && !messages.length, 'diligence-column': diligence, 'diligence-scroll': showScope || report }">
+        <div class="chat-column" :class="{ 'is-empty': !diligence && !messages.length, 'aml-column': aml, 'diligence-column': diligence, 'diligence-scroll': showScope || report }">
         <nav v-if="diligence && sessionId && (messages.length || canStop)" class="diligence-nav" aria-label="尽调工作区">
           <button type="button" class="button" :aria-pressed="showScope" @click="openScope">调查范围</button>
           <button type="button" class="button" :aria-pressed="!showScope && !report" @click="pane = 'conversation'">会话记录</button>
@@ -218,11 +228,12 @@ async function confirmDeletion() {
           <div class="eyebrow"><component :is="profile.icon" :size="21" aria-hidden="true" />{{ profile.name }}</div>
           <h1>{{ profile.heading }}</h1>
           <p>{{ sessionId ? profile.welcome : profile.noSessionWelcome ?? profile.welcome }}</p>
+          <button v-if="aml && !sessionId && !initializing" class="button button-primary aml-start" type="button" @click="create">{{ profile.newLabel }}</button>
         </div>
         <template v-else-if="!showScope">
-          <div class="dialogue-heading"><h1>{{ profile.name }}</h1><span class="muted small">已加载 {{ messages.length }} 条消息</span></div>
+          <div class="dialogue-heading"><h1>{{ aml ? '反洗钱审核' : profile.name }}</h1><span v-if="!aml" class="muted small">已加载 {{ messages.length }} 条消息</span></div>
           <ConversationMessages :assistant-name="profile.name" :assistant-icon="profile.icon" :session-id="sessionId" :earlier="hasEarlierMessages" :loading-earlier="loadingEarlier" @load-earlier="loadEarlierMessages" :messages="messages" :files="files" :busy="busy && !initializing && !uploading" :stage="activeRun?.stage ?? ''" :streaming-text="streamingText" :diligence="diligence"
-            :supplement-message-id="followup?.message.message_id" :supplement-reason="followup?.reason" :supplement-disabled="busy || modelSelectionLocked"
+            :aml="aml" :supplement-message-id="followup?.message.message_id" :supplement-reason="followup?.reason" :supplement-disabled="busy || modelSelectionLocked"
             @supplement="openSupplement" @preview="previewFile = $event" @open-report="openReport" />
         </template>
         <div class="input-dock">
@@ -247,12 +258,20 @@ async function confirmDeletion() {
                   <details v-if="availableMaterials.length" class="diligence-library">
                     <summary>选择已上传材料</summary>
                     <button v-for="file in availableMaterials" :key="file.file_id" class="text-button" type="button"
-                      :disabled="busy || modelSelectionLocked || selectedFileIds.length >= dueDiligenceFileLimit" @click="addMaterial(file.file_id)">{{ file.original_name }}</button>
+                      :disabled="busy || modelSelectionLocked || selectedFileIds.length >= CONVERSATION_FILE_LIMIT" @click="addMaterial(file.file_id)">{{ file.original_name }}</button>
                   </details>
                 </template>
                 <template #model><ModelSelector v-model="selectedModelId" custom :disabled="busy || modelSelectionLocked || !sessionId" /></template>
               </DueDiligenceForm>
             </div>
+          </template>
+          <template v-else-if="aml">
+            <AmlConversationTools v-if="sessionId" :key="sessionId" v-model:draft="draft" v-model:selected-ids="selectedFileIds"
+              :messages="messages" :files="files" :disabled="busy || modelSelectionLocked" :uploading="uploading"
+              :can-stop="canStop" :upload-error="uploadError" @add-material="addMaterial" @submit="submitAml"
+              @attach="fileInput?.click()" @stop="stop" @preview="previewFile = $event">
+              <template #model><ModelSelector v-model="selectedModelId" :disabled="busy || modelSelectionLocked" /></template>
+            </AmlConversationTools>
           </template>
           <ConversationComposer v-else-if="!report" v-model="draft" :placeholder="sessionId ? profile.composerPlaceholder : profile.disabledPlaceholder" :disabled="busy || !sessionId || (diligence && modelSelectionLocked)" :has-attachments="selectedFileIds.length > 0"
             :can-stop="canStop"
@@ -261,11 +280,11 @@ async function confirmDeletion() {
             <ConversationAttachments v-model:selected-ids="selectedFileIds" :files="files" :uploading="uploading" :disabled="busy || (diligence && modelSelectionLocked)" @preview="previewFile = $event" />
             <template #model><ModelSelector v-model="selectedModelId" :custom="diligence" :disabled="busy || modelSelectionLocked" /></template>
           </ConversationComposer>
-          <input ref="fileInput" hidden type="file" :accept="profile.accept" :multiple="diligence" @change="attach" />
+          <input ref="fileInput" hidden type="file" :accept="profile.accept" :multiple="multipleFiles" @change="attach" />
           <p v-if="initializing" class="input-note" role="status">正在连接会话…</p>
-          <p v-else class="input-note">{{ profile.inputNote }}</p>
+          <p v-else-if="!aml || (!messages.length && sessionId)" class="input-note">{{ profile.inputNote }}</p>
         </div>
-        <div v-if="!diligence && !messages.length && (sessionId || profile.noSessionWelcome)" class="prompts">
+        <div v-if="profile.prompts.length && !messages.length && (sessionId || profile.noSessionWelcome)" class="prompts">
           <button v-for="prompt in profile.prompts" :key="prompt.label" class="prompt" type="button" :disabled="busy || !sessionId" @click="draft = prompt.text">{{ prompt.label }}<ArrowUpRight :size="14" aria-hidden="true" /></button>
         </div>
       </div>

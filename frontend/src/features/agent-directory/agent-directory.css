@@ -41,6 +41,7 @@
 .directory-slide[data-artwork='conversation'], .directory-glow[data-artwork='conversation'] { --glow-rgb: 216 194 163; --illustration: #f1e8d9; --paper-edge: #ddc9ad; --illustration-ink: #7c6140; }
 .directory-slide[data-artwork='diligence'], .directory-glow[data-artwork='diligence'] { --glow-rgb: 215 155 123; --illustration: #f2e2d6; --paper-edge: #dbb59d; --illustration-ink: #8f4d34; }
 .directory-slide[data-artwork='review'], .directory-glow[data-artwork='review'] { --glow-rgb: 174 181 155; --illustration: #e9ebe0; --paper-edge: #c5c9b5; --illustration-ink: #53604a; }
+.directory-slide[data-artwork='aml'], .directory-glow[data-artwork='aml'] { --glow-rgb: 159 181 191; --illustration: #e4edef; --paper-edge: #b4c9ce; --illustration-ink: #3c5e66; }
 .directory-card { position: relative; display: flex; flex-direction: column; width: 100%; min-width: 0; border: 1px solid color-mix(in srgb, var(--border), var(--accent) var(--edge, 0%)); border-radius: 19px; background: var(--surface); }
 .agent-directory[data-mode='carousel'] .directory-card {
   transform: perspective(1350px) translate3d(var(--shift, 0px), var(--depth, 0px), 0) rotateY(var(--angle, 0deg)) scale(var(--scale, 1));
@@ -144,6 +145,7 @@
 :root[data-theme='dark'] .directory-slide[data-artwork='conversation'] { --illustration: #373027; --paper-edge: #5e4b36; --illustration-ink: #dfc5a3; }
 :root[data-theme='dark'] .directory-slide[data-artwork='diligence'] { --illustration: #3e2e28; --paper-edge: #76523f; --illustration-ink: #f1b092; }
 :root[data-theme='dark'] .directory-slide[data-artwork='review'] { --illustration: #30332a; --paper-edge: #505b44; --illustration-ink: #c6d0b4; }
+:root[data-theme='dark'] .directory-slide[data-artwork='aml'] { --illustration: #29353a; --paper-edge: #49636a; --illustration-ink: #b5d4da; }
 :root[data-theme='dark'] .directory-paper-back { background: color-mix(in srgb, var(--illustration), var(--paper-edge) 20%); }
 :root[data-theme='dark'] .directory-paper-front { background: var(--surface); }
 :root[data-theme='dark'] .directory-glow { background: radial-gradient(ellipse at 50% 45%, rgb(var(--glow-rgb) / .12), transparent 67%); }

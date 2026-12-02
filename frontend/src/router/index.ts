@@ -10,7 +10,7 @@ import AccountView from '../views/AccountView.vue'
 import PasswordView from '../views/PasswordView.vue'
 import UserManagementView from '../views/UserManagementView.vue'
 import type { AuthController } from '../features/auth/types'
-import { DEFAULT_CONVERSATION_WORKSPACE } from '../features/conversation-assistant/types'
+import { AML_CONVERSATION_WORKSPACE, DEFAULT_CONVERSATION_WORKSPACE } from '../features/conversation-assistant/types'
 import type { ConversationWorkspaceId } from '../features/conversation-assistant/types'
 
 declare module 'vue-router' {
@@ -49,6 +49,13 @@ export const router = createRouter({
       name: 'agent-due-diligence',
       meta: { private: true, conversationWorkspace: 'due_diligence' },
       props: { workspaceId: 'due_diligence' },
+      component: AgentConversationView,
+    },
+    {
+      path: '/agents/anti-money-laundering',
+      name: 'agent-anti-money-laundering',
+      meta: { private: true, conversationWorkspace: AML_CONVERSATION_WORKSPACE },
+      props: { workspaceId: AML_CONVERSATION_WORKSPACE },
       component: AgentConversationView,
     },
     {
