@@ -9,6 +9,7 @@ from uuid import uuid4
 import pytest
 from docx import Document
 
+from app.core import logging as app_logging
 from app.schemas.conversation_turn import (
     ConversationTurnInput,
     ConversationTurnResources,
@@ -35,6 +36,7 @@ def isolate_external_settings(monkeypatch, tmp_path):
     monkeypatch.setenv("LANGFUSE_ENABLED", "false")
     monkeypatch.setenv("LANGFUSE_PROMPTS_ENABLED", "false")
     monkeypatch.setenv("DOCUMENTS_DIR", str(tmp_path / "documents"))
+    monkeypatch.setattr(app_logging, "_LOG_DIR", tmp_path / "logs")
     for key in (
         "LLM_PROVIDER",
         "LLM_MODEL",

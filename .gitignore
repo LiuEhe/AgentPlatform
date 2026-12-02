@@ -11,6 +11,8 @@ docs/document
 # 会话上传原件、解析正文和暂存文件
 /backend/documents/
 /backend/avatars/
+# 应用运行日志
+/backend/logs/
 .vscode/
 .idea/
 /backend/data

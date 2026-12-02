@@ -12,6 +12,11 @@ observation_attributes: ContextVar[Mapping[str, str]] = ContextVar(
 )
 
 
+def request_log_suffix() -> str:
+    request_id = observation_attributes.get().get("request_id")
+    return f" | 请求 ID={request_id}" if request_id else ""
+
+
 class Observation(Protocol):
     trace_id: str | None
 

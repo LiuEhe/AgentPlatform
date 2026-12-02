@@ -22,7 +22,7 @@ from app.api.users import AvatarUploadMiddleware
 from app.api.users import router as users_router
 from app.core.config import Settings, get_settings
 from app.core.errors import AppError, install_error_handlers
-from app.core.logging import configure_logging, install_request_logging
+from app.core.logging import configure_logging, install_request_logging, maintain_log_files
 from app.core.observability import NullObserver
 from app.infrastructure.conversation.active_runs import ActiveRunRegistry
 from app.infrastructure.conversation.checkpoints import CheckpointResources
@@ -52,7 +52,7 @@ from app.services.user_service import UserService
 def create_app(settings: Settings | None = None) -> FastAPI:
     """创建配置完成的 FastAPI 应用。"""
     app_settings = settings or get_settings()
-    configure_logging(app_settings)
+    log_file = configure_logging(app_settings)
 
     def clear_app_resources(app: FastAPI) -> None:
         app.state.database = None
@@ -213,7 +213,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 conversation_service.runtime = runtime
                 app.state.agent_runtime = runtime
 
-            yield
+            log_maintenance = asyncio.create_task(maintain_log_files(log_file))
+            try:
+                yield
+            finally:
+                log_maintenance.cancel()
+                await asyncio.gather(log_maintenance, return_exceptions=True)
 
     app = FastAPI(
         title="智能体平台后端",
