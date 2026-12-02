@@ -1,26 +1,20 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { ArrowLeft, CircleCheck, Copy, Download, FileText, LoaderCircle } from '@lucide/vue'
 import DOMPurify from 'dompurify'
 import { Marked } from 'marked'
-import { ApiError } from '../../api/client'
-import { exportReviewToWord } from '../../api/reviews'
+import { useWordReportDownload } from '../../components/workbench/useWordReportDownload'
 import type { ReviewSource } from './types'
 
 const props = defineProps<{ markdown: string; source?: ReviewSource }>()
 const emit = defineEmits<{ restart: [] }>()
-const isDownloading = ref(false)
-const downloadError = ref('')
+const { isDownloading, downloadError, downloadWord } = useWordReportDownload(() => props.markdown, '制度审核报告')
 const copyState = ref<'idle' | 'copied' | 'manual'>('idle')
 const activeHeading = ref('')
 const paper = ref<HTMLElement>()
-const urls = new Set<string>()
-let downloadController: AbortController | undefined
 watch(() => props.markdown, () => {
-  downloadController?.abort(); downloadController = undefined
-  isDownloading.value = false; downloadError.value = ''; copyState.value = 'idle'; activeHeading.value = ''
+  copyState.value = 'idle'; activeHeading.value = ''
 })
-onBeforeUnmount(() => { downloadController?.abort(); urls.forEach(url => URL.revokeObjectURL(url)); urls.clear() })
 
 const rendered = computed(() => {
   let sequence = 0
@@ -51,25 +45,6 @@ function goTo(id: string) {
 async function copyReport() {
   try { await navigator.clipboard.writeText(props.markdown); copyState.value = 'copied' }
   catch { copyState.value = 'manual' }
-}
-async function downloadWord() {
-  if (isDownloading.value || !props.markdown.trim()) return
-  const controller = new AbortController()
-  downloadController = controller; isDownloading.value = true; downloadError.value = ''
-  try {
-    const blob = await exportReviewToWord(props.markdown, controller.signal)
-    if (controller.signal.aborted) return
-    const url = URL.createObjectURL(blob)
-    urls.add(url)
-    const link = document.createElement('a')
-    link.href = url; link.download = '制度审核报告.docx'
-    try { document.body.append(link); link.click() }
-    finally { link.remove(); window.setTimeout(() => { URL.revokeObjectURL(url); urls.delete(url) }, 1000) }
-  } catch (error) {
-    if (!controller.signal.aborted) downloadError.value = error instanceof ApiError ? error.message : 'Word 文件下载失败，请稍后重试。'
-  } finally {
-    if (downloadController === controller) { downloadController = undefined; isDownloading.value = false }
-  }
 }
 </script>
 
