@@ -2,9 +2,12 @@
 
 import asyncio
 import logging
+from pathlib import PureWindowsPath
+from time import monotonic
 from uuid import uuid4
 
 from app.core.errors import AppError
+from app.core.observability import request_log_suffix
 from app.nodes.document.parse import DocumentParseError, attachment_format, parse_docx
 from app.nodes.document.pdf import parse_pdf
 from app.nodes.document.pptx import parse_pptx
@@ -88,6 +91,12 @@ class ConversationUploadService:
                 raise AppError("CONVERSATION_BUSY", "请等待当前上传完成", 409)
             self._active.reserve(len(content))
             self._uploads[session_id] = asyncio.current_task()
+        started = monotonic()
+        log_context = f"会话 ID={session_id}{request_log_suffix()}"
+        logger.info(
+            "会话附件上传开始 | 文件名=%r | 大小=%d 字节 | %s",
+            PureWindowsPath(filename).name[:200] or "未命名", len(content), log_context,
+        )
         try:
             page = await self._store.read(actor, session_id)
             self._check_open()
@@ -110,6 +119,21 @@ class ConversationUploadService:
                 if not task.cancelled():
                     task.exception()
                 raise
+        except AppError as exc:
+            logger.warning(
+                "会话附件上传失败，用时 %.1f 秒 | 错误码=%s | %s",
+                monotonic() - started, exc.code, log_context,
+            )
+            raise
+        except asyncio.CancelledError:
+            logger.info(
+                "会话附件上传请求已取消，用时 %.1f 秒 | %s",
+                monotonic() - started, log_context,
+            )
+            raise
+        except Exception as exc:
+            logger.error("会话附件上传异常 | 异常类型=%s | %s", type(exc).__name__, log_context)
+            raise
         finally:
             self._active.release(len(content))
             self._uploads.pop(session_id, None)
@@ -149,7 +173,10 @@ class ConversationUploadService:
                 )
                 saved = await self._store.add_file(actor, session_id, metadata)
                 confirmed = True
-                logger.info("会话附件已保存 | 附件 ID=%s", document.id)
+                logger.info(
+                    "会话附件已保存 | 附件 ID=%s | 类型=%s | 会话 ID=%s%s",
+                    document.id, document_format, session_id, request_log_suffix(),
+                )
                 return saved
         finally:
             if paths and not confirmed:

@@ -7,7 +7,11 @@ from time import monotonic
 from uuid import uuid4
 
 from app.core.errors import AppError
-from app.core.observability import bind_observation_attributes, observation_attributes
+from app.core.observability import (
+    bind_observation_attributes,
+    observation_attributes,
+    request_log_suffix,
+)
 from app.runtime.agent_runtime import AgentEvent
 from app.schemas.conversation import TERMINAL_STATUSES, MessageCreate, RunEvent
 from app.schemas.conversation_session import RunCompletion, SessionFile, SessionSubmission
@@ -108,7 +112,10 @@ class ConversationRunService:
                     task = asyncio.create_task(self._execute(actor.user.user_id, session_id, run))
                     self._tasks[run.run_id] = task
                     task.add_done_callback(lambda done, key=run.run_id: self._task_done(key, done))
-                    logger.info("会话任务已受理 | 运行 ID=%s", run.run_id)
+                    logger.info(
+                        "会话任务已受理 | 会话 ID=%s | 运行 ID=%s%s",
+                        session_id, run.run_id, request_log_suffix(),
+                    )
                 return self._run_view(result.run)
             finally:
                 self._submissions.discard(submitting)
@@ -177,15 +184,26 @@ class ConversationRunService:
             committed = await self._store.finish(owner, session_id, run_id, completion)
         except Exception as exc:
             logger.warning(
-                "无法确认会话运行结果已保存 | 运行 ID=%s | 异常类型=%s",
-                run_id, type(exc).__name__,
+                "无法确认会话运行结果已保存 | 会话 ID=%s | 运行 ID=%s | 异常类型=%s%s",
+                session_id, run_id, type(exc).__name__, request_log_suffix(),
             )
             self._storage_unavailable()
             raise
         self._active.complete(run_id, committed)
         self._active.discard(run_id)
-        self._run_sessions.pop(run_id, None)
+        tracked_session = self._run_sessions.pop(run_id, None)
         self._run_owners.pop(run_id, None)
+        if tracked_session is not None:
+            if committed.status == "cancelled":
+                logger.info(
+                    "会话运行已取消 | 会话 ID=%s | 运行 ID=%s%s",
+                    session_id, run_id, request_log_suffix(),
+                )
+            elif committed.status == "failed" and completion.status != "failed":
+                logger.warning(
+                    "会话运行归档为失败 | 会话 ID=%s | 运行 ID=%s | 错误码=%s%s",
+                    session_id, run_id, committed.error_code, request_log_suffix(),
+                )
         return committed
 
     async def _cleanup_run(self, owner, session_id, run_id, completion):
@@ -208,6 +226,10 @@ class ConversationRunService:
         await self._store.authorize(actor, session_id, write=True)
         run = await self._store.read_run(actor, session_id, run_id)
         if run.status not in TERMINAL_STATUSES:
+            logger.info(
+                "会话运行收到取消请求 | 会话 ID=%s | 运行 ID=%s%s",
+                session_id, run_id, request_log_suffix(),
+            )
             task = self._tasks.get(run_id)
             if task:
                 task.cancel()
@@ -246,6 +268,7 @@ class ConversationRunService:
         acquired = False
         attrs = {"session_id": session_id, "run_id": run.run_id, "request_id": run.request_id or ""}
         with bind_observation_attributes(attrs):
+            context = f"会话 ID={session_id} | 运行 ID={run.run_id}{request_log_suffix()}"
             with self._observer.scope("conversation.run", attributes=attrs, detached=True) as span:
                 try:
                     async with asyncio.timeout(self.settings.conversation_queue_timeout_seconds):
@@ -254,6 +277,9 @@ class ConversationRunService:
                     async with asyncio.timeout(self.settings.conversation_run_timeout_seconds):
                         started = await self._store.start(owner, session_id, run.run_id)
                         self._active.update_run(started)
+                        logger.info(
+                            "会话运行开始，排队 %.1f 秒 | %s", monotonic() - started_at, context,
+                        )
                         self._active.set_stage(run.run_id, "正在处理你的请求")
                         turn = await self._store.load_turn(
                             owner, session_id, run.run_id, assistant_message_id=str(uuid4()),
@@ -295,8 +321,8 @@ class ConversationRunService:
                         if final:
                             run.status = final.status
                             if final.status == "succeeded":
-                                logger.info("会话运行完成，用时 %.1f 秒 | 运行 ID=%s",
-                                            monotonic() - started_at, run.run_id)
+                                logger.info("会话运行完成，用时 %.1f 秒 | %s",
+                                            monotonic() - started_at, context)
                 except asyncio.CancelledError:
                     await self._cleanup_run(
                         owner, session_id, run.run_id, RunCompletion("cancelled", "已停止。")
@@ -319,11 +345,11 @@ class ConversationRunService:
                         else "本次处理失败，请稍后重试。"
                     )
                     logger.warning(
-                        "%s | 运行 ID=%s | 错误码=%s | 异常类型=%s",
+                        "%s | 错误码=%s | 异常类型=%s | %s",
                         "会话运行超时" if code == "CONVERSATION_TIMEOUT" else "会话运行失败",
-                        run.run_id,
                         code,
                         type(exc).__name__,
+                        context,
                     )
                     await self._cleanup_run(
                         owner, session_id,

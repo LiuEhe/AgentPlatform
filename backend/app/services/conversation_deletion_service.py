@@ -2,9 +2,11 @@
 
 import asyncio
 import logging
+from time import monotonic
 from uuid import UUID
 
 from app.core.errors import AppError
+from app.core.observability import request_log_suffix
 from app.schemas.conversation_turn import ConversationWorkspaceId, conversation_thread_id
 
 logger = logging.getLogger(__name__)
@@ -59,6 +61,28 @@ class ConversationDeletionService:
     async def _delete_session(
         self, actor, session_id: str, agent_id: ConversationWorkspaceId | None,
     ) -> None:
+        started = monotonic()
+        context = f"会话 ID={session_id}{request_log_suffix()}"
+        logger.info("会话删除开始 | %s", context)
+        try:
+            removed = await self._delete_session_data(actor, session_id, agent_id)
+        except AppError as exc:
+            logger.warning(
+                "会话删除失败，用时 %.1f 秒 | 错误码=%s | %s",
+                monotonic() - started, exc.code, context,
+            )
+            raise
+        except Exception as exc:
+            logger.error("会话删除异常 | 异常类型=%s | %s", type(exc).__name__, context)
+            raise
+        if removed:
+            logger.info("会话删除完成，用时 %.1f 秒 | %s", monotonic() - started, context)
+        else:
+            logger.info("会话删除无需清理 | %s", context)
+
+    async def _delete_session_data(
+        self, actor, session_id: str, agent_id: ConversationWorkspaceId | None,
+    ) -> bool:
         async with self._active.operation(session_id):
             if self._upload_pending(session_id):
                 raise AppError("CONVERSATION_BUSY", "请等待当前上传结束后再删除", 409)
@@ -95,7 +119,7 @@ class ConversationDeletionService:
                 except (AppError, OSError):
                     raise AppError("STORAGE_UNAVAILABLE", "无法核实删除，请稍后重试", 503) from None
                 if intent is None:
-                    return
+                    return False
                 self._verify_intent(actor, intent, agent_id)
             try:
                 await self._checkpoints.delete_thread(
@@ -109,6 +133,7 @@ class ConversationDeletionService:
                     "对话已删除，记忆或附件清理未完成，请重试清理",
                     503,
                 ) from None
+            return True
 
     async def recover_deletions(self) -> None:
         try:
@@ -131,6 +156,8 @@ class ConversationDeletionService:
                             self._files.discard_session, intent.agent_id, intent.session_id
                         )
                     await asyncio.to_thread(self._files.discard_deletion_intent, intent.session_id)
+                    if target is None:
+                        logger.info("会话删除恢复完成 | 会话 ID=%s", intent.session_id)
             except (AppError, OSError) as exc:
                 logger.warning(
                     "会话删除清理待恢复 | 会话 ID=%s | 异常类型=%s",

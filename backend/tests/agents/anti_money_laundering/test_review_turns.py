@@ -1,3 +1,4 @@
+import logging
 from uuid import uuid4
 
 import pytest
@@ -94,12 +95,13 @@ async def test_return_and_replace_draft_rejects_stale_approval(aml_thread):
 
 
 @pytest.mark.anyio
-async def test_confirm_uses_persisted_draft_and_no_model(aml_thread):
+async def test_confirm_uses_persisted_draft_and_no_model(aml_thread, caplog):
     invoke, graph, session, observed, readbacks = aml_thread
     draft_id, draft = await invoke(START, DOCUMENTS)
-    _, result = await invoke(
-        f"确认反洗钱审核\n草稿运行ID：{draft_id}\n复核意见：确认疑点", previous=draft,
-    )
+    with caplog.at_level(logging.INFO):
+        run_id, result = await invoke(
+            f"确认反洗钱审核\n草稿运行ID：{draft_id}\n复核意见：确认疑点", previous=draft,
+        )
     assert "草稿归档正文" in result.reply and "确认疑点" in result.reply
     assert len(observed) == 1 and readbacks == [draft_id]
     snapshot = await graph.aget_state({"configurable": {"thread_id": f"{WORKSPACE}:{session}"}})
@@ -109,6 +111,9 @@ async def test_confirm_uses_persisted_draft_and_no_model(aml_thread):
         "audit_message_id",
     }
     assert "private raw" not in str(snapshot.values)
+    assert "反洗钱人工复核决定 | 动作=确认定稿" in caplog.text
+    assert f"草稿运行 ID={draft_id} | 运行 ID={run_id}" in caplog.text
+    assert "确认疑点" not in caplog.text
 
 
 @pytest.mark.anyio

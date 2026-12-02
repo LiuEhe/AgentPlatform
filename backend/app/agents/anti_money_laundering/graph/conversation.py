@@ -1,5 +1,6 @@
 """按成功归档的会话状态执行研判与人工复核。"""
 
+import logging
 from dataclasses import dataclass
 from typing import Annotated, Literal, TypedDict
 
@@ -25,7 +26,10 @@ from app.agents.anti_money_laundering.turn_inputs import (
     select_scope,
 )
 from app.core.errors import AppError
+from app.core.observability import request_log_suffix
 from app.schemas.conversation_turn import ConversationTurnInput, ConversationTurnResources
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -107,18 +111,21 @@ async def apply_review(
     if not draft_run_id:
         raise invalid("当前草稿不存在")
     if command.action == "return":
-        return {
-            "phase": "needs_materials", "draft_run_id": None,
-            "reply": returned_report(draft_run_id, note),
-        }
-    read_reply = runtime.context.resources.read_completed_reply
-    if read_reply is None:
-        raise AppError("STORAGE_UNAVAILABLE", "无法读取已归档草稿", 503)
-    draft = await read_reply(draft_run_id)
-    return {
-        "phase": "finalized", "draft_run_id": None,
-        "reply": finalize_report(draft, draft_run_id, note),
-    }
+        phase, action = "needs_materials", "退回补查"
+        reply = returned_report(draft_run_id, note)
+    else:
+        read_reply = runtime.context.resources.read_completed_reply
+        if read_reply is None:
+            raise AppError("STORAGE_UNAVAILABLE", "无法读取已归档草稿", 503)
+        draft = await read_reply(draft_run_id)
+        phase, action = "finalized", "确认定稿"
+        reply = finalize_report(draft, draft_run_id, note)
+    turn = runtime.context.turn
+    logger.info(
+        "反洗钱人工复核决定 | 动作=%s | 会话 ID=%s | 草稿运行 ID=%s | 运行 ID=%s%s",
+        action, turn.session_id, draft_run_id, turn.run_id, request_log_suffix(),
+    )
+    return {"phase": phase, "draft_run_id": None, "reply": reply}
 
 
 def finish_turn(

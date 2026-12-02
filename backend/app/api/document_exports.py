@@ -1,6 +1,7 @@
 """独立的 Markdown 转 Word 下载接口。"""
 
 import logging
+from asyncio import CancelledError
 from time import monotonic
 from urllib.parse import quote
 
@@ -27,6 +28,7 @@ router = APIRouter(tags=["document-export"])
 async def export_document_docx(request: Request) -> Response:
     """有界读取 JSON，再委托共享服务完成纯文档转换。"""
     started = monotonic()
+    request_id = request_id_for(request)
     try:
         if request.headers.get("content-type", "").split(";", 1)[0].strip() != "application/json":
             raise AppError("INVALID_EXPORT_INPUT", "请提交 JSON 格式的导出内容", 422)
@@ -43,14 +45,21 @@ async def export_document_docx(request: Request) -> Response:
         service = getattr(request.app.state, "document_export_service", None)
         if service is None:
             raise AppError("DOCUMENT_EXPORT_UNAVAILABLE", "文档导出服务不可用", 503)
+        logger.info("Word 导出开始 | 正文字数=%d | 请求 ID=%s", len(payload.markdown), request_id)
         artifact = await service.export_docx(payload.markdown, title=payload.title)
     except AppError as exc:
-        logger.debug(
+        logger.log(
+            logging.ERROR if exc.status_code >= 500 else logging.WARNING,
             "Word 导出失败，用时 %.0f ms | 错误码=%s | 请求 ID=%s",
-            (monotonic() - started) * 1000, exc.code, request_id_for(request),
+            (monotonic() - started) * 1000, exc.code, request_id,
         )
         raise
-    logger.info("Word 文档已生成，用时 %.0f ms", (monotonic() - started) * 1000)
+    except CancelledError:
+        logger.info("Word 导出取消，用时 %.0f ms | 请求 ID=%s",
+                    (monotonic() - started) * 1000, request_id)
+        raise
+    logger.info("Word 文档已生成，用时 %.0f ms | 大小=%d 字节 | 请求 ID=%s",
+                (monotonic() - started) * 1000, len(artifact.content), request_id)
     return Response(
         content=artifact.content, media_type=artifact.media_type,
         headers={
