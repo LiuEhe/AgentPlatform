@@ -23,11 +23,15 @@ uv run uvicorn app.main:create_app --factory --reload --no-access-log --loop app
 
 ## 日志
 
-应用日志写到 stderr，格式为 `UTC 时间 | 级别 | logger 名称 | 消息`。时间精确到秒，级别左对齐且宽度为 8 个字符。消息从中文结果开始，后面按需附上耗时、运行 ID 或错误码。
+应用日志同时写到控制台（stderr）和 `backend/logs/YYYY-MM-DD.log`，格式为 `UTC+8 时间 | 级别 | logger 名称 | 消息`。时间显示为 `YYYY-MM-DD HH:MM:SS`。文件使用 UTF-8，按 UTC+8 自然日每天写入一个文件，保留当天及前两天。服务启动、跨日首次写入和运行期间每分钟检查过期文件。
 
-`LOG_LEVEL` 默认是 `INFO`，会话任务受理和完成、制度审核和文档导出等业务结果直接显示。会话任务通过运行 ID 串联，耗时包含排队。正常 HTTP 请求明细和 Agent 内部调用可在 `DEBUG` 查看。HTTP `4xx` 记为 `WARNING`，`5xx` 记为 `ERROR`。排查 HTTP 错误时，用响应中的 `request_id` 或 `X-Request-ID` 查找 `请求 ID=…`。请求日志使用路由模板，并在有值时显示错误码和追踪 ID。SSE 的 HTTP 耗时截至响应就绪。
+`LOG_LEVEL` 默认是 `INFO`，会话、制度审核和文档导出等关键业务事件直接显示。正常 HTTP 请求明细和 Agent 内部调用可在 `DEBUG` 查看。HTTP `4xx` 记为 `WARNING`，`5xx` 记为 `ERROR`。排查 HTTP 错误时，用响应中的 `request_id` 或 `X-Request-ID` 查找 `请求 ID=…`。请求日志使用路由模板，并在有值时显示错误码和追踪 ID。SSE 的 HTTP 耗时截至响应就绪。异常附加信息只保留异常类型。
 
-外部 HTTP 客户端的 `httpx`、`httpcore`、`httpx2`、`httpcore2` logger 最低记录 `WARNING`。启动命令用 Uvicorn 0.54.0 的 [`--no-access-log`](https://uvicorn.dev/concepts/logging/#disabling-access-logs) 去掉重复的访问记录，Uvicorn 的启动及故障消息仍显示在终端。
+外部 HTTP 客户端的 `httpx`、`httpcore`、`httpx2`、`httpcore2` logger 最低记录 `WARNING`。启动命令用 Uvicorn 0.54.0 的 [`--no-access-log`](https://uvicorn.dev/concepts/logging/#disabling-access-logs) 去掉重复的访问记录。应用完成日志配置后，Uvicorn 的启动和故障消息也会写到两处。
+
+独立制度审核记录接收的文件角色、文件名和字节数，并记录审核开始及完成、失败或取消。使用同一请求 ID 可以串联这些记录。文件日志只记录文件名，省略路径和正文。
+
+会话日志覆盖附件上传与保存、任务受理与开始、执行结果、取消和删除清理。使用会话 ID、运行 ID 或请求 ID 跟踪同一次操作。任务开始时的排队耗时单独记录，完成耗时包含排队。反洗钱人工复核记录确认定稿或退回补查及关联的草稿、运行 ID，归档状态以同一运行的完成日志为准。Word 导出记录开始和结果，使用请求 ID 关联。
 
 ## 必要配置
 
