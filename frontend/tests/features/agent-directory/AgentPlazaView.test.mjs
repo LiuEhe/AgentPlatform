@@ -12,7 +12,7 @@ const conversation = { agent_id: 'conversation_assistant', name: '会话助手',
 const diligence = { agent_id: 'due_diligence', name: '尽职调查助手', description: '来自目录接口的证据核对说明。' }
 const review = { agent_id: 'institution_review', name: '制度审核', description: '检查制度条款。' }
 const aml = { agent_id: 'anti_money_laundering', name: '反洗钱报告助手', description: '来自目录接口的反洗钱说明。' }
-const unknown = { agent_id: 'unregistered', name: '未配置入口', description: '目录暂不展示。' }
+const unknown = { agent_id: 'unregistered', name: '新登记智能体', description: '来自后端的新增智能体。' }
 let wrapper
 
 beforeEach(() => listAgents.mockReset())
@@ -31,7 +31,7 @@ async function openDirectory() {
 }
 
 test('both modes use a separate workspace entry for each conversational assistant', async () => {
-  listAgents.mockResolvedValue([review, unknown, conversation, diligence])
+  listAgents.mockResolvedValue([review, conversation, diligence])
   const router = await openDirectory()
 
   const cards = () => wrapper.findAll('.directory-deck h2').map(title => title.text())
@@ -57,7 +57,7 @@ test('both modes use a separate workspace entry for each conversational assistan
 })
 
 test('shows the registered AML assistant in both layouts and opens its private conversation workspace', async () => {
-  listAgents.mockResolvedValue([aml, review, unknown, conversation, diligence])
+  listAgents.mockResolvedValue([aml, review, conversation, diligence])
   const router = await openDirectory()
 
   expect(wrapper.findAll('.directory-deck h2')).toHaveLength(4)
@@ -69,6 +69,17 @@ test('shows the registered AML assistant in both layouts and opens its private c
   await card.trigger('click')
   await flushPromises()
   expect(router.currentRoute.value.meta).toMatchObject({ private: true, conversationWorkspace: aml.agent_id })
+})
+
+test('backend entries without a workspace still appear with their name, description and availability', async () => {
+  listAgents.mockResolvedValue([unknown])
+  await openDirectory()
+
+  const card = wrapper.get('.directory-card')
+  expect(card.get('h2').text()).toBe(unknown.name)
+  expect(card.text()).toContain(unknown.description)
+  expect(card.text()).toContain('未配置工作区')
+  expect(card.element.tagName).toBe('ARTICLE')
 })
 
 test('a failed request can be retried against an existing catalog without a due diligence entry', async () => {

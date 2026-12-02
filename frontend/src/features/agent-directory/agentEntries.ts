@@ -1,4 +1,4 @@
-import { FileSearch, MessagesSquare, ScanLine, ShieldCheck } from '@lucide/vue'
+import { FileSearch, MessagesSquare, PanelsTopLeft, ScanLine, ShieldCheck } from '@lucide/vue'
 import type { AgentMetadata } from '../../api/agents'
 import { AML_CONVERSATION_WORKSPACE } from '../conversation-assistant/types'
 
@@ -28,12 +28,19 @@ const entries = [
   },
 ]
 
-export type DirectoryAgent = AgentMetadata & Omit<(typeof entries)[number], 'id'>
+type Presentation = Omit<(typeof entries)[number], 'id'>
+export type DirectoryAgent = AgentMetadata & Omit<Presentation, 'to' | 'kind'> & { to?: string; kind?: string }
 
 export function getDirectoryAgents(metadata: readonly AgentMetadata[]): DirectoryAgent[] {
   const registered = new Map(metadata.map(agent => [agent.agent_id, agent]))
-  return entries.flatMap(({ id, ...presentation }) => {
+  const configured: DirectoryAgent[] = entries.flatMap(({ id, ...presentation }) => {
     const agent = registered.get(id)
-    return agent ? [{ ...agent, ...presentation }] : []
+    if (!agent) return []
+    registered.delete(id)
+    return [{ ...agent, ...presentation }]
   })
+  return configured.concat(Array.from(registered.values(), agent => ({
+    ...agent, icon: PanelsTopLeft, tags: [], action: '未配置工作区',
+    artwork: { theme: 'generic', caption: '智能体', heading: agent.name, items: [] },
+  })))
 }

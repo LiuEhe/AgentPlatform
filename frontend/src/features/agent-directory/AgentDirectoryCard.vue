@@ -7,7 +7,7 @@ defineProps<{ agent: DirectoryAgent }>()
 </script>
 
 <template>
-  <RouterLink class="directory-card" :to="agent.to">
+  <component :is="agent.to ? RouterLink : 'article'" class="directory-card" :to="agent.to">
     <div class="directory-card-art" aria-hidden="true">
       <div class="directory-art-content">
         <span class="directory-art-caption">
@@ -27,12 +27,14 @@ defineProps<{ agent: DirectoryAgent }>()
       </div>
     </div>
     <div class="directory-card-copy">
-      <div class="directory-card-heading"><h2>{{ agent.name }}</h2><span class="directory-card-kind">{{ agent.kind }}</span></div>
+      <div class="directory-card-heading"><h2>{{ agent.name }}</h2><span v-if="agent.kind" class="directory-card-kind">{{ agent.kind }}</span></div>
       <p>{{ agent.description }}</p>
-      <ul class="directory-capabilities" aria-label="主要能力">
+      <ul v-if="agent.tags.length" class="directory-capabilities" aria-label="主要能力">
         <li v-for="tag in agent.tags" :key="tag">{{ tag }}</li>
       </ul>
-      <span class="directory-card-action">{{ agent.action }}<ArrowUpRight :size="16" aria-hidden="true" /></span>
+      <span class="directory-card-action" :class="{ 'directory-card-unavailable': !agent.to }">
+        {{ agent.action }}<ArrowUpRight v-if="agent.to" :size="16" aria-hidden="true" />
+      </span>
     </div>
-  </RouterLink>
+  </component>
 </template>
