@@ -9,7 +9,8 @@ def test_agents_are_database_metadata_without_model_configuration():
         response = client.get("/api/v1/agents")
         assert response.status_code == 200
         assert {a["agent_id"] for a in response.json()} == {
-            "conversation_assistant", "due_diligence", "institution_review",
+            "anti_money_laundering", "conversation_assistant", "due_diligence",
+            "institution_review",
         }
         store = client.app.state.conversation_service._store
 
@@ -20,7 +21,8 @@ def test_agents_are_database_metadata_without_model_configuration():
                 )
 
         client.portal.call(change)
-        assert client.get("/api/v1/agents").json()[0]["name"] == "数据库名称"
+        agents = {item["agent_id"]: item for item in client.get("/api/v1/agents").json()}
+        assert agents["conversation_assistant"]["name"] == "数据库名称"
         assert client.app.state.agent_runtime is None
 
 

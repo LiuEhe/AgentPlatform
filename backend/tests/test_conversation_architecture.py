@@ -17,8 +17,11 @@ def imports(path):
     return result
 
 
+WORKSPACE_AGENTS = ("conversation_assistant", "due_diligence", "anti_money_laundering")
+
+
 def test_agent_does_not_depend_on_services_or_store():
-    for agent in ("conversation_assistant", "due_diligence"):
+    for agent in WORKSPACE_AGENTS:
         for path in (APP / "agents" / agent).rglob("*.py"):
             assert not any(
                 module.startswith(("app.services", "app.infrastructure.conversation"))
@@ -33,14 +36,12 @@ def test_common_context_is_domain_independent():
     )
 
 
-def test_conversation_and_due_diligence_do_not_depend_on_each_other():
-    for agent, other in (
-        ("conversation_assistant", "due_diligence"),
-        ("due_diligence", "conversation_assistant"),
-    ):
+def test_workspace_agents_do_not_depend_on_each_other():
+    for agent in WORKSPACE_AGENTS:
+        other_agents = tuple(f"app.agents.{other}" for other in WORKSPACE_AGENTS if other != agent)
         for path in (APP / "agents" / agent).rglob("*.py"):
             assert not any(
-                module.startswith(f"app.agents.{other}") for module in imports(path)
+                module.startswith(other_agents) for module in imports(path)
             ), path
 
 

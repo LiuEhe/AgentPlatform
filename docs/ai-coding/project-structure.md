@@ -18,7 +18,8 @@ AgentPlatform/
 │   │   ├── agents/
 │   │   │   ├── conversation_assistant/ # 会话图、节点、提示与审核调用
 │   │   │   ├── institution_review/   # 审核图、条款子图、节点与提示
-│   │   │   └── due_diligence/        # 尽调会话、补参、材料核验与底稿
+│   │   │   ├── due_diligence/        # 尽调会话、补参、材料核验与底稿
+│   │   │   └── anti_money_laundering/ # 流水勾稽、证据研判与人工复核
 │   │   ├── nodes/
 │   │   │   ├── document/             # DOCX、PDF、XLSX、PPTX 解析
 │   │   │   └── llm/                  # 公共预算、摘要与 Prompt 契约
@@ -36,7 +37,8 @@ AgentPlatform/
 │   │   ├── create_databases.sql      # 创建应用库与专用测试库
 │   │   ├── schema_v4.sql             # 新环境初始化结构
 │   │   ├── add_run_model_id.sql      # 已有 v4 库的模型记录升级
-│   │   └── add_due_diligence_agent.sql # 已有 v4 库的尽调目录登记
+│   │   ├── add_due_diligence_agent.sql # 已有 v4 库的尽调目录登记
+│   │   └── add_anti_money_laundering_agent.sql # 已有 v4 库的反洗钱目录登记
 │   ├── scripts/                      # 初始化、密码恢复、Prompt 与实验
 │   ├── tests/                        # pytest、受控模型、隔离数据库
 │   ├── documents/                    # 运行时附件，不纳入 Git

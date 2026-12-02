@@ -98,7 +98,21 @@ uv run uvicorn app.main:create_app --factory --reload --no-access-log --loop app
 
 相同 `client_message_id` 与内容复用原运行。改变正文、附件或显式指定另一个模型会返回 409。每次新任务在入队时锁定实际模型。202 表示已接收，查询 HTTP 200 表示查询成功，执行结果见 `status` 和 `error`。
 
-会话创建和列表支持 `conversation_assistant`、`due_diligence`，省略 `agent_id` 时使用 `conversation_assistant`。详情或删除传入 `agent_id` 后，服务端同时校验用户和工作区。升级前使用旧状态暂存调查范围的会话需重新发送“发起尽调”。
+会话创建和列表支持 `conversation_assistant`、`due_diligence` 和 `anti_money_laundering`，省略 `agent_id` 时使用 `conversation_assistant`。详情或删除传入 `agent_id` 后，服务端同时校验用户和工作区。升级前使用旧状态暂存调查范围的会话需重新发送“发起尽调”。
+
+### 反洗钱报告助手后端试点
+
+用 `POST /api/v1/sessions?agent_id=anti_money_laundering` 创建专属会话。每案核对一个个人客户的主账户和调查期间。上传一份交易流水 XLSX、至少一份尽调 PDF 或 DOCX，再使用现有消息接口提交本轮完整 `file_ids` 和以下正文。
+
+```text
+发起反洗钱审核
+材料类别：合成
+客户名称：顾临溪
+```
+
+按姓名发起时，从交易流水推导唯一主账户和首末交易日期，使用 Asia/Shanghai 时区，再与核心尽调资料交叉核对。已有调用方可继续用账号、起始日期、截止日期和时区指定范围。多份 PDF 或 DOCX 时用 `尽调文件ID：<file_id>` 指定核心尽调表。可另填 `审核意见：…`。程序复算人民币收付与余额，分别按账载对手方汇总资金来源和去向，并在报告中列出基于官方资料的风险指标和流水引用。AI 综合流水、尽调解释及审核意见研判嫌疑。收到待补清单时重新选齐文件，用 `补充反洗钱审核` 提交。
+
+用 `确认反洗钱审核` 或 `退回反洗钱审核` 复核当前草稿，第二行写 `草稿运行ID：<run_id>`。退回需另填 `复核意见：…`。两种复核指令的 `file_ids` 均为空。定稿可以用现有 Word 导出接口转换。样本在本地 `backend/data/anti-money-laundering/`。已有 v4 库按[数据库说明](../docs/database.md#已有-v4-库登记反洗钱报告助手)登记目录项。
 
 PDF 在受限子进程内逐页提取文字或用随依赖安装的本地模型做 OCR，最多 100 页，解析时间上限 90 秒。结果标记 OCR 页与待核验页。XLSX 保留工作表、单元格和公式缓存状态。PPTX 复用包内 Pandoc，提供页号、文字和普通表格预览。发送消息时按文件 ID 读取持久化正文。
 

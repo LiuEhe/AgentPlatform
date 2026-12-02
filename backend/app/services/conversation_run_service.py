@@ -233,6 +233,14 @@ class ConversationRunService:
             return tuple(result)
         return read
 
+    def _completed_reply_reader(self, owner, session_id):
+        async def read(run_id: str) -> str:
+            run = await self._store.read_run(owner, session_id, run_id)
+            if run.status != "succeeded" or run.message is None:
+                raise AppError("RUN_NOT_FOUND", "已归档的会话结果不存在", 404)
+            return run.message.content
+        return read
+
     async def _execute(self, owner, session_id, run):
         started_at = monotonic()
         acquired = False
@@ -260,7 +268,8 @@ class ConversationRunService:
                             turn.model_dump(),
                             on_event=lambda event: self._receive_event(run.run_id, event),
                             resources=ConversationTurnResources(
-                                self._material_reader(owner, session_id)
+                                self._material_reader(owner, session_id),
+                                self._completed_reply_reader(owner, session_id),
                             ),
                             model_id=run.request.model_id,
                         )

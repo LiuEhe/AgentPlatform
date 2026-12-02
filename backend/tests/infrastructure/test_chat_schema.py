@@ -21,7 +21,8 @@ def test_catalog_and_files_have_metadata_only(postgres_target):
         try:
             assert await conn.fetchval("SELECT version FROM chat_schema_version") == 4
             assert set(await conn.fetch("SELECT agent_id FROM agents")) == {
-                ("conversation_assistant",), ("due_diligence",), ("institution_review",)
+                ("anti_money_laundering",), ("conversation_assistant",), ("due_diligence",),
+                ("institution_review",),
             }
             columns = await conn.fetch(
                 "SELECT column_name FROM information_schema.columns "
@@ -79,8 +80,9 @@ def test_catalog_and_files_have_metadata_only(postgres_target):
     asyncio.run(scenario())
 
 
-def test_due_diligence_catalog_seed_preserves_conflicting_row(postgres_target):
-    script = (Path(__file__).parents[2] / "database" / "add_due_diligence_agent.sql").read_text(
+@pytest.mark.parametrize("agent_id", ["due_diligence", "anti_money_laundering"])
+def test_catalog_seed_preserves_conflicting_row(postgres_target, agent_id):
+    script = (Path(__file__).parents[2] / "database" / f"add_{agent_id}_agent.sql").read_text(
         encoding="utf-8",
     )
 
@@ -88,18 +90,26 @@ def test_due_diligence_catalog_seed_preserves_conflicting_row(postgres_target):
         dsn, schema = postgres_target
         settings = Settings(_env_file=None, database_url=dsn)
         async with BaseDatabase.maintenance(settings, schema=schema) as conn:
-            await conn.execute("DELETE FROM agents WHERE agent_id='due_diligence'")
+            await conn.execute("DELETE FROM agents WHERE agent_id=$1", agent_id)
             await conn.execute(script)
             await conn.execute(script)
             assert await conn.fetchval(
-                "SELECT count(*) FROM agents WHERE agent_id='due_diligence'"
+                "SELECT count(*) FROM agents WHERE agent_id=$1", agent_id,
             ) == 1
-            await conn.execute("UPDATE agents SET name='冲突' WHERE agent_id='due_diligence'")
+            await conn.execute("UPDATE agents SET name='冲突' WHERE agent_id=$1", agent_id)
             with pytest.raises(AppError) as error:
                 await conn.execute(script)
             assert error.value.code == "STORAGE_UNAVAILABLE"
             await conn.execute("ROLLBACK")
-            value = await conn.fetchval("SELECT name FROM agents WHERE agent_id='due_diligence'")
+            value = await conn.fetchval("SELECT name FROM agents WHERE agent_id=$1", agent_id)
             assert value == "冲突"
+            await conn.execute("DELETE FROM chat_schema_version")
+            with pytest.raises(AppError) as version_error:
+                await conn.execute(script)
+            assert version_error.value.code == "STORAGE_UNAVAILABLE"
+            await conn.execute("ROLLBACK")
+            assert await conn.fetchval(
+                "SELECT name FROM agents WHERE agent_id=$1", agent_id,
+            ) == "冲突"
 
     asyncio.run(scenario())

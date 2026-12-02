@@ -9,7 +9,9 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 NonblankOutput = Annotated[str, StringConstraints(min_length=1, max_length=200000, pattern=r"\S")]
-ConversationWorkspaceId = Literal["conversation_assistant", "due_diligence"]
+ConversationWorkspaceId = Literal[
+    "conversation_assistant", "due_diligence", "anti_money_laundering",
+]
 DEFAULT_CONVERSATION_WORKSPACE: ConversationWorkspaceId = "conversation_assistant"
 
 
@@ -47,6 +49,7 @@ MaterialReader = Callable[[tuple[MaterialReference, ...]], Awaitable[tuple[TurnM
 @dataclass(frozen=True)
 class ConversationTurnResources:
     read_materials: MaterialReader
+    read_completed_reply: Callable[[str], Awaitable[str]] | None = None
 
 
 class ChildAgentResult(InternalModel):

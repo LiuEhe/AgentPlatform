@@ -45,6 +45,10 @@ uv run python -m scripts.manage_users initialize
 
 停后端并核对目标应用库。在获授权的已有 v4 库执行 [add_due_diligence_agent.sql](../backend/database/add_due_diligence_agent.sql)，再启动带尽调入口的应用版本。脚本只登记一项公开 Agent 目录元数据，重复执行保留同一条记录。同标识已有不同内容时回滚，由维护人员确认。新库初始化已包含该项。
 
+### 已有 v4 库登记反洗钱报告助手
+
+停后端并核对目标应用库。在获授权的已有 v4 库执行 [add_anti_money_laundering_agent.sql](../backend/database/add_anti_money_laundering_agent.sql)，再启动支持该工作区的版本。该脚本检查结构版本，只登记目录项，可重复执行。若同 ID 的名称或描述存在冲突，脚本回滚并保留原记录。新库初始化已包含此目录项。草稿、复核意见和定稿沿用会话消息归档。
+
 ### 补建官方检查点表
 
 已直接执行 `schema_v4.sql`、启动提示“检查点结构尚未初始化”时，先停后端，再在 `backend/` 执行：

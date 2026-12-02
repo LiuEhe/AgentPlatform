@@ -170,7 +170,11 @@ def test_delete_session_removes_all_owned_rows(actor, postgres_target, rollback)
             async with store.transaction(write=True) as conn:
                 for table in ("runs", "messages", "files", "message_files", "agent_calls"):
                     assert await conn.fetchval(f"SELECT count(*) FROM {table}") == 0
-                assert await conn.fetchval("SELECT count(*) FROM agents") == 3
+                expected_agents = {
+                    ("anti_money_laundering",), ("conversation_assistant",), ("due_diligence",),
+                    ("institution_review",),
+                }
+                assert set(await conn.fetch("SELECT agent_id FROM agents")) == expected_agents
                 assert await conn.fetchval("SELECT version FROM chat_schema_version") == 4
             assert (await store.read(actor, other)).summary.session_id == other
         finally:

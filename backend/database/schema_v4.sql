@@ -49,7 +49,8 @@ CREATE TABLE agents (
 INSERT INTO agents(agent_id,name,description) VALUES
     ('conversation_assistant','会话助手','讨论问题、起草文字、整理材料。围绕上下文连续交流，让思路逐渐清楚。'),
     ('institution_review','制度审核','上传制度草稿，选择标准或知识库。查看条款问题、相关依据与完整报告。'),
-    ('due_diligence','尽职调查助手','通过会话核对公开或合成资料，生成带证据定位的尽调初筛底稿。');
+    ('due_diligence','尽职调查助手','通过会话核对公开或合成资料，生成带证据定位的尽调初筛底稿。'),
+    ('anti_money_laundering','反洗钱报告助手','核对交易流水及尽调材料，研判洗钱嫌疑并支持人工复核');
 
 CREATE TABLE chat_sessions (
     session_id uuid PRIMARY KEY,
