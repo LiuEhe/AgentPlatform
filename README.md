@@ -16,6 +16,16 @@ AgentPlatform 是一个智能体应用平台，提供**会话助手**、**DOCX �
 
 标准文档审核只需聊天模型；知识库审核还需 RAGFlow。当前只支持单工作进程，同库第二实例会拒绝启动。重启后未完成的任务标记为中断，不自动重做。长期记忆、Redis 和 MCP 尚未接入。
 
+## 界面预览（黑夜主题）
+
+### 首页
+
+![AgentPlatform 首页，展示平台介绍和使用步骤](docs/screenshots/home-dark.png)
+
+### 智能体目录
+
+![AgentPlatform 智能体目录，网格视图展示四个智能体](docs/screenshots/agents-dark.png)
+
 ## 本地启动
 
 需要 Python 3.12 / 3.13、PostgreSQL 18、[uv](https://docs.astral.sh/uv/)、Node.js 20.19+ 或 22.12+、pnpm。
