@@ -102,6 +102,7 @@
 | `DUPLICATE_AGENT_ID` | 500 | 注册标识重复 |
 | `AGENT_REGISTRATION_INVALID` | 500 | 注册入口或构建依赖无效 |
 | `AGENT_NOT_FOUND` | 404 | 智能体不存在或未注册执行能力 |
+| `AGENT_DISABLED` | 409 | 智能体已停用。历史和原运行仍可查询 |
 | `AGENT_GRAPH_NOT_FOUND` | 404 | 智能体没有可展示的静态流程 |
 | `INVALID_AGENT_INPUT` | 422 | Agent 业务输入无效 |
 | `INVALID_AGENT_ACTION` | 422 / 502 | 422：缺少已验证动作参数；502：模型或流程产出不可执行动作 |
@@ -125,6 +126,23 @@
 | `CONVERSATION_TIMEOUT` | 排队或执行超时，由用户决定是否重新提交 |
 | `CONVERSATION_FAILED` | 未映射的后台执行失败 |
 | `CONVERSATION_INTERRUPTED` | 重启或本地任务丢失导致中断，保留失败历史，不自动重做 |
+| `AGENT_INVOCATION_INTERRUPTED` | 重启时调用记录仍无终态，实际结果以业务运行记录为准 |
+
+## 管理后台
+
+| 错误码 | HTTP | 含义与处理 |
+| --- | --- | --- |
+| `ROLE_NOT_FOUND` | 404 | 角色不存在，刷新角色列表 |
+| `ROLE_NAME_EXISTS` | 409 | 角色名称重复 |
+| `ROLE_PROTECTED` | 409 | 预设角色的受保护操作被拒绝 |
+| `AGENT_INVOCATION_NOT_FOUND` | 404 | 相关调用记录已删除或不存在 |
+| `SYNC_SOURCE_NOT_CONFIGURED` | 503 | 待接入外部用户目录 |
+| `SYNC_BATCH_NOT_FOUND` | 404 | 同步批次不存在 |
+| `SYNC_PREVIEW_STALE` | 409 | 预览过期或来源和本地资料已变化，重新生成 |
+| `SYNC_ALREADY_APPLIED` | 409 | 当前批次已按不同确认内容应用，读取原结果 |
+| `SYNC_BATCH_NOT_APPLICABLE` | 409 | 当前批次无法应用，查看批次错误并重新预览 |
+
+`SYNC_SOURCE_INCOMPLETE` 和 `SYNC_SOURCE_UNAVAILABLE` 为失败批次的记录码。
 
 ## 账号与认证
 

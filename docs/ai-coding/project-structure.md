@@ -11,8 +11,10 @@ AgentPlatform/
 ├── backend/
 │   ├── app/
 │   │   ├── api/                      # HTTP、身份依赖与上传接收
+│   │   │   └── admin/                # 管理端路由和权限依赖
 │   │   ├── core/                     # 配置、错误、日志、中立观测接口
 │   │   ├── services/                 # 应用用例，文件名 *_service.py
+│   │   │   └── admin/                # 角色、智能体运营、调用查询、同步
 │   │   ├── runtime/                  # 通用 Agent 注册与执行
 │   │   ├── schemas/                  # 共享记录与接口契约
 │   │   ├── agents/
@@ -25,6 +27,7 @@ AgentPlatform/
 │   │   │   └── llm/                  # 公共预算、摘要与 Prompt 契约
 │   │   ├── infrastructure/
 │   │   │   ├── database.py           # 连接池、运行权、查询与事务
+│   │   │   ├── agent_operations_store.py # 智能体配置和调用元数据
 │   │   │   ├── conversation/         # 历史仓储、官方检查点、活动资源
 │   │   │   ├── identity/             # 账号、密码、尝试计数与头像
 │   │   │   ├── documents/            # 原件、解析正文与删除凭据
@@ -35,10 +38,9 @@ AgentPlatform/
 │   │   └── main.py                   # 资源装配与生命周期
 │   ├── database/
 │   │   ├── create_databases.sql      # 创建应用库与专用测试库
-│   │   ├── schema_v4.sql             # 新环境初始化结构
-│   │   ├── add_run_model_id.sql      # 已有 v4 库的模型记录升级
-│   │   ├── add_due_diligence_agent.sql # 已有 v4 库的尽调目录登记
-│   │   └── add_anti_money_laundering_agent.sql # 已有 v4 库的反洗钱目录登记
+│   │   ├── schema_v4.sql             # 原始结构，供恢复和升级演练
+│   │   ├── schema_v5.sql             # 当前新环境初始化结构
+│   │   └── upgrade_v4_to_v5.sql      # 显式升级事务内使用
 │   ├── scripts/                      # 初始化、密码恢复、Prompt 与实验
 │   ├── tests/                        # pytest、受控模型、隔离数据库
 │   ├── documents/                    # 运行时附件，不纳入 Git
@@ -48,12 +50,14 @@ AgentPlatform/
 │   ├── src/
 │   │   ├── api/                      # HTTP/SSE 客户端
 │   │   ├── features/
+│   │   │   ├── admin/                 # 后台导航、管理用例及样式
 │   │   │   ├── agent-directory/      # 目录卡片、网格、轮播交互及 CSS
-│   │   │   ├── auth/                 # 认证、资料、头像、用户管理及对应 CSS
+│   │   │   ├── auth/                 # 认证、资料、头像及对应 CSS
 │   │   │   ├── conversation-assistant/ # 会话协调、快照、删除恢复、组件及 CSS
 │   │   │   └── institution-review/    # 审核上传、报告、Word 下载及 CSS
 │   │   ├── components/               # 品牌、通用确认框与共享工作台组件
 │   │   ├── views/                    # 页面组合与公共页面 CSS
+│   │   │   └── admin/                # 后台布局与页面组合
 │   │   ├── router/                   # 路由与守卫
 │   │   ├── App.vue                   # 公共外壳与助手 KeepAlive
 │   │   ├── main.ts                   # 启动入口与固定顺序的样式加载

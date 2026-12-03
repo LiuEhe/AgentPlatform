@@ -171,7 +171,7 @@ PDF 在受限子进程内逐页提取文字或用随依赖安装的本地模型�
 | 接口（默认前缀 `/api/v1`） | 用途 |
 | --- | --- |
 | `POST /auth/register`、`POST /auth/login` | 注册普通账号、登录；注册返回 201，不自动登录或替换已有登录 |
-| `GET /auth/me` | 返回 `user/auth_session_id/csrf_token/expires_at` |
+| `GET /auth/me` | 返回 `user/permissions/auth_session_id/csrf_token/expires_at` |
 | `POST /auth/logout`、`POST /auth/password` | 退出或改密，撤销登录并返回 204 |
 | `GET/PATCH /users/me` | 读取或局部更新本人资料 |
 | `POST/GET/DELETE /users/me/avatar` | 上传、读取、移除本人头像 |
@@ -188,6 +188,23 @@ PDF 在受限子进程内逐页提取文字或用随依赖安装的本地模型�
 资料中显示名称必填，邮箱、性别、生日、手机号、地址和签名选填；省略字段不变，空值或空白清空可选项。生日为 YYYY-MM-DD，不晚于 UTC+08:00 当天。邮箱和手机号仅为资料，邮箱用 EmailStr 校验语法，不探测 DNS；登录等账号摘要不返回完整联系方式。
 
 头像独立保存：唯一文件字段 `file`，支持 JPG/PNG/WebP，文件最多 2 MiB，请求最多 2 MiB+64 KiB。Pillow 校验静态图片与像素边界，去元数据并转为最长边 512px 的 PNG；同进程最多处理两个，不设无限队列。读取也要身份头，前端通过受保护 Blob 请求展示；重复移除返回 204。管理员没有代编辑资料入口。
+
+## 管理后台
+
+管理端和用户端共用一个 FastAPI 进程及数据库。管理接口统一在 `/api/v1/admin`，复用登录、来源和 CSRF 校验，并按接口复核权限。内置管理员拥有全部权限，运营管理智能体和查看调用，审计角色只读查看调用及审计。自定义角色可以组合普通权限点。
+
+| 接口（相对管理前缀） | 用途 |
+| --- | --- |
+| `GET/POST /roles`、`PATCH /roles/{id}`、`PUT /users/{id}/roles` | 查询角色，维护自定义角色及账号的角色关联 |
+| `GET /audit-events` | 按操作者、动作和目标查询成功的管理变更 |
+| `GET /agents`、`PATCH /agents/{agent_id}` | 查询目录及注册状态，设置全局启停 |
+| `GET /monitoring/overview`、`GET /monitoring/invocations`、`GET /monitoring/invocations/{id}` | 查询调用统计、明细和父子关联 |
+| `GET /user-sync/source`、`GET/POST /user-sync/batches` | 查看来源和批次，生成同步预览 |
+| `GET /user-sync/batches/{id}`、`GET /user-sync/batches/{id}/items`、`POST /user-sync/batches/{id}/apply` | 查看差异、确认离职停用及冲突绑定、原子应用 |
+
+调用监控从 v5 启动后记录可关联的元数据。成功率只计成功和失败，取消和中断单列。请求由会话提交处和运行时分别检查启停，已获准执行的调用继续收尾。管理员查看调用元数据的权限独立于用户会话、附件和报告的所有权。
+
+同步服务接受注入的 `DirectorySource`。当前默认来源为空，部署页显示“待接入”。接入实现须提供完整快照及稳定人员 ID，明确离职和缺失的区别。预览在 30 分钟内可确认，应用前重新核对来源快照和本地记录。显式离职的停用与登录撤销同事务提交。同步新建账号默认停用，管理员使用临时密码流程开通。
 
 ## Markdown 导出 Word
 

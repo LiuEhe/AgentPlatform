@@ -2,7 +2,7 @@
 
 项目使用 PostgreSQL 18。数据库保存账号、登录和完整会话历史；附件与头像保存在本地目录。应用启动只检查，不自动建表或迁移。
 
-首次部署读“连接与配置”和“初始化”；日常运维读“存储与维护”；查字段时跳到[表结构](#表结构)。业务结构以 [schema_v4.sql](../backend/database/schema_v4.sql) 为准，官方记忆表由 LangGraph 库维护。
+首次部署读“连接与配置”和“初始化”。日常运维读“存储与维护”，查字段时跳到[表结构](#表结构)。业务结构以 [schema_v5.sql](../backend/database/schema_v5.sql) 为准，官方记忆表由 LangGraph 库维护。
 
 ## 连接与配置
 
@@ -21,7 +21,7 @@
 
 ## 初始化
 
-**仅用于新环境。** 当前初始化结构为 v4，已有 v4 库通过下方增量脚本增加模型记录。
+**仅用于新环境。** 当前初始化结构为 v5。已有 v4 库走下方显式升级流程。
 
 1. 在 PostgreSQL 的 `postgres` 管理库执行 [create_databases.sql](../backend/database/create_databases.sql)，创建应用库和测试库。
 2. 配置 `backend/.env`，确认 `DATABASE_URL` 指向目标应用库。
@@ -33,25 +33,27 @@ uv run python -m scripts.manage_users initialize
 
 按隐藏输入提示设置并确认管理员密码，长度 6–20 字符。完成后按[后端说明](../backend/README.md#安装与启动)启动；Windows 须保留 Selector loop 参数。
 
-推荐用管理命令完成初始化。直接执行 `schema_v4.sql` 会写入开发/测试默认管理员账号；管理命令会将其替换为现场输入的密码，且一并创建官方检查点表。
+推荐用管理命令完成初始化。直接执行 `schema_v5.sql` 会写入开发/测试默认管理员账号。管理命令会将其替换为现场输入的密码，且一并创建官方检查点表。
 
 初始化先执行官方 `setup()`，再用业务事务建表并设置密码。两步并非一个原子事务：若失败后只残留官方表，可重试；已有业务表或未知表时拒绝初始化。旧环境需另建空库，或经明确批准后重建，不能直接覆盖原数据。
 
-### 已有 v4 库增加模型记录
+### 已有 v4 库升级到 v5
 
-停止后端并备份目标应用库。在已核对的 v4 应用库执行一次 [add_run_model_id.sql](../backend/database/add_run_model_id.sql)，再用新代码启动。启动时会检查该字段。脚本可重跑，历史记录的模型 ID 为 NULL，原会话及附件保留。
+1. 记录实际部署的 Git SHA，保存旧版后端发布物、前端构建、依赖锁文件和启动配置版本。
+2. 停止业务写入和后端服务，核对目标 `DATABASE_URL`，备份整个应用数据库（含检查点）、附件根目录（含 `.staging`、`.deletions`）和头像目录。记录一致的备份点。
+3. 在 `backend/` 执行一次：
 
-### 已有 v4 库登记尽调助手
+```powershell
+uv run python -m scripts.manage_users upgrade-admin-v5
+```
 
-停后端并核对目标应用库。在获授权的已有 v4 库执行 [add_due_diligence_agent.sql](../backend/database/add_due_diligence_agent.sql)，再启动带尽调入口的应用版本。脚本只登记一项公开 Agent 目录元数据，重复执行保留同一条记录。同标识已有不同内容时回滚，由维护人员确认。新库初始化已包含该项。
+维护命令持有数据库独占锁，在单事务内执行 [v4 → v5 升级](../backend/database/upgrade_v4_to_v5.sql)。升级补齐模型字段和智能体目录缺项，保留已有目录值、账号密码、登录会话、业务记录和附件引用。内置管理员迁入系统管理员角色。应用启动不执行该命令。
 
-### 已有 v4 库登记反洗钱报告助手
-
-停后端并核对目标应用库。在获授权的已有 v4 库执行 [add_anti_money_laundering_agent.sql](../backend/database/add_anti_money_laundering_agent.sql)，再启动支持该工作区的版本。该脚本检查结构版本，只登记目录项，可重复执行。若同 ID 的名称或描述存在冲突，脚本回滚并保留原记录。新库初始化已包含此目录项。草稿、复核意见和定稿沿用会话消息归档。
+回退使用原部署版本的前后端和同一备份点的库及文件。先在隔离环境恢复并验证登录、历史、附件、头像和离线密码恢复。升级失败先检查数据库仍为 v4。若新版已接收业务写入，回退前先额外保存 v5 数据及文件，并确认备份点之后的业务写入如何处置。原始 [v4 结构](../backend/database/schema_v4.sql) 保留用于隔离演练。
 
 ### 补建官方检查点表
 
-已直接执行 `schema_v4.sql`、启动提示“检查点结构尚未初始化”时，先停后端，再在 `backend/` 执行：
+已直接执行 `schema_v5.sql`、启动提示“检查点结构尚未初始化”时，先停后端，再在 `backend/` 执行：
 
 ```powershell
 uv run python -m scripts.manage_users setup-checkpoints
@@ -72,14 +74,15 @@ uv run python -m scripts.manage_users reset-admin
 如果已有业务表但缺少 admin，不能重复 initialize。仅在确认目标库确实没有该记录、后端保持停止时，执行：
 
 ```sql
-INSERT INTO users (
-    user_id, username, display_name, password_hash,
-    role, status, must_change_password
+WITH restored_admin AS (
+    INSERT INTO users (
+        user_id, username, display_name, password_hash, status, must_change_password
+    )
+    VALUES (gen_random_uuid(), 'admin', '管理员', 'RESET_REQUIRED', 'active', true)
+    RETURNING user_id
 )
-VALUES (
-    gen_random_uuid(), 'admin', '管理员', 'RESET_REQUIRED',
-    'admin', 'active', true
-);
+INSERT INTO user_roles (user_id, role_id)
+SELECT user_id, 'system_admin' FROM restored_admin;
 ```
 
 `RESET_REQUIRED` 只是占位值，不能登录。**插入后立即运行 reset-admin 设置真实密码，再启动服务。** admin 已存在时只用密码恢复命令，不执行插入。实现见 [manage_users.py](../backend/scripts/manage_users.py)。
@@ -132,7 +135,7 @@ VALUES (
 
 ### users：用户账号
 
-保存用户资料和密码哈希。仅内置 `admin` 为管理员且必须保持启用，其他账号角色均为普通用户。
+保存用户资料和密码哈希。内置 `admin` 必须保持启用，后台角色由 `user_roles` 关联。
 
 | 字段 | 类型 | 可空 | 含义与约束 |
 | --- | --- | --- | --- |
@@ -140,7 +143,6 @@ VALUES (
 | `username` | text | 否 | 唯一用户名；3–32 位小写字母、数字或下划线，须以字母开头 |
 | `display_name` | text | 否 | 展示名称，1–50 字符 |
 | `password_hash` | text | 否 | 非空的 Argon2 密码哈希，不保存明文密码 |
-| `role` | text | 否 | 角色：`admin`（管理员）或 `user`（普通用户） |
 | `status` | text | 否 | 账号状态：`active`（启用）或 `disabled`（停用） |
 | `must_change_password` | boolean | 否 | 是否须先修改临时密码；公开注册为 false，管理员创建或重置普通用户密码时为 true |
 | `avatar_path` | text | 是 | 服务端生成的头像相对路径；非空时不能是空白字符串，不在 API 中返回 |
@@ -169,13 +171,14 @@ VALUES (
 
 ### agents：智能体元数据
 
-保存目录展示信息，预置 `conversation_assistant`（会话助手）和 `institution_review`（制度审核）。执行能力由代码注册表决定，增加数据库记录不会自动增加执行能力。
+保存目录展示信息和全局开关，预置会话助手、制度审核、尽职调查和反洗钱报告助手。代码注册和启用状态共同决定新调用是否可执行。
 
 | 字段 | 类型 | 可空 | 含义与约束 |
 | --- | --- | --- | --- |
 | `agent_id` | text | 否 | 稳定的智能体代码标识，主键 |
 | `name` | text | 否 | 展示名称 |
 | `description` | text | 否 | 智能体说明 |
+| `enabled` | boolean | 否 | 全局执行开关，初始化默认启用 |
 | `created_at` | timestamptz | 否 | 创建时间，默认 `now()` |
 | `updated_at` | timestamptz | 否 | 元数据更新时间，默认 `now()` |
 
@@ -267,6 +270,16 @@ VALUES (
 | `output_type` | text | 否 | 输出格式：`markdown`、`text` 或 `json` |
 | `output` | text | 否 | 完整输出内容 |
 
+### 后台表
+
+| 表 | 职责 |
+| --- | --- |
+| `roles`、`role_permissions`、`user_roles` | 角色、固定权限点和用户角色关联。内置管理员持有受保护的系统管理员角色 |
+| `agent_invocations` | 智能体运行时调用的入口、状态、耗时、错误码及关联 ID。会话永久删除时清理所属记录 |
+| `admin_audit_events` | 操作者、目标、动作、时间、请求 ID 和白名单变更摘要。成功审计与管理动作同事务提交 |
+| `directory_identities` | 外部来源及稳定人员 ID 到本地账号的唯一绑定 |
+| `directory_sync_batches`、`directory_sync_items` | 批次快照摘要、预览差异、候选绑定、申请人和应用结果 |
+
 ### chat_schema_version：初始化结构版本
 
 记录初始化结构版本；应用启动不读取或限制版本号，也不据此自动迁移。
@@ -274,4 +287,4 @@ VALUES (
 | 字段 | 类型 | 可空 | 含义与约束 |
 | --- | --- | --- | --- |
 | `singleton` | boolean | 否 | 主键且只能为 true，保证最多一条记录 |
-| `version` | integer | 否 | 初始化版本号，当前约束为 4，初始化写入 4 |
+| `version` | integer | 否 | 当前结构版本为 5，显式维护命令检查升级的来源版本 |

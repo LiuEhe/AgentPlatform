@@ -37,7 +37,7 @@
 
 发布验收必须实际运行 `tests/test_document_export_integration.py`，不能把缺依赖跳过算作通过。受控浏览器响应不代表后端、模型、知识库或 Word 转换已联调；原型截图与正式页面截图也须分开说明。
 
-`tests/test_user_profile_sql.py` 静态检查新环境初始化 SQL 的资料字段类型、可空性、无默认值、约束表达式及结构版本。已有 v4 库的模型记录升级见[数据库说明](../database.md#已有-v4-库增加模型记录)。部署前需用隔离库验证升级脚本。
+`tests/test_user_profile_sql.py` 静态检查新环境初始化 SQL 的资料字段。后台回归包含 v4 升级的保留数据与失败回滚、授权及审计原子性、调用监控和启停、受控来源同步。部署前在隔离库演练 [v4 升级和恢复](../database.md#已有-v4-库升级到-v5)。
 
 反洗钱报告助手的后端回归覆盖流水复算、证据约束、真实会话复核与过期草稿拒绝。持有本地五套合成案例时，在 `backend/` 设置 `RUN_AML_SAMPLE_CHECKS=1` 并运行 `uv run pytest tests/agents/anti_money_laundering/test_sample_acceptance.py`。该套件走真实附件解析、OCR、应用路由及测试库，研判模型使用可控替身。
 
