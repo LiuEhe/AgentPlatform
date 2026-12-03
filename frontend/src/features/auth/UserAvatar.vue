@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onBeforeUnmount, ref, watch } from 'vue'
 import { getAvatar } from '../../api/users'
+import { getUserAvatar } from '../../api/admin'
 import { useAuth } from './useAuth'
 const props = defineProps<{ hasAvatar: boolean; userId?: string; revision: string | number; alt: string }>()
 const auth = useAuth(), source = ref('')
@@ -11,12 +12,15 @@ function clear() {
   source.value = ''
 }
 watch([() => props.hasAvatar, () => props.userId, () => props.revision, () => auth.epoch.value, () => auth.phase.value], async () => {
-  const current = ++sequence, ticket = auth.capture()
+  const current = ++sequence
+  const ticket = props.userId ? auth.captureAdmin() : auth.capture()
   clear()
   if (!props.hasAvatar || !ticket) return
   controller = new AbortController()
   try {
-    const blob = await getAvatar(props.userId, controller.signal)
+    const blob = props.userId
+      ? await getUserAvatar(props.userId, controller.signal)
+      : await getAvatar(controller.signal)
     if (current === sequence && auth.isCurrent(ticket)) source.value = URL.createObjectURL(blob)
   } catch { /* Missing or unavailable avatars use the default initial. */ }
 }, { immediate: true })

@@ -7,6 +7,7 @@ export interface ApiErrorDetails {
 
 export interface AuthHttpHooks {
   capture(): AuthTicket | null
+  captureAdmin?(): AuthTicket | null
   isCurrent(ticket: AuthTicket): boolean
   onAuthError(error: ApiError, ticket: AuthTicket): void
 }
@@ -18,8 +19,9 @@ export function authStreamContext() {
   return { ticket, isCurrent: () => authHooks?.isCurrent(ticket) === true }
 }
 export async function apiRequest<T>(path: string, init: RequestInit = {}, mode: 'json' | 'text' | 'blob' | 'empty' = 'json',
-  policy: 'bound' | 'public-auth' | 'bootstrap' = 'bound', explicitTicket?: AuthTicket): Promise<T> {
-  const ticket = policy === 'bound' ? explicitTicket ?? authHooks?.capture() : null
+  policy: 'bound' | 'admin' | 'public-auth' | 'bootstrap' = 'bound', explicitTicket?: AuthTicket): Promise<T> {
+  const ticket = policy === 'admin' ? authHooks?.captureAdmin?.() : policy === 'bound' ? explicitTicket ?? authHooks?.capture() : null
+  if (policy === 'admin' && !ticket) throw new ApiError({ status: 403, code: 'FORBIDDEN', message: '当前账号没有管理权限。' })
   if (policy === 'bound' && !ticket) throw new ApiError({ status: 401, code: 'AUTH_REQUIRED', message: '请先登录。' })
   const headers = new Headers(init.headers)
   if (ticket) {

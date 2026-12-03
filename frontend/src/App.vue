@@ -7,14 +7,16 @@ import ThemeSwitcher from './components/ThemeSwitcher.vue'
 import AccountMenu from './features/auth/AccountMenu.vue'
 import LoginStatusPanel from './features/auth/LoginStatusPanel.vue'
 import { useAuth } from './features/auth/useAuth'
+import { hasPermission } from './features/admin/permissions'
 
 const route = useRoute()
 const auth = useAuth()
 const isAuthPage = computed(() => ['login', 'register'].includes(String(route.name)))
+const isAdmin = computed(() => Boolean(route.meta.admin))
 const identityReady = computed(() => ['authenticated', 'password-required'].includes(auth.phase.value))
 const privateAllowed = computed(() => !route.meta.private || (identityReady.value &&
   (auth.phase.value !== 'password-required' || route.name === 'password') &&
-  (!route.meta.admin || auth.user.value?.role === 'admin')))
+  (!isAdmin.value || (route.meta.permission !== undefined && hasPermission(auth.permissions.value, route.meta.permission)))))
 const isConversation = computed(() => Boolean(route.meta.conversationWorkspace))
 const showVerification = computed(() => Boolean(route.meta.private && !privateAllowed.value))
 const checkingIdentity = computed(() => ['unknown', 'checking'].includes(auth.phase.value))
@@ -23,7 +25,7 @@ const isPublic = computed(() => ['agent-home', 'agent-plaza'].includes(String(ro
 
 <template>
   <div class="app-shell" :class="{ 'conversation-shell': isConversation }">
-    <header v-if="!isConversation || showVerification" class="platform-header">
+    <header v-if="(!isConversation && !isAdmin) || showVerification" class="platform-header">
       <PlatformBrand />
       <nav v-if="!isAuthPage && !showVerification" class="site-nav" aria-label="网站导航">
         <RouterLink to="/" exact-active-class="active">首页</RouterLink>
@@ -38,7 +40,8 @@ const isPublic = computed(() => ['agent-home', 'agent-plaza'].includes(String(ro
     <main class="main-content">
       <RouterView v-slot="{ Component }">
         <div v-if="auth.user.value" :key="auth.epoch.value" v-show="route.meta.private && privateAllowed" :inert="!route.meta.private || !privateAllowed" class="route-content private-content">
-          <KeepAlive include="AgentConversationView"><component :is="Component" v-if="route.meta.private" :key="route.meta.conversationWorkspace" /></KeepAlive>
+          <KeepAlive include="AgentConversationView"><component :is="Component" v-if="route.meta.private && !isAdmin" :key="route.meta.conversationWorkspace" /></KeepAlive>
+          <component :is="Component" v-if="isAdmin && privateAllowed" />
         </div>
         <component :is="Component" v-if="!route.meta.private" />
         <LoginStatusPanel v-if="showVerification" :checking="checkingIdentity" @retry="auth.revalidate()" />

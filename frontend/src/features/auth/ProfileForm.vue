@@ -142,7 +142,7 @@ function confirmCrop(file: File) {
     <p v-if="loading" role="status">正在读取资料…</p>
     <template v-if="baseline">
       <div class="profile-identity"><div class="profile-avatar-edit"><UserAvatar class="profile-avatar" :has-avatar="baseline.has_avatar" :revision="`${baseline.updated_at}:${avatarRevision}`" :alt="baseline.display_name" /><button class="profile-avatar-button" type="button" aria-label="编辑头像" :disabled="busy || avatarUnconfirmed" @click="avatarInput?.click()"><Pencil :size="20" /></button></div>
-        <div><div class="profile-name-line"><strong>{{ baseline.display_name }}</strong><span class="badge">{{ auth.user.value?.role === 'admin' ? '管理员' : '普通用户' }}</span></div><p>user_id: {{ baseline.username }}</p></div>
+        <div><div class="profile-name-line"><strong>{{ baseline.display_name }}</strong></div><p>user_id: {{ baseline.username }}</p></div>
         <input ref="avatarInput" type="file" accept=".jpg,.jpeg,.png,.webp" hidden :disabled="busy || avatarUnconfirmed" @change="chooseAvatar">
         <button v-if="avatarUnconfirmed" class="text-button" type="button" :disabled="busy" @click="confirmAvatar">重新确认头像状态</button>
       </div>

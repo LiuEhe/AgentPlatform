@@ -72,8 +72,9 @@ function text(root) { return (root.text ?? '') + (root.children ?? []).map(text)
 async function flush() { await vue.nextTick(); await new Promise(setImmediate); await vue.nextTick() }
 function auth() {
   const epoch = vue.ref(1)
-  return { epoch, phase: vue.ref('authenticated'), user: vue.ref({ user_id: 'a', username: 'alice', display_name: 'Alice', role: 'user', has_avatar: false, updated_at: 'one' }),
-    capture: () => ({ epoch: epoch.value }), isCurrent: ticket => ticket.epoch === epoch.value,
+  const capture = () => ({ epoch: epoch.value })
+  return { epoch, phase: vue.ref('authenticated'), user: vue.ref({ user_id: 'a', username: 'alice', display_name: 'Alice', has_avatar: false, updated_at: 'one' }),
+    permissions: vue.ref([]), capture, captureAdmin: capture, isCurrent: ticket => ticket.epoch === epoch.value,
     revalidate: async () => {},
   }
 }

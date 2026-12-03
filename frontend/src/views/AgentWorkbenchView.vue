@@ -6,6 +6,7 @@ import { ApiError } from '../api/client'
 import { submitReview } from '../api/reviews'
 import ExecutionStatus from '../components/workbench/ExecutionStatus.vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
+import { useAgentAvailability } from '../features/agent-directory/useAgentAvailability'
 import ReviewReport from '../features/institution-review/ReviewReport.vue'
 import ReviewUpload from '../features/institution-review/ReviewUpload.vue'
 import type { ReviewSource, ReviewStatus, ReviewSubmission } from '../features/institution-review/types'
@@ -13,6 +14,7 @@ import type { ReviewSource, ReviewStatus, ReviewSubmission } from '../features/i
 const route = useRoute()
 const agentId = computed(() => String(route.params.agentId ?? ''))
 const isKnownAgent = computed(() => agentId.value === 'institution-review')
+const { disabled: agentDisabled, checking, refresh } = useAgentAvailability(() => isKnownAgent.value ? 'institution_review' : null)
 const status = ref<ReviewStatus>('idle')
 const statusMessage = ref('')
 const report = ref('')
@@ -28,7 +30,7 @@ function reset() {
 watch(agentId, reset)
 onBeforeUnmount(() => { controller?.abort() })
 async function runReview(submission: ReviewSubmission) {
-  if (status.value === 'submitting') return
+  if (agentDisabled.value || status.value === 'submitting') return
   stopOpen.value = false
   const request = new AbortController()
   controller = request
@@ -46,6 +48,7 @@ async function runReview(submission: ReviewSubmission) {
     if (request.signal.aborted || controller !== request) return
     status.value = 'error'
     statusMessage.value = error instanceof ApiError ? error.message : '审核未能完成，请稍后重试。'
+    if (error instanceof ApiError && error.code === 'AGENT_DISABLED') void refresh()
   } finally {
     if (controller === request) { controller = null; stopOpen.value = false }
   }
@@ -67,7 +70,11 @@ function revise() { report.value = ''; status.value = 'idle'; statusMessage.valu
     <template v-if="!report">
       <div class="page-title"><div><div class="eyebrow"><ShieldCheck :size="20" aria-hidden="true" />制度审核</div><h1>从一份草稿，开始审核。</h1><p>选择审核依据，材料准备好后再开始。</p></div><RouterLink class="button" :to="`/agents/${agentId}/flow`"><Network :size="18" aria-hidden="true" />查看审核流程</RouterLink></div>
     </template>
-    <ReviewUpload v-show="!report" :disabled="status === 'submitting'" @submit="runReview" />
+    <p v-if="agentDisabled" class="inline-note" role="status">
+      制度审核已停用。已有报告仍可下载。
+      <button class="text-button" type="button" :disabled="checking" @click="refresh">刷新状态</button>
+    </p>
+    <ReviewUpload v-show="!report" :disabled="status === 'submitting'" :unavailable="agentDisabled" @submit="runReview" />
     <div v-if="status === 'submitting'" class="review-waiting">
       <ExecutionStatus :status="status" :message="statusMessage" />
       <div class="row between"><span class="muted small">停止等待不会撤回已提交的审核。</span><button class="button button-danger" type="button" @click="stopOpen = true"><Square :size="16" aria-hidden="true" />停止等待</button></div>

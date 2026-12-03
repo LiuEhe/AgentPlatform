@@ -1,11 +1,13 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
-import { ChevronDown, KeyRound, LogOut, UserRound, UsersRound } from '@lucide/vue'
+import { ChevronDown, KeyRound, LogOut, Shield, UserRound } from '@lucide/vue'
 import { useAuth } from './useAuth'
 import UserAvatar from './UserAvatar.vue'
 import ConfirmDialog from '../../components/ConfirmDialog.vue'
+import { firstAdminPath } from '../admin/permissions'
 const auth = useAuth(), router = useRouter()
+const adminPath = computed(() => firstAdminPath(auth.permissions.value))
 const dropdown = ref<HTMLDetailsElement>(), logoutOpen = ref(false), busy = ref(false)
 function closeMenu() { if (dropdown.value) dropdown.value.open = false }
 function focusTrigger() { dropdown.value?.querySelector('summary')?.focus() }
@@ -27,10 +29,10 @@ async function logout() {
     <template v-if="auth.user.value">
       <details ref="dropdown" class="account-dropdown" @keydown.esc.stop.prevent="dismissMenu">
         <summary aria-label="打开账号菜单"><UserAvatar :has-avatar="auth.user.value.has_avatar" :revision="auth.user.value.updated_at" :alt="auth.user.value.display_name" /><span class="account-trigger-name">{{ auth.user.value.display_name }}</span><ChevronDown :size="14" aria-hidden="true" /></summary>
-        <div class="account-dropdown-panel"><div class="account-dropdown-identity"><strong>{{ auth.user.value.display_name }}</strong><small>{{ auth.user.value.username }} · {{ auth.user.value.role === 'admin' ? '管理员' : '普通用户' }}</small></div>
+        <div class="account-dropdown-panel"><div class="account-dropdown-identity"><strong>{{ auth.user.value.display_name }}</strong><small>{{ auth.user.value.username }}</small></div>
           <RouterLink to="/account" @click="closeMenu"><UserRound :size="16" aria-hidden="true" />个人资料</RouterLink>
           <RouterLink to="/account/password" @click="closeMenu"><KeyRound :size="16" aria-hidden="true" />修改密码</RouterLink>
-          <RouterLink v-if="auth.user.value.role === 'admin'" to="/admin/users" @click="closeMenu"><UsersRound :size="16" aria-hidden="true" />用户管理</RouterLink>
+          <RouterLink v-if="adminPath && auth.phase.value === 'authenticated'" :to="adminPath" @click="closeMenu"><Shield :size="16" aria-hidden="true" />管理端</RouterLink>
           <button id="account-logout-trigger" class="account-logout" type="button" @click="askLogout"><LogOut :size="16" aria-hidden="true" />退出登录</button>
         </div>
       </details>

@@ -4,7 +4,6 @@ export interface UserView {
   user_id: string
   username: string
   display_name: string
-  role: 'admin' | 'user'
   status: 'active' | 'disabled'
   must_change_password: boolean
   has_avatar: boolean
@@ -21,10 +20,10 @@ export interface UserProfile extends UserView {
   bio: string | null
 }
 export type ProfilePatch = Partial<Pick<UserProfile, 'display_name' | 'email' | 'gender' | 'birthday' | 'phone_number' | 'address' | 'bio'>>
-export interface AuthView { user: UserView; auth_session_id: string; csrf_token: string; expires_at: string }
+export interface AuthView { user: UserView; permissions: string[]; auth_session_id: string; csrf_token: string; expires_at: string }
 export interface LoginInput { username: string; password: string }
 export interface RegisterInput extends LoginInput { display_name: string }
-export interface AuthTicket { epoch: number; userId: string; authSessionId: string; csrfToken: string }
+export interface AuthTicket { epoch: number; userId: string; authSessionId: string; csrfToken: string; accessVersion?: number }
 export type AuthInvalidation = 'logout' | 'expired' | 'password-required' | 'context-changed'
 export type AuthPhase = 'unknown' | 'checking' | 'authenticated' | 'password-required' | 'anonymous' | 'logout-pending' | 'unconfirmed'
 export interface AuthApi {
@@ -36,6 +35,7 @@ export interface AuthApi {
 export interface AuthController {
   phase: Readonly<Ref<AuthPhase>>
   user: Readonly<Ref<UserView | null>>
+  permissions: Readonly<Ref<readonly string[]>>
   epoch: Readonly<Ref<number>>
   storageAvailable: Readonly<Ref<boolean>>
   bootstrap(): Promise<void>
@@ -44,6 +44,7 @@ export interface AuthController {
   logout(): Promise<void>
   invalidate(reason: AuthInvalidation): void
   capture(): AuthTicket | null
+  captureAdmin(): AuthTicket | null
   isCurrent(ticket: AuthTicket): boolean
   registerCleanup(fn: () => void): () => void
   dispose(): void

@@ -27,13 +27,17 @@ defineProps<{ agent: DirectoryAgent }>()
       </div>
     </div>
     <div class="directory-card-copy">
-      <div class="directory-card-heading"><h2>{{ agent.name }}</h2><span v-if="agent.kind" class="directory-card-kind">{{ agent.kind }}</span></div>
+      <div class="directory-card-heading">
+        <h2>{{ agent.name }}</h2>
+        <span v-if="agent.enabled === false" class="directory-card-kind">已停用</span>
+        <span v-else-if="agent.kind" class="directory-card-kind">{{ agent.kind }}</span>
+      </div>
       <p>{{ agent.description }}</p>
       <ul v-if="agent.tags.length" class="directory-capabilities" aria-label="主要能力">
         <li v-for="tag in agent.tags" :key="tag">{{ tag }}</li>
       </ul>
       <span class="directory-card-action" :class="{ 'directory-card-unavailable': !agent.to }">
-        {{ agent.action }}<ArrowUpRight v-if="agent.to" :size="16" aria-hidden="true" />
+        {{ agent.enabled === false && agent.to ? '打开工作区' : agent.action }}<ArrowUpRight v-if="agent.to" :size="16" aria-hidden="true" />
       </span>
     </div>
   </component>

@@ -1,7 +1,7 @@
 import { apiRequest } from './client'
 import type { AgentGraph } from '../features/institution-review/types'
 
-export interface AgentMetadata { agent_id: string; name: string; description: string }
+export interface AgentMetadata { agent_id: string; name: string; description: string; enabled: boolean }
 
 export async function listAgents() {
   const signal = AbortSignal.timeout(10_000)

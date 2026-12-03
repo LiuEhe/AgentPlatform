@@ -8,6 +8,8 @@ const SIGNAL = 'agent-platform-identity-signal'
 const privateConversationKeys = ['agent-platform-session', 'agent-platform-session-pending-id', 'agent-platform-session-deletions']
 export function createAuthController(api: AuthApi): AuthController {
   const phase = ref<AuthPhase>('unknown'), user = ref<UserView | null>(null), epoch = ref(0)
+  const permissions = ref<string[]>([])
+  let accessVersion = 0
   const storageAvailable = ref(true)
   let context: AuthView | null = null, operation = 0, pendingLogout: AuthTicket | null = null
   let lock: string | null = null
@@ -15,7 +17,10 @@ export function createAuthController(api: AuthApi): AuthController {
   let expiryTimer: ReturnType<typeof setTimeout> | undefined
   const cleanups = new Set<() => void>()
   const listeners: (() => void)[] = []
-  function cloak() { if (typeof document !== 'undefined') document.documentElement?.classList.add('identity-unconfirmed') }
+  function cloak() {
+    accessVersion++
+    if (typeof document !== 'undefined') document.documentElement?.classList.add('identity-unconfirmed')
+  }
   function reveal() { void nextTick(() => {
     if (['authenticated', 'password-required', 'anonymous'].includes(phase.value) && typeof document !== 'undefined') document.documentElement?.classList.remove('identity-unconfirmed')
   }) }
@@ -36,14 +41,21 @@ export function createAuthController(api: AuthApi): AuthController {
       }
       for (const key of privateConversationKeys) sessionStorage.removeItem(key)
     })
-    context = null; user.value = null
+    context = null; user.value = null; permissions.value = []
   }
   function capture(): AuthTicket | null {
     if (!context || !['authenticated', 'password-required'].includes(phase.value)) return null
     return { epoch: epoch.value, userId: context.user.user_id, authSessionId: context.auth_session_id, csrfToken: context.csrf_token }
   }
+  function captureAdmin(): AuthTicket | null {
+    const ticket = capture()
+    return ticket && phase.value === 'authenticated' && permissions.value.length
+      ? { ...ticket, accessVersion }
+      : null
+  }
   function isCurrent(ticket: AuthTicket) {
     return ticket.epoch === epoch.value && context?.user.user_id === ticket.userId && context?.auth_session_id === ticket.authSessionId
+      && (ticket.accessVersion === undefined || (phase.value === 'authenticated' && ticket.accessVersion === accessVersion))
   }
   function broadcast() {
     storage(() => { if (typeof localStorage !== 'undefined') localStorage.setItem(SIGNAL, crypto.randomUUID()) })
@@ -56,7 +68,7 @@ export function createAuthController(api: AuthApi): AuthController {
   function accept(next: AuthView) {
     if (!context) clearPrivate(initialRestore ? next.user.user_id : undefined)
     else if (context.user.user_id !== next.user.user_id || context.auth_session_id !== next.auth_session_id) clearPrivate()
-    context = next; user.value = next.user
+    context = next; user.value = next.user; permissions.value = next.permissions
     phase.value = next.user.must_change_password ? 'password-required' : 'authenticated'
     clearTimeout(expiryTimer)
     expiryTimer = setTimeout(() => invalidate('expired'), Math.max(0, Date.parse(next.expires_at) - Date.now()))
@@ -148,8 +160,8 @@ export function createAuthController(api: AuthApi): AuthController {
     window.addEventListener('pagehide', pagehide); window.addEventListener('pageshow', pageshow)
     listeners.push(() => { window.removeEventListener('storage', changed); document.removeEventListener('visibilitychange', hidden); window.removeEventListener('pagehide', pagehide); window.removeEventListener('pageshow', pageshow) })
   }
-  return { phase: readonly(phase), user: readonly(user), epoch: readonly(epoch), storageAvailable: readonly(storageAvailable),
-    capture, isCurrent, login, logout, bootstrap: revalidate, revalidate, invalidate,
+  return { phase: readonly(phase), user: readonly(user), permissions: readonly(permissions), epoch: readonly(epoch), storageAvailable: readonly(storageAvailable),
+    capture, captureAdmin, isCurrent, login, logout, bootstrap: revalidate, revalidate, invalidate,
     registerCleanup(fn) { cleanups.add(fn); return () => cleanups.delete(fn) },
     dispose() { clearTimeout(expiryTimer); listeners.forEach(fn => fn()); cleanups.clear() } }
 }

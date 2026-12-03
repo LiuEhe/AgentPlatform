@@ -2,7 +2,26 @@ import assert from 'node:assert/strict'
 import { test } from 'vitest'
 import { createAuthController } from '../../../src/features/auth/useAuth'
 
-const view = (id='a', sid='one') => ({user:{user_id:id,username:id,must_change_password:false},auth_session_id:sid,csrf_token:'secret',expires_at:new Date(Date.now()+10000).toISOString()})
+const view = (id='a', sid='one') => ({user:{user_id:id,username:id,must_change_password:false},permissions:[],auth_session_id:sid,csrf_token:'secret',expires_at:new Date(Date.now()+10000).toISOString()})
+
+test('revalidation revokes old admin requests without invalidating the same user session', async () => {
+  let current = { ...view(), permissions: ['users.manage'] }
+  const auth = createAuthController({ me: async () => current })
+  try {
+    await auth.bootstrap()
+    assert.deepEqual(auth.permissions.value, ['users.manage'])
+    const generalTicket = auth.capture()
+    const adminTicket = auth.captureAdmin()
+    current = view()
+    const pending = auth.revalidate()
+    assert.equal(auth.isCurrent(adminTicket), false)
+    await pending
+    assert.deepEqual(auth.permissions.value, [])
+    assert.equal(auth.captureAdmin(), null)
+    assert.equal(auth.isCurrent(generalTicket), true)
+    assert.equal(auth.isCurrent(adminTicket), false)
+  } finally { auth.dispose() }
+})
 test('first verified bootstrap preserves only that users scoped refresh pointers', async () => {
   const previous = global.sessionStorage
   const storage = { 'agent-platform-session:a': 'owned-session',

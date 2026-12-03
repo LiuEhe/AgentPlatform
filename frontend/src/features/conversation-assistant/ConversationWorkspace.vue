@@ -27,7 +27,8 @@ import { AML_CONVERSATION_WORKSPACE, CONVERSATION_FILE_LIMIT, isTerminal } from 
 
 import type { ConversationWorkspaceProfile } from './workspaceProfiles'
 
-const props = defineProps<{ profile: ConversationWorkspaceProfile }>()
+const props = defineProps<{ profile: ConversationWorkspaceProfile; agentDisabled?: boolean; checkingAvailability?: boolean }>()
+defineEmits<{ refreshAvailability: [] }>()
 const { sessionId, sessions, messages, files, selectedFileIds, draft, workspaceDraft, activeRun, streamingText, busy,
   initializing, uploading, error, retryable, initialize, send, upload, stop, newSession,
   selectedModelId, modelSelectionLocked,
@@ -157,14 +158,14 @@ function addMaterial(id: string) {
   uploadError.value = ''
 }
 function submitScope(content: string) {
-  if (busy.value || !sessionId.value || modelSelectionLocked.value) return
+  if (props.agentDisabled || busy.value || !sessionId.value || modelSelectionLocked.value) return
   if (pane.value !== 'supplement') pane.value = 'scope'
   submittedScope = content
   draft.value = content
   void send()
 }
 function submitAml(content: string) {
-  if (busy.value || !sessionId.value || modelSelectionLocked.value) return
+  if (props.agentDisabled || busy.value || !sessionId.value || modelSelectionLocked.value) return
   draft.value = content
   void send()
 }
@@ -220,6 +221,10 @@ async function confirmDeletion() {
             <AccountMenu />
           </div>
       </header>
+      <p v-if="agentDisabled" class="inline-note" role="status">
+        此智能体已停用。你仍可查看历史和已有报告。
+        <button type="button" class="text-button" :disabled="checkingAvailability" @click="$emit('refreshAvailability')">刷新状态</button>
+      </p>
       <AmlReviewWorkspace v-if="aml" :key="sessionId ?? 'new'" :messages="messages" :files="files"
         :selected-ids="selectedFileIds" :loading="initializing" :processing="canStop" :uploading="uploading"
         :controls-disabled="busy || modelSelectionLocked" @preview="previewFile = $event"
@@ -230,7 +235,7 @@ async function confirmDeletion() {
         </template>
         <template #controls>
           <AmlConversationTools v-model:draft="draft" v-model:selected-ids="selectedFileIds" :messages="messages" :files="files"
-            :disabled="!sessionId || busy || modelSelectionLocked" :can-stop="canStop" :upload-error="uploadError"
+            :disabled="agentDisabled || !sessionId || busy || modelSelectionLocked" :can-stop="canStop" :upload-error="uploadError"
             @add-material="addMaterial" @submit="submitAml" @attach="fileInput?.click()" @stop="stop" @preview="previewFile = $event">
             <template #model><ModelSelector v-model="selectedModelId" custom :disabled="busy || modelSelectionLocked" /></template>
           </AmlConversationTools>
@@ -251,7 +256,7 @@ async function confirmDeletion() {
         <template v-else-if="!showScope">
           <div class="dialogue-heading"><h1>{{ profile.name }}</h1><span class="muted small">已加载 {{ messages.length }} 条消息</span></div>
           <ConversationMessages :assistant-name="profile.name" :assistant-icon="chatProfile.icon" :session-id="sessionId" :earlier="hasEarlierMessages" :loading-earlier="loadingEarlier" @load-earlier="loadEarlierMessages" :messages="messages" :files="files" :busy="busy && !initializing && !uploading" :stage="activeRun?.stage ?? ''" :streaming-text="streamingText" :diligence="diligence"
-            :supplement-message-id="followup?.message.message_id" :supplement-reason="followup?.reason" :supplement-disabled="busy || modelSelectionLocked"
+            :supplement-message-id="followup?.message.message_id" :supplement-reason="followup?.reason" :supplement-disabled="agentDisabled || busy || modelSelectionLocked"
             @supplement="openSupplement" @preview="previewFile = $event" @open-report="openReport" />
         </template>
         <div class="input-dock">
@@ -264,7 +269,7 @@ async function confirmDeletion() {
             <div ref="supplementForm">
               <DueDiligenceForm :key="`${sessionId ?? 'empty'}:${pane === 'supplement'}`" v-model:scope="workspaceDraft" v-model:selected-ids="selectedFileIds"
                 :files="files" :uploading="uploading" :supplement="pane === 'supplement'" :supplement-reason="supplementReason"
-                :disabled="busy || !sessionId || modelSelectionLocked" :can-stop="canStop" :upload-error="uploadError"
+                :disabled="agentDisabled || busy || !sessionId || modelSelectionLocked" :can-stop="canStop" :upload-error="uploadError"
                 @preview="previewFile = $event" @submit="submitScope" @attach="fileInput?.click()" @stop="stop" @example="fillScopeExample">
                 <template #materials>
                   <details v-if="availableMaterials.length" class="diligence-library">
@@ -277,7 +282,7 @@ async function confirmDeletion() {
               </DueDiligenceForm>
             </div>
           </template>
-          <ConversationComposer v-else-if="!report" v-model="draft" :placeholder="sessionId ? chatProfile.composerPlaceholder : chatProfile.disabledPlaceholder" :disabled="busy || !sessionId || (diligence && modelSelectionLocked)" :has-attachments="selectedFileIds.length > 0"
+          <ConversationComposer v-else-if="!report" v-model="draft" :placeholder="sessionId ? chatProfile.composerPlaceholder : chatProfile.disabledPlaceholder" :disabled="agentDisabled || busy || !sessionId || (diligence && modelSelectionLocked)" :has-attachments="selectedFileIds.length > 0"
             :can-stop="canStop"
             @send="send" @attach="fileInput?.click()" @stop="stop">
             <p v-if="diligence && uploadError" class="field-error" role="alert">{{ uploadError }}</p>

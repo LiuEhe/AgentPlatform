@@ -1,4 +1,5 @@
 import { createRouter, createWebHistory } from 'vue-router'
+import { adminRoute } from './adminRoutes'
 import AgentHomeView from '../views/AgentHomeView.vue'
 import AgentPlazaView from '../views/AgentPlazaView.vue'
 import AgentWorkbenchView from '../views/AgentWorkbenchView.vue'
@@ -8,14 +9,15 @@ import LoginView from '../views/LoginView.vue'
 import RegisterView from '../views/RegisterView.vue'
 import AccountView from '../views/AccountView.vue'
 import PasswordView from '../views/PasswordView.vue'
-import UserManagementView from '../views/UserManagementView.vue'
 import type { AuthController } from '../features/auth/types'
+import { firstAdminPath, hasPermission, type AdminPermission } from '../features/admin/permissions'
 import { AML_CONVERSATION_WORKSPACE, DEFAULT_CONVERSATION_WORKSPACE } from '../features/conversation-assistant/types'
 import type { ConversationWorkspaceId } from '../features/conversation-assistant/types'
 
 declare module 'vue-router' {
   interface RouteMeta {
     conversationWorkspace?: ConversationWorkspaceId
+    permission?: AdminPermission
   }
 }
 
@@ -26,7 +28,7 @@ export const router = createRouter({
     { path: '/register', name: 'register', component: RegisterView },
     { path: '/account', name: 'account', component: AccountView, meta: { private: true } },
     { path: '/account/password', name: 'password', component: PasswordView, meta: { private: true } },
-    { path: '/admin/users', name: 'users', component: UserManagementView, meta: { private: true, admin: true } },
+    adminRoute,
     {
       path: '/',
       name: 'agent-home',
@@ -83,7 +85,9 @@ export function installAuthRouting(auth: AuthController) {
     if (['unconfirmed', 'checking'].includes(auth.phase.value)) return true
     if (!auth.user.value) return { name: 'login', replace: true }
     if (auth.phase.value === 'password-required' && to.name !== 'password') return { name: 'password', replace: true }
-    if (to.meta.admin && auth.user.value.role !== 'admin') return { name: 'account', replace: true }
+    if (to.meta.admin && (!to.meta.permission || !hasPermission(auth.permissions.value, to.meta.permission))) {
+      return { path: firstAdminPath(auth.permissions.value) ?? '/account', replace: true }
+    }
     return true
   })
 }

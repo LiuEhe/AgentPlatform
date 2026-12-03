@@ -1,4 +1,4 @@
 <script setup lang="ts">
-import UserManagement from '../features/auth/UserManagement.vue'
+import UserManagement from '../../features/admin/UserManagement.vue'
 </script>
 <template><UserManagement /></template>

@@ -13,18 +13,26 @@ import { router, installAuthRouting } from './router'
 import { authKey, createAuthController } from './features/auth/useAuth'
 import { authApi } from './api/auth'
 import { installAuthHooks } from './api/client'
+import { firstAdminPath, hasPermission } from './features/admin/permissions'
 
 const auth = createAuthController(authApi)
-installAuthHooks({ capture: auth.capture, isCurrent: auth.isCurrent, onAuthError(error) {
+installAuthHooks({ capture: auth.capture, captureAdmin: auth.captureAdmin, isCurrent: auth.isCurrent, onAuthError(error, ticket) {
   if (error.status === 401) auth.invalidate('expired')
   else if (error.code === 'AUTH_CONTEXT_CHANGED') auth.invalidate('context-changed')
   else if (error.code === 'PASSWORD_CHANGE_REQUIRED') { auth.invalidate('password-required'); void auth.revalidate() }
   else if (error.code === 'STORAGE_UNAVAILABLE') void auth.revalidate()
+  else if (error.code === 'FORBIDDEN' && ticket.accessVersion !== undefined) void auth.revalidate()
 } })
 installAuthRouting(auth)
-watch(auth.phase, phase => {
-  if (!router.currentRoute.value.meta.private) return
+watch([auth.phase, router.currentRoute], ([phase, route]) => {
+  if (!route.meta.private) return
   if (['anonymous', 'logout-pending'].includes(phase)) void router.replace('/login')
-  else if (phase === 'password-required' && router.currentRoute.value.name !== 'password') void router.replace('/account/password')
+  else if (phase === 'password-required' && route.name !== 'password') void router.replace('/account/password')
+  else if (phase === 'authenticated' && route.meta.admin) {
+    const permission = route.meta.permission
+    if (!permission || !hasPermission(auth.permissions.value, permission)) {
+      void router.replace(firstAdminPath(auth.permissions.value) ?? '/account')
+    }
+  }
 })
 createApp(App).provide(authKey, auth).use(router).mount('#app')

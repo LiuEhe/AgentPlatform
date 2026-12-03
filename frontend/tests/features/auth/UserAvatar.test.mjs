@@ -7,6 +7,7 @@ import UserAvatar from '../../../src/features/auth/UserAvatar.vue'
 
 vi.mock('../../../src/features/auth/useAuth', async original => ({ ...await original(), useAuth: mocked('./useAuth', 'useAuth') }))
 vi.mock('../../../src/api/users', async original => ({ ...await original(), getAvatar: mocked('../../api/users', 'getAvatar') }))
+vi.mock('../../../src/api/admin', async original => ({ ...await original(), getUserAvatar: mocked('../../api/admin', 'getUserAvatar') }))
 
 test('late avatar does not replace new target and urls are revoked', async () => {
   const previousCreate = URL.createObjectURL, previousRevoke = URL.revokeObjectURL
@@ -14,7 +15,7 @@ test('late avatar does not replace new target and urls are revoked', async () =>
   URL.createObjectURL = blob => 'blob:' + blob.id
   URL.revokeObjectURL = url => revoked.push(url)
   const props = vue.reactive({ hasAvatar: true, userId: 'a', revision: 1, alt: 'Alice' })
-  const f = mount(UserAvatar, { '../../api/users': { getAvatar: id => new Promise(resolve => requests.push({ id, resolve })) },
+  const f = mount(UserAvatar, { '../../api/admin': { getUserAvatar: id => new Promise(resolve => requests.push({ id, resolve })) },
     './useAuth': { useAuth: () => identity } }, props)
   try {
     await flush()
@@ -39,7 +40,7 @@ test('late avatar does not replace new target and urls are revoked', async () =>
 })
 test('avatar reloads after real auth checking becomes authenticated with same epoch', async () => {
   let release, reads = 0, calls = 0
-  const view = () => ({ user: { user_id: 'a', has_avatar: true }, auth_session_id: 'one', csrf_token: 'csrf', expires_at: new Date(Date.now() + 60000).toISOString() })
+  const view = () => ({ user: { user_id: 'a', has_avatar: true }, permissions: [], auth_session_id: 'one', csrf_token: 'csrf', expires_at: new Date(Date.now() + 60000).toISOString() })
   const identity = createAuthController({ me: async () => ++reads === 1 ? view() : new Promise(resolve => { release = resolve }) })
   await identity.bootstrap()
   const create = URL.createObjectURL, revoke = URL.revokeObjectURL

@@ -5,7 +5,7 @@ import ModelSelector from '../../components/workbench/ModelSelector.vue'
 import ReviewFileInput from './ReviewFileInput.vue'
 import type { ReviewMode, ReviewSubmission } from './types'
 
-const props = defineProps<{ disabled?: boolean }>()
+const props = defineProps<{ disabled?: boolean; unavailable?: boolean }>()
 const emit = defineEmits<{ submit: [submission: ReviewSubmission] }>()
 type Role = 'draft' | 'standard'
 const mode = ref<ReviewMode>('standard_document')
@@ -23,7 +23,7 @@ function select(role: Role, file: File | null) {
     ? '目前只支持 .docx 格式。' : file.size === 0 ? '这个文件没有内容，请选择其他文件。' : ''
 }
 function submit() {
-  if (props.disabled || !ready.value || !selectedFiles.value.draft) return
+  if (props.disabled || props.unavailable || !ready.value || !selectedFiles.value.draft) return
   const file = selectedFiles.value.draft
   const model = modelId.value ? { model_id: modelId.value } : {}
   if (mode.value === 'standard_document' && selectedFiles.value.standard) {
@@ -60,7 +60,7 @@ function submit() {
       </fieldset>
       <div class="form-actions">
         <label class="row small">执行模型 <ModelSelector v-model="modelId" review :disabled="disabled" /></label>
-        <button class="button button-primary" type="button" :disabled="!ready || disabled" @click="submit">{{ disabled ? '正在审核…' : ready ? '开始审核' : missing }}</button>
+        <button class="button button-primary" type="button" :disabled="!ready || disabled || unavailable" @click="submit">{{ unavailable ? '已停用' : disabled ? '正在审核…' : ready ? '开始审核' : missing }}</button>
       </div>
     </div>
     <aside class="review-summary">
