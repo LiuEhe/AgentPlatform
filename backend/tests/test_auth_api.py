@@ -43,15 +43,81 @@ def test_open_registration_login_and_server_side_logout(auth_client):
     }, headers=ORIGIN)
     assert response.status_code == 201, response.text
     assert response.json()["username"] == "alice"
-    assert response.json()["role"] == "user"
+    assert "role" not in response.json()
     assert not response.json()["must_change_password"]
     assert "set-cookie" not in response.headers
     assert client.get("/api/v1/auth/me").status_code == 401
-    login(client, "alice")
+    assert login(client, "alice")["permissions"] == []
     assert client.get("/api/v1/auth/me").json()["user"]["username"] == "alice"
     response = client.post("/api/v1/auth/logout")
     assert response.status_code == 204 and "set-cookie" not in response.headers
     assert client.get("/api/v1/auth/me").status_code == 401
+
+
+def test_admin_roles_control_account_access_and_are_audited(auth_client):
+    client = auth_client
+    admin = login(client)
+    assert set(admin["permissions"]) == {
+        "monitoring.read", "agents.read", "agents.manage", "users.read", "users.manage",
+        "sync.read", "sync.manage", "roles.manage", "audit.read",
+    }
+    created = client.post("/api/v1/auth/register", json={
+        "username": "alice", "display_name": "Alice", "password": PASSWORD,
+    })
+    assert created.status_code == 201, created.text
+    alice_id = created.json()["user_id"]
+    roles = {role["role_id"]: role for role in client.get("/api/v1/admin/roles").json()["items"]}
+    assert roles["system_admin"]["protected"]
+    protected = client.patch("/api/v1/admin/roles/system_admin", json={"name": "Other"})
+    assert protected.status_code == 409
+    reserved = client.post("/api/v1/admin/roles", json={
+        "name": "Unauthorized", "permissions": ["roles.manage"],
+    })
+    assert reserved.status_code == 422
+    role = client.post("/api/v1/admin/roles", json={
+        "name": "User management", "permissions": ["users.manage"],
+    })
+    assert role.status_code == 201, role.text
+    role_id = role.json()["role_id"]
+    assigned = client.put(f"/api/v1/admin/users/{alice_id}/roles", json={"role_ids": [role_id]})
+    assert assigned.status_code == 200, assigned.text
+    assert assigned.json()["role_ids"] == [role_id]
+    assert assigned.json()["source_key"] is None
+    admin_cookies = dict(client.cookies)
+    admin_headers = dict(client.headers)
+    client.cookies.clear()
+    assert login(client, "alice")["permissions"] == ["users.manage", "users.read"]
+    assert client.get("/api/v1/admin/users").status_code == 200
+    assert client.get("/api/v1/admin/roles").status_code == 200
+    assert client.post("/api/v1/admin/roles", json={
+        "name": "Forbidden", "permissions": ["users.read"],
+    }).status_code == 403
+    assert client.patch(
+        f"/api/v1/admin/users/{alice_id}", json={"status": "disabled"},
+    ).status_code == 403
+    assert client.post(f"/api/v1/admin/users/{alice_id}/password-reset", json={
+        "temporary_password": PASSWORD + "-new",
+    }).status_code == 403
+    assert client.get("/api/v1/admin/audit-events").status_code == 403
+    alice_cookies = dict(client.cookies)
+    alice_headers = dict(client.headers)
+    client.cookies.clear()
+    client.cookies.update(admin_cookies)
+    client.headers.update(admin_headers)
+    edited = client.patch(f"/api/v1/admin/roles/{role_id}", json={"permissions": []})
+    assert edited.status_code == 200, edited.text
+    events = client.get("/api/v1/admin/audit-events", params={"action": "users.roles"}).json()
+    assert len(events["items"]) == 1
+    event = events["items"][0]
+    assert event["actor_user_id"] == admin["user"]["user_id"]
+    assert event["target_id"] == alice_id
+    assert event["request_id"] == assigned.headers["X-Request-ID"]
+    assert event["changes"] == {"before": {"role_ids": []}, "after": {"role_ids": [role_id]}}
+    client.cookies.clear()
+    client.cookies.update(alice_cookies)
+    client.headers.update(alice_headers)
+    assert client.get("/api/v1/auth/me").json()["permissions"] == []
+    assert client.get("/api/v1/admin/users").status_code == 403
 
 
 def test_auth_errors_keep_cors_headers_for_the_trusted_frontend(auth_client):

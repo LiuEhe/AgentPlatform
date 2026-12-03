@@ -65,7 +65,8 @@ async def payload(request, model):
 
 def auth_view(context):
     return {"user": context.user, "auth_session_id": str(context.auth_session_id),
-            "csrf_token": context.csrf_token, "expires_at": context.expires_at}
+            "csrf_token": context.csrf_token, "expires_at": context.expires_at,
+            "permissions": context.permissions}
 
 
 def source_ip(request):
@@ -147,8 +148,6 @@ def install_auth_guard(app):
                         prefix + "/auth/me", prefix + "/auth/password", prefix + "/auth/logout",
                     }:
                         raise AppError("PASSWORD_CHANGE_REQUIRED", "请先修改临时密码", 403)
-                    if path.startswith(prefix + "/admin/") and current.user.role != "admin":
-                        raise AppError("FORBIDDEN", "没有管理用户的权限", 403)
                     session_prefix = prefix + "/sessions/"
                     if path.startswith(session_prefix):
                         session_id = path[len(session_prefix):].split("/", 1)[0]

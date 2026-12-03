@@ -9,6 +9,11 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.agents import build_agent_registry
+from app.api.admin.access import router as admin_access_router
+from app.api.admin.agents import router as admin_agents_router
+from app.api.admin.monitoring import router as admin_monitoring_router
+from app.api.admin.sync import router as admin_sync_router
+from app.api.admin.users import router as admin_users_router
 from app.api.agents import router as agents_router
 from app.api.auth import install_auth_guard
 from app.api.auth import router as auth_router
@@ -24,6 +29,7 @@ from app.core.config import Settings, get_settings
 from app.core.errors import AppError, install_error_handlers
 from app.core.logging import configure_logging, install_request_logging, maintain_log_files
 from app.core.observability import NullObserver
+from app.infrastructure.agent_operations_store import AgentOperationsStore
 from app.infrastructure.conversation.active_runs import ActiveRunRegistry
 from app.infrastructure.conversation.checkpoints import CheckpointResources
 from app.infrastructure.conversation.postgres_store import PostgresConversationStore
@@ -31,6 +37,7 @@ from app.infrastructure.database import Database
 from app.infrastructure.documents.local_file_store import LocalFileStore
 from app.infrastructure.identity.auth_limits import AuthAttemptLimiter
 from app.infrastructure.identity.avatar_store import AvatarStore
+from app.infrastructure.identity.directory_sync_store import DirectorySyncStore
 from app.infrastructure.identity.passwords import PasswordHasher
 from app.infrastructure.identity.postgres_store import IdentityStore
 from app.infrastructure.langfuse.client import create_observer, shutdown_observer
@@ -40,6 +47,10 @@ from app.infrastructure.pandoc import PandocRunner
 from app.infrastructure.ragflow.client import RagFlowClient
 from app.nodes.llm.prompts import PromptResolver
 from app.runtime.agent_runtime import AgentRegistry, AgentRuntime
+from app.services.admin.access_service import AdminAccessService
+from app.services.admin.agent_service import AdminAgentService
+from app.services.admin.monitoring_service import AdminMonitoringService
+from app.services.admin.user_sync_service import UserSyncService
 from app.services.agent_catalog_service import AgentCatalogService
 from app.services.auth_service import AuthService
 from app.services.conversation_service import ConversationService
@@ -56,6 +67,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     def clear_app_resources(app: FastAPI) -> None:
         app.state.database = None
+        app.state.identity_store = None
+        app.state.admin_access_service = None
+        app.state.agent_admin_service = None
+        app.state.monitoring_service = None
+        app.state.user_sync_service = None
         app.state.agent_runtime = None
         app.state.review_service = None
         app.state.document_export_service = None
@@ -100,12 +116,24 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             database = Database(app_settings)
             resources.push_async_callback(database.aclose)
             identities = IdentityStore(database)
+            app.state.identity_store = identities
+            app.state.admin_access_service = AdminAccessService(identities)
+            agent_operations = AgentOperationsStore(database)
+            app.state.agent_admin_service = AdminAgentService(
+                agent_operations, identities, lambda: app.state.agent_runtime,
+            )
+            app.state.monitoring_service = AdminMonitoringService(
+                agent_operations, observer_configured=app_settings.langfuse_enabled,
+            )
             passwords = PasswordHasher(
                 concurrency=app_settings.auth_hash_concurrency,
                 queue_size=app_settings.auth_hash_queue_size,
                 queue_timeout=app_settings.auth_hash_queue_timeout_seconds,
             )
             resources.push_async_callback(passwords.aclose)
+            app.state.user_sync_service = UserSyncService(
+                DirectorySyncStore(database), identities, passwords,
+            )
             auth = AuthService(app_settings, identities, passwords, AuthAttemptLimiter(
                 window=app_settings.auth_login_window_seconds,
                 ip_failures=app_settings.auth_login_ip_failures,
@@ -138,7 +166,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             workloads.push_async_callback(conversation_service.aclose)
             database.on_unavailable = conversation_service.storage_unavailable
             app.state.conversation_service = conversation_service
-            app.state.agent_catalog_service = AgentCatalogService(conversation_store.list_agents)
+            app.state.agent_catalog_service = AgentCatalogService(agent_operations.list_agents)
             export_service = DocumentExportService(app_settings, pandoc)
             resources.push_async_callback(export_service.aclose)
             app.state.document_export_service = export_service
@@ -152,6 +180,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             # 删除凭据预检先于会写入业务库的中断恢复。
             await asyncio.to_thread(files.list_deletion_intents)
             await conversation_store.recover_interrupted()
+            await agent_operations.recover_interrupted()
             await conversation_service.recover_deletions()
             await export_service.initialize()
 
@@ -193,7 +222,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 registry = AgentRegistry()
                 runtime = AgentRuntime(
                     registry, observer=observer, execution_scope_factory=execution_scope,
-                    resolve_model=resolve_model,
+                    resolve_model=resolve_model, operations=agent_operations,
                 )
                 build_agent_registry(
                     model,
@@ -237,7 +266,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         CORSMiddleware,
         allow_origins=app_settings.cors_origins,
         allow_credentials=True,
-        allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
+        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
         allow_headers=[
             "Authorization",
             "Content-Type",
@@ -250,6 +279,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     install_error_handlers(app)
     app.include_router(auth_router, prefix=app_settings.api_prefix)
     app.include_router(users_router, prefix=app_settings.api_prefix)
+    for admin_router in (
+        admin_users_router, admin_access_router, admin_agents_router,
+        admin_monitoring_router, admin_sync_router,
+    ):
+        app.include_router(admin_router, prefix=app_settings.api_prefix + "/admin")
     app.include_router(health_router)
     app.include_router(agents_router, prefix=app_settings.api_prefix)
     app.include_router(models_router, prefix=app_settings.api_prefix)

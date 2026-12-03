@@ -131,5 +131,7 @@ class UserService:
         logger.info("管理员已重置密码 | 管理员 ID=%s | 用户 ID=%s",
                     actor.user.user_id, target_user_id)
 
-    async def list_users(self, actor, *, limit=20, cursor=None):
-        return await self.store.list_users(actor, limit=limit, cursor=cursor)
+    async def list_users(self, actor, *, limit=20, cursor=None, query=None, status=None,
+                         source_key=None):
+        return await self.store.list_users(actor, limit=limit, cursor=cursor, query=query,
+                                           status=status, source_key=source_key)

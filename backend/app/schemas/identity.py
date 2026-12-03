@@ -27,7 +27,6 @@ class UserIdentity(BaseModel):
     user_id: UUID
     username: str
     display_name: str
-    role: Literal["admin", "user"]
     status: Literal["active", "disabled"]
     must_change_password: bool
     has_avatar: bool
@@ -48,6 +47,15 @@ class UserProfile(UserIdentity):
     phone_number: str | None = None
     address: str | None = None
     bio: str | None = None
+
+
+class AdminUser(UserIdentity):
+    role_ids: list[str]
+    source_key: str | None
+
+
+class AdminUserProfile(UserProfile, AdminUser):
+    pass
 
 
 @dataclass
@@ -86,6 +94,7 @@ class AuthContext:
     auth_session_id: UUID
     csrf_token: str = field(repr=False)
     expires_at: datetime
+    permissions: tuple[str, ...]
 
 
 @dataclass(frozen=True)
@@ -102,7 +111,7 @@ class HashVerification:
 
 @dataclass(frozen=True)
 class UserPage:
-    items: list[UserIdentity]
+    items: list[AdminUser]
     next_cursor: str | None
 
 

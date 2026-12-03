@@ -22,6 +22,9 @@ class FakeRuntime:
         self.output = output
         self.calls: list[tuple[str, dict[str, object]]] = []
 
+    async def require_enabled(self, agent_id: str) -> None:
+        pass
+
     async def invoke(
         self, agent_id: str, payload: dict[str, object], *, model_id: str | None,
     ) -> SimpleNamespace:

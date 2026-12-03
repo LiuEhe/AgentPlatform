@@ -8,7 +8,7 @@ from conftest import finish_success
 
 from app.infrastructure.database import Database
 
-SCHEMA = Path(__file__).parents[2] / "database/schema_v4.sql"
+SCHEMA = Path(__file__).parents[2] / "database/schema_v5.sql"
 
 
 def test_history_only_returns_supported_child_results(actor, postgres_target):
@@ -175,7 +175,7 @@ def test_delete_session_removes_all_owned_rows(actor, postgres_target, rollback)
                     ("institution_review",),
                 }
                 assert set(await conn.fetch("SELECT agent_id FROM agents")) == expected_agents
-                assert await conn.fetchval("SELECT version FROM chat_schema_version") == 4
+                assert await conn.fetchval("SELECT version FROM chat_schema_version") == 5
             assert (await store.read(actor, other)).summary.session_id == other
         finally:
             await store.database.aclose()
@@ -259,11 +259,11 @@ def test_schema_version_and_reinitialization(postgres_target):
         async with BaseDatabase.maintenance(
             Settings(_env_file=None, database_url=dsn), schema=schema
         ) as conn:
-            assert await conn.fetchval("SELECT version FROM chat_schema_version") == 4
+            assert await conn.fetchval("SELECT version FROM chat_schema_version") == 5
             with pytest.raises(AppError):
                 async with conn.transaction(write=True) as tx:
                     await tx.execute(SCHEMA.read_text(encoding="utf-8"))
-            assert await conn.fetchval("SELECT version FROM chat_schema_version") == 4
+            assert await conn.fetchval("SELECT version FROM chat_schema_version") == 5
     asyncio.run(scenario())
 
 

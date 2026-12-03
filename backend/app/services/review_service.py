@@ -99,6 +99,7 @@ class ReviewService:
             entry.id == model_id and entry.review for entry in self._settings.model_options()
         ):
             raise AppError("MODEL_SELECTION_INVALID", "所选模型不适用于制度审核，请重新选择", 422)
+        await self._runtime.require_enabled(INSTITUTION_REVIEW_AGENT_ID)
 
         log_context = f"方式={mode_label}"
         if request_id := observation_attributes.get().get("request_id"):

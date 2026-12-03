@@ -185,7 +185,8 @@ def test_exclusive_owner_and_connection_loss(actor, postgres_target):
             assert raised.value.code == "STORAGE_IN_USE"
             pid = await first.fetchval(
                 "SELECT pid FROM pg_locks WHERE locktype='advisory' AND classid=1095782471 AND "
-                "objid=1 AND granted"
+                "objid=1 AND granted AND database=(SELECT oid FROM pg_database "
+                "WHERE datname=current_database())"
             )
             try:
                 await first.execute("SELECT pg_terminate_backend($1)", pid)

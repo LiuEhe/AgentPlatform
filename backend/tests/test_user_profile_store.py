@@ -16,19 +16,28 @@ def make_store():
     now = datetime.now(UTC)
     uid, other = uuid4(), uuid4()
     row = dict(user_id=uid, username="alice", display_name="Alice", password_hash="secret",
-               role="user", status="active", must_change_password=False, avatar_path=None,
+               status="active", must_change_password=False, avatar_path=None,
                email="old@example.com", gender=None, birthday=None, phone_number=None,
                address=None, bio="old", created_at=now, updated_at=now)
     rows = {uid: row, other: {**row, "user_id": other, "username": "bob", "status": "disabled"}}
     values = {key: row[key] for key in UserIdentity.model_fields if key != "has_avatar"}
     user = UserIdentity(**values, has_avatar=False)
-    actor = AuthContext(user, uuid4(), "csrf", now + timedelta(hours=1))
+    actor = AuthContext(user, uuid4(), "csrf", now + timedelta(hours=1), ())
     calls, commit_errors = [], []
+    permissions = []
 
     class Tx:
         async def fetchrow(self, sql, *args):
             calls.append((sql, args))
+            if "FROM auth_sessions s" in sql:
+                row = rows[args[1]]
+                if row["status"] != "active":
+                    return None
+                return {**row, "auth_session_id": actor.auth_session_id,
+                        "csrf_token": actor.csrf_token, "expires_at": actor.expires_at}
             result = rows.get(args[-1] if sql.startswith("UPDATE") else args[0])
+            if result and "FROM user_roles ur" in sql:
+                return {**result, "role_ids": [], "source_key": None}
             if result and sql.startswith("UPDATE"):
                 for name, index in re.findall(r"(\w+)=\$(\d+)", sql.split(" WHERE ")[0]):
                     result[name] = args[int(index) - 1]
@@ -37,6 +46,9 @@ def make_store():
 
         async def fetchval(self, sql, *args):
             return True
+
+        async def fetch(self, sql, *args):
+            return [{"permission": permission} for permission in permissions]
 
     @asynccontextmanager
     async def transaction(**kwargs):
@@ -47,7 +59,7 @@ def make_store():
     store = object.__new__(IdentityStore)
     store.transaction = transaction
     return SimpleNamespace(store=store, actor=actor, rows=rows, other=other,
-                           calls=calls, errors=commit_errors)
+                           calls=calls, errors=commit_errors, permissions=permissions)
 
 
 def test_profile_patch_keeps_omitted_fields():
@@ -69,17 +81,17 @@ def test_profile_patch_keeps_omitted_fields():
     asyncio.run(scenario())
 
 
-def test_profile_read_requires_owner_or_admin():
+def test_profile_read_requires_owner_or_users_read():
     async def scenario():
         f = make_store()
         assert (await f.store.read_profile(f.actor)).user_id == f.actor.user.user_id
         with pytest.raises(AppError) as denied:
             await f.store.read_profile(f.actor, target_user_id=f.other)
         assert denied.value.code == "FORBIDDEN"
-        f.rows[f.actor.user.user_id]["role"] = "admin"
+        f.permissions.append("users.read")
         assert (await f.store.read_profile(f.actor, target_user_id=f.other)).status == "disabled"
         own = await f.store.read_profile(f.actor, target_user_id=f.actor.user.user_id)
-        assert own.role == "admin"
+        assert own.role_ids == [] and own.source_key is None
         with pytest.raises(AppError) as missing:
             await f.store.read_profile(f.actor, target_user_id=uuid4())
         assert missing.value.code == "USER_NOT_FOUND"

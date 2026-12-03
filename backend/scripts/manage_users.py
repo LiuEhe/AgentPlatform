@@ -31,7 +31,7 @@ async def _password(password):
         await hasher.aclose()
 
 
-async def initialize_v4(settings, password, *, schema="public"):
+async def initialize_v5(settings, password, *, schema="public"):
     _scope(settings, schema)
     encoded = await _password(password)
     async with BaseDatabase.maintenance(settings, schema=schema) as db:
@@ -46,12 +46,19 @@ async def initialize_v4(settings, password, *, schema="public"):
         finally:
             await checkpoints.aclose()
         async with db.transaction(write=True) as tx:
-            await tx.execute((SQL_ROOT / "schema_v4.sql").read_text(encoding="utf-8"))
+            await tx.execute((SQL_ROOT / "schema_v5.sql").read_text(encoding="utf-8"))
             user_id = await tx.fetchval(
                 "UPDATE users SET password_hash=$1 WHERE username='admin' RETURNING user_id",
                 encoded,
             )
     return user_id
+
+
+async def upgrade_admin_v5(settings, *, schema="public"):
+    _scope(settings, schema)
+    async with BaseDatabase.maintenance(settings, schema=schema) as db:
+        async with db.transaction(write=True) as tx:
+            await tx.execute((SQL_ROOT / "upgrade_v4_to_v5.sql").read_text(encoding="utf-8"))
 
 
 async def setup_checkpoints(settings, *, schema="public"):
@@ -83,17 +90,21 @@ async def reset_admin_password(settings, password, *, schema="public"):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("operation", choices=("initialize", "setup-checkpoints", "reset-admin"))
+    parser.add_argument(
+        "operation", choices=("initialize", "upgrade-admin-v5", "setup-checkpoints", "reset-admin"),
+    )
     args = parser.parse_args()
     settings = Settings()
     if args.operation == "setup-checkpoints":
         operation = setup_checkpoints(settings)
+    elif args.operation == "upgrade-admin-v5":
+        operation = upgrade_admin_v5(settings)
     else:
         password = getpass("管理员新密码：")
         if password != getpass("确认新密码："):
             raise SystemExit("两次密码不一致")
         operation = (
-            initialize_v4(settings, password)
+            initialize_v5(settings, password)
             if args.operation == "initialize"
             else reset_admin_password(settings, password)
         )

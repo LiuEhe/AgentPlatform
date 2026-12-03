@@ -6,6 +6,7 @@ from datetime import datetime
 from uuid import UUID, uuid4
 
 from app.core.errors import AppError
+from app.infrastructure.agent_operations_store import require_enabled_agent
 from app.infrastructure.database import BaseDatabase
 from app.infrastructure.identity.postgres_store import LIVE, IdentityStore, auth_required
 from app.schemas.conversation_session import (
@@ -139,6 +140,7 @@ class PostgresConversationStore(BaseDatabase):
             )
             if active:
                 raise AppError("CONVERSATION_BUSY", "请等待当前操作结束后再删除", 409)
+            await conn.execute("DELETE FROM agent_invocations WHERE session_id=$1", sid)
             await conn.execute("DELETE FROM message_files WHERE session_id=$1", sid)
             await conn.execute(
                 "DELETE FROM agent_calls WHERE message_id IN "
@@ -217,13 +219,6 @@ class PostgresConversationStore(BaseDatabase):
     def _file(row):
         return SessionFile(**{**dict(row), "file_id": str(row["file_id"]),
                               "session_id": str(row["session_id"])})
-
-    async def list_agents(self):
-        async with self.transaction() as conn:
-            rows = await conn.fetch(
-                "SELECT agent_id,name,description FROM agents ORDER BY agent_id"
-            )
-        return [dict(row) for row in rows]
 
     async def get_file(self, actor, session_id, file_id):
         # 与 add_file 的会话行锁同步，确认原事务结束后再判断文件是否存在。
@@ -472,6 +467,7 @@ class PostgresConversationStore(BaseDatabase):
                 ):
                     raise AppError("MESSAGE_CONFLICT", "消息标识已用于其他内容", 409)
                 return SubmissionResult(run, False)
+            await require_enabled_agent(conn, row["agent_id"], lock=True)
             if not allow_create:
                 raise AppError("CONVERSATION_BUSY", "会话执行繁忙，请稍后重试", 503)
             if await conn.fetchval(

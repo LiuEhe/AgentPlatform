@@ -2,6 +2,7 @@ import asyncio
 import os
 import sys
 from io import BytesIO
+from pathlib import Path
 from types import SimpleNamespace
 from urllib.parse import urlsplit
 from uuid import uuid4
@@ -56,11 +57,10 @@ def isolate_external_settings(monkeypatch, tmp_path):
         monkeypatch.delenv(key, raising=False)
 
 
-@pytest.fixture
-def postgres_target():
+def isolated_postgres_target(version):
     from app.core.config import Settings
     from app.infrastructure.database import BaseDatabase
-    from scripts.manage_users import initialize_v4
+    from scripts.manage_users import initialize_v5
 
     dsn = os.environ.get("TEST_DATABASE_URL")
     if not dsn or urlsplit(dsn).path != "/agent_platform_test":
@@ -71,7 +71,12 @@ def postgres_target():
     async def prepare():
         async with BaseDatabase.maintenance(settings) as db:
             await db.execute(f'CREATE SCHEMA "{schema}"')
-        await initialize_v4(settings, "test-pass123", schema=schema)
+        if version == 5:
+            await initialize_v5(settings, "test-pass123", schema=schema)
+        else:
+            async with BaseDatabase.maintenance(settings, schema=schema) as db:
+                sql = Path(__file__).resolve().parents[1] / "database/schema_v4.sql"
+                await db.execute(sql.read_text(encoding="utf-8"))
         async with BaseDatabase.maintenance(settings, schema=schema) as db:
             uid = await db.fetchval("SELECT user_id FROM users WHERE username='admin'")
             await db.execute(
@@ -85,9 +90,21 @@ def postgres_target():
             # 本次生成的随机测试schema，不清理应用/public schema。
             await db.execute(f'DROP SCHEMA "{schema}" CASCADE')
 
-    asyncio.run(prepare())
-    yield dsn, schema
-    asyncio.run(cleanup())
+    try:
+        asyncio.run(prepare())
+        yield dsn, schema
+    finally:
+        asyncio.run(cleanup())
+
+
+@pytest.fixture
+def postgres_target():
+    yield from isolated_postgres_target(5)
+
+
+@pytest.fixture
+def v4_postgres_target():
+    yield from isolated_postgres_target(4)
 
 
 @pytest.fixture
@@ -246,11 +263,13 @@ def actor(postgres_target):
     dsn, schema = postgres_target
     async def load():
         from app.core.config import Settings
-        from app.infrastructure.database import BaseDatabase
-        from app.infrastructure.identity.postgres_store import LIVE, _context
+        from app.infrastructure.database import Database
+        from app.infrastructure.identity.postgres_store import IdentityStore
 
-        async with BaseDatabase.maintenance(
-            Settings(_env_file=None, database_url=dsn), schema=schema
-        ) as db:
-            return _context(await db.fetchrow(LIVE + "AND s.token_hash=$1", bytes(32)))
+        db = Database(Settings(_env_file=None, database_url=dsn), schema=schema)
+        await db.initialize()
+        try:
+            return await IdentityStore(db).read_context(bytes(32))
+        finally:
+            await db.aclose()
     return asyncio.run(load())

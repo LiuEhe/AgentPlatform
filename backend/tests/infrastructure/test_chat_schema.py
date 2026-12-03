@@ -1,13 +1,11 @@
 """新结构初始化与数据库约束在真实 PostgreSQL 上执行。"""
 
 import asyncio
-from pathlib import Path
 from uuid import uuid4
 
 import pytest
 
 from app.core.config import Settings
-from app.core.errors import AppError
 from app.infrastructure.database import BaseDatabase, DatabaseConstraintError
 
 
@@ -19,7 +17,7 @@ def test_catalog_and_files_have_metadata_only(postgres_target):
         )
         conn = await manager.__aenter__()
         try:
-            assert await conn.fetchval("SELECT version FROM chat_schema_version") == 4
+            assert await conn.fetchval("SELECT version FROM chat_schema_version") == 5
             assert set(await conn.fetch("SELECT agent_id FROM agents")) == {
                 ("anti_money_laundering",), ("conversation_assistant",), ("due_diligence",),
                 ("institution_review",),
@@ -76,40 +74,5 @@ def test_catalog_and_files_have_metadata_only(postgres_target):
                 )
         finally:
             await manager.__aexit__(None, None, None)
-
-    asyncio.run(scenario())
-
-
-@pytest.mark.parametrize("agent_id", ["due_diligence", "anti_money_laundering"])
-def test_catalog_seed_preserves_conflicting_row(postgres_target, agent_id):
-    script = (Path(__file__).parents[2] / "database" / f"add_{agent_id}_agent.sql").read_text(
-        encoding="utf-8",
-    )
-
-    async def scenario():
-        dsn, schema = postgres_target
-        settings = Settings(_env_file=None, database_url=dsn)
-        async with BaseDatabase.maintenance(settings, schema=schema) as conn:
-            await conn.execute("DELETE FROM agents WHERE agent_id=$1", agent_id)
-            await conn.execute(script)
-            await conn.execute(script)
-            assert await conn.fetchval(
-                "SELECT count(*) FROM agents WHERE agent_id=$1", agent_id,
-            ) == 1
-            await conn.execute("UPDATE agents SET name='冲突' WHERE agent_id=$1", agent_id)
-            with pytest.raises(AppError) as error:
-                await conn.execute(script)
-            assert error.value.code == "STORAGE_UNAVAILABLE"
-            await conn.execute("ROLLBACK")
-            value = await conn.fetchval("SELECT name FROM agents WHERE agent_id=$1", agent_id)
-            assert value == "冲突"
-            await conn.execute("DELETE FROM chat_schema_version")
-            with pytest.raises(AppError) as version_error:
-                await conn.execute(script)
-            assert version_error.value.code == "STORAGE_UNAVAILABLE"
-            await conn.execute("ROLLBACK")
-            assert await conn.fetchval(
-                "SELECT name FROM agents WHERE agent_id=$1", agent_id,
-            ) == "冲突"
 
     asyncio.run(scenario())

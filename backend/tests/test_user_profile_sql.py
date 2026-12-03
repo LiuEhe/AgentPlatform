@@ -30,7 +30,7 @@ CONSTRAINTS = {
 
 
 def initializer():
-    return (SQL_ROOT / "schema_v4.sql").read_text(encoding="utf-8")
+    return (SQL_ROOT / "schema_v5.sql").read_text(encoding="utf-8")
 
 
 def without_comments(sql):
@@ -64,4 +64,4 @@ def test_initializer_constraints_do_not_depend_on_current_date():
 
 
 def test_initializer_records_current_schema_version():
-    assert "INSERT INTO chat_schema_version VALUES (true, 4);" in without_comments(initializer())
+    assert "INSERT INTO chat_schema_version VALUES (true, 5);" in without_comments(initializer())

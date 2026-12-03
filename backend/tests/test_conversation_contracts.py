@@ -63,7 +63,7 @@ def test_internal_contracts_do_not_import_http_views():
 
 
 def test_v4_has_checkpoint_pointer_without_continuation():
-    sql = Path(__file__).parents[1] / "database" / "schema_v4.sql"
+    sql = Path(__file__).parents[1] / "database" / "schema_v5.sql"
     assert sql.exists()
     text = sql.read_text(encoding="utf-8")
     assert "memory_checkpoint_id" in text and "continuation" not in text

@@ -35,7 +35,7 @@ def test_avatar_routes_require_bound_identity(tmp_path):
         assert image.headers["content-type"] == "image/png"
         assert image.headers["cache-control"] == "no-store"
         assert image.headers["x-content-type-options"] == "nosniff"
-        f.rows[f.actor.user.user_id]["role"] = "admin"
+        f.permissions.append("users.read")
         assert client.get(f"/api/v1/admin/users/{f.actor.user.user_id}/avatar").status_code == 200
         for _ in range(2):
             assert client.delete("/api/v1/users/me/avatar").status_code == 204

@@ -168,17 +168,17 @@ def test_initialize_retries_after_business_rollback(empty_postgres_schema, monke
 
         monkeypatch.setattr(manage_users, "SQL_ROOT", BrokenSQL())
         with pytest.raises(AppError):
-            await manage_users.initialize_v4(settings, "test-pass123", schema=schema)
+            await manage_users.initialize_v5(settings, "test-pass123", schema=schema)
         async with BaseDatabase.maintenance(settings, schema=schema) as db:
             assert await db.fetchval("SELECT to_regclass('checkpoints')") is not None
             assert await db.fetchval("SELECT to_regclass('failed_business')") is None
         monkeypatch.setattr(manage_users, "SQL_ROOT", original)
-        await manage_users.initialize_v4(settings, "test-pass123", schema=schema)
+        await manage_users.initialize_v5(settings, "test-pass123", schema=schema)
         async with BaseDatabase.maintenance(settings, schema=schema) as db:
-            assert await db.fetchval("SELECT version FROM chat_schema_version") == 4
+            assert await db.fetchval("SELECT version FROM chat_schema_version") == 5
             assert await db.fetchval("SELECT count(*) FROM users") == 1
         with pytest.raises(ValueError):
-            await manage_users.initialize_v4(settings, "test-pass123", schema=schema)
+            await manage_users.initialize_v5(settings, "test-pass123", schema=schema)
 
     asyncio.run(scenario())
 

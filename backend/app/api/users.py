@@ -1,9 +1,9 @@
-"""本人资料与管理员用户接口。"""
+"""本人资料与头像接口。"""
 
 import asyncio
-from uuid import UUID, uuid4
+from uuid import uuid4
 
-from fastapi import APIRouter, Query, Request
+from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, Response
 from starlette.datastructures import UploadFile
 from starlette.exceptions import HTTPException
@@ -12,12 +12,7 @@ from starlette.requests import ClientDisconnect
 
 from app.api.auth import actor, payload
 from app.core.errors import AppError
-from app.schemas.identity import (
-    CreateUserRequest,
-    ProfileRequest,
-    ResetPasswordRequest,
-    StatusRequest,
-)
+from app.schemas.identity import ProfileRequest
 
 router = APIRouter(tags=["users"])
 AVATAR_MAX_BYTES = 2_097_152
@@ -126,14 +121,9 @@ async def read_avatar(request: Request):
     return await _avatar_response(request)
 
 
-@router.get("/admin/users/{user_id}/avatar")
-async def read_user_avatar(user_id: UUID, request: Request):
-    return await _avatar_response(request, user_id)
-
-
-async def _avatar_response(request, user_id=None):
+async def _avatar_response(request):
     content = await request.app.state.user_service.read_avatar(
-        actor(request), target_user_id=user_id,
+        actor(request),
     )
     return Response(content, media_type="image/png", headers={"X-Content-Type-Options": "nosniff"})
 
@@ -153,40 +143,3 @@ async def profile(request: Request):
 @router.get("/users/me")
 async def read_profile(request: Request):
     return await request.app.state.user_service.read_profile(actor(request))
-
-
-@router.get("/admin/users/{user_id}")
-async def user_profile(user_id: UUID, request: Request):
-    return await request.app.state.user_service.read_profile(actor(request), target_user_id=user_id)
-
-
-@router.get("/admin/users")
-async def list_users(request: Request, limit: int = Query(default=20, ge=1, le=100),
-                     cursor: str | None = Query(default=None, max_length=512)):
-    page = await request.app.state.user_service.list_users(
-        actor(request), limit=limit, cursor=cursor
-    )
-    return {"items": page.items, "next_cursor": page.next_cursor}
-
-
-@router.post("/admin/users", status_code=201)
-async def create_user(request: Request):
-    data = await payload(request, CreateUserRequest)
-    return await request.app.state.user_service.create_user(
-        actor(request), data.username, data.display_name, data.temporary_password,
-    )
-
-
-@router.patch("/admin/users/{user_id}")
-async def status(user_id: UUID, request: Request):
-    data = await payload(request, StatusRequest)
-    return await request.app.state.user_service.set_status(actor(request), user_id, data.status)
-
-
-@router.post("/admin/users/{user_id}/password-reset", status_code=204)
-async def reset_password(user_id: UUID, request: Request):
-    data = await payload(request, ResetPasswordRequest)
-    await request.app.state.user_service.reset_password(
-        actor(request), user_id, data.temporary_password,
-    )
-    return Response(status_code=204)
