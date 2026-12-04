@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
+import { Bot } from '@lucide/vue'
 import { RouterLink } from 'vue-router'
 import { listAdminAgents, setAgentEnabled } from '../../api/admin'
 import ConfirmDialog from '../../components/ConfirmDialog.vue'
@@ -14,6 +15,7 @@ const canManage = computed(() => hasPermission(auth.permissions.value, 'agents.m
 const canAudit = computed(() => hasPermission(auth.permissions.value, 'audit.read'))
 const canMonitor = computed(() => hasPermission(auth.permissions.value, 'monitoring.read'))
 const agents = ref<AdminAgent[]>([])
+const enabledCount = computed(() => agents.value.filter(agent => agent.enabled).length)
 const target = ref<AdminAgent>()
 const message = ref('')
 const { busy, error, run } = useAdminTask()
@@ -46,26 +48,38 @@ onMounted(load)
       <div><h1>智能体管理</h1><p>查看部署注册和平台启停状态。</p></div>
       <button class="button" type="button" :disabled="busy || mutation.busy.value" @click="load">刷新</button>
     </div>
-    <div class="admin-panel">
-      <p v-if="message" class="admin-feedback" role="status">{{ message }}</p>
-      <p v-if="mutation.error.value" class="admin-feedback admin-feedback-error" role="alert">{{ mutation.error.value }}</p>
-      <ul class="admin-records">
-        <li v-for="agent in agents" :key="agent.agent_id" class="admin-record">
-          <div class="admin-record-main">
-            <strong>{{ agent.name }}</strong><p class="admin-record-note">{{ agent.description }}</p>
-            <p class="admin-record-note">{{ agent.agent_id }} · 更新于 {{ formatAdminTime(agent.updated_at) }}</p>
+    <p v-if="message" class="admin-feedback" role="status">{{ message }}</p>
+    <p v-if="mutation.error.value" class="admin-feedback admin-feedback-error" role="alert">{{ mutation.error.value }}</p>
+    <div v-if="agents.length" class="admin-page-stack">
+      <ul class="admin-tag-list" aria-label="智能体状态汇总">
+        <li class="admin-badge">全部 {{ agents.length }}</li>
+        <li class="admin-badge" data-tone="success">已启用 {{ enabledCount }}</li>
+        <li class="admin-badge">已停用 {{ agents.length - enabledCount }}</li>
+      </ul>
+      <ul class="admin-card-grid">
+        <li v-for="agent in agents" :key="agent.agent_id" class="admin-panel">
+          <div class="admin-card-heading">
+            <span class="admin-card-icon"><Bot :size="21" aria-hidden="true" /></span>
+            <div><h2>{{ agent.name }}</h2><code class="admin-metadata">{{ agent.agent_id }}</code></div>
           </div>
-          <div class="admin-actions">
-            <span class="admin-badge">部署：{{ agent.registered === null ? '运行时未就绪' : agent.registered ? '已注册' : '未注册' }}</span>
-            <span class="admin-badge" :data-tone="agent.enabled ? 'success' : undefined">{{ agent.enabled ? '已启用' : '已停用' }}</span>
-            <RouterLink v-if="canMonitor" :to="{ name: 'admin-invocations', query: { agent_id: agent.agent_id } }">调用记录</RouterLink>
-            <RouterLink v-if="canAudit" :to="{ name: 'admin-audit', query: { target_type: 'agent', target_id: agent.agent_id } }">审计</RouterLink>
-            <button v-if="canManage" type="button" class="button" :disabled="busy || mutation.busy.value" @click="target = agent; message = ''">{{ agent.enabled ? '停用' : '启用' }}</button>
+          <p class="admin-record-note">{{ agent.description }}</p>
+          <dl class="admin-card-facts">
+            <div><dt>部署注册</dt><dd><span class="admin-badge" :data-tone="agent.registered ? 'running' : undefined">{{ agent.registered === null ? '运行时未就绪' : agent.registered ? '已注册' : '未注册' }}</span></dd></div>
+            <div><dt>平台状态</dt><dd><span class="admin-badge" :data-tone="agent.enabled ? 'success' : undefined">{{ agent.enabled ? '已启用' : '已停用' }}</span></dd></div>
+          </dl>
+          <p class="admin-metadata">更新于 <time :datetime="agent.updated_at">{{ formatAdminTime(agent.updated_at) }}</time></p>
+          <div v-if="canMonitor || canAudit || canManage" class="admin-card-footer">
+            <div v-if="canMonitor || canAudit" class="admin-actions">
+              <RouterLink v-if="canMonitor" class="admin-inline-link" :to="{ name: 'admin-invocations', query: { agent_id: agent.agent_id } }">调用记录</RouterLink>
+              <RouterLink v-if="canAudit" class="admin-inline-link" :to="{ name: 'admin-audit', query: { target_type: 'agent', target_id: agent.agent_id } }">审计日志</RouterLink>
+            </div>
+            <button v-if="canManage" type="button" class="button" :class="{ 'button-primary': !agent.enabled }" :disabled="busy || mutation.busy.value"
+              :aria-label="(agent.enabled ? '停用' : '启用') + agent.name" @click="target = agent; message = ''">{{ agent.enabled ? '停用' : '启用' }}</button>
           </div>
         </li>
       </ul>
-      <AdminFeedback :busy="busy" :error="error" :empty="!agents.length ? '暂无智能体。' : ''" @retry="load" />
     </div>
+    <AdminFeedback :busy="busy" :error="error" :empty="!agents.length ? '暂无智能体。' : ''" @retry="load" />
     <ConfirmDialog :open="Boolean(target)" :title="target?.enabled ? '停用智能体？' : '启用智能体？'"
       :subject="target?.name" subject-label="智能体" :variant="target?.enabled ? 'danger' : 'default'"
       :confirm-label="target?.enabled ? '停用' : '启用'" :busy="mutation.busy.value"

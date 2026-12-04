@@ -49,35 +49,49 @@ function apply() {
 </script>
 
 <template>
-  <section>
+  <section class="admin-page-stack">
     <div class="admin-heading"><div><h1>调用记录</h1><p>通过智能体、调用状态和关联标识定位运行记录。</p></div></div>
-    <div class="admin-panel">
+    <section class="admin-panel" aria-labelledby="invocation-filters">
+      <h2 id="invocation-filters">筛选条件</h2>
       <form novalidate @submit.prevent="apply">
-        <div class="admin-toolbar">
-          <label class="admin-field">智能体 ID<input v-model="draft.agent_id" class="admin-control" maxlength="64" /></label>
-          <label class="admin-field">模型 ID<input v-model="draft.model_id" class="admin-control" maxlength="64" /></label>
+        <div class="admin-filter-grid">
+          <label class="admin-field">智能体 ID<input v-model="draft.agent_id" class="admin-control" maxlength="64" placeholder="输入智能体 ID" /></label>
+          <label class="admin-field">模型 ID<input v-model="draft.model_id" class="admin-control" maxlength="64" placeholder="输入模型 ID" /></label>
           <AdminChoice v-model="draft.status" label="状态" :options="all(invocationStatuses)" />
           <AdminChoice v-model="draft.entry" label="入口" :options="all(invocationEntries)" />
         </div>
         <details class="admin-advanced" :open="Boolean(initial.from || initial.to || metadataFields.some(field => initial[field.key]))">
           <summary>时间与关联标识</summary>
-          <div class="admin-toolbar">
+          <div class="admin-filter-grid">
             <label class="admin-field">开始时间<input ref="fromInput" v-model="draft.from" class="admin-control" placeholder="2026-01-01T00:00:00+08:00" aria-describedby="invocation-time-feedback" :aria-invalid="Boolean(dateError)" /></label>
             <label class="admin-field">结束时间<input ref="toInput" v-model="draft.to" class="admin-control" placeholder="2026-01-02T00:00:00+08:00" aria-describedby="invocation-time-feedback" :aria-invalid="Boolean(dateError)" /></label>
           </div>
           <p v-if="dateError" id="invocation-time-feedback" class="admin-feedback admin-feedback-error" role="alert">{{ dateError }}</p>
-          <div class="admin-toolbar"><label v-for="field in metadataFields" :key="field.key" class="admin-field">{{ field.label }}<input v-model="draft[field.key]" class="admin-control" :maxlength="field.maxlength" /></label></div>
+          <div class="admin-filter-grid"><label v-for="field in metadataFields" :key="field.key" class="admin-field">{{ field.label }}<input v-model="draft[field.key]" class="admin-control" :maxlength="field.maxlength" /></label></div>
         </details>
-        <div class="admin-actions admin-filter-actions"><button type="submit" class="button button-primary" :disabled="busy">筛选</button><button type="button" class="button" :disabled="busy" @click="draft = {}; apply()">清空</button></div>
+        <div class="admin-actions admin-filter-actions"><button type="submit" class="button button-primary" :disabled="busy">应用筛选</button><button type="button" class="button" :disabled="busy" @click="draft = {}; apply()">重置筛选</button></div>
       </form>
-      <ul v-if="items.length" class="admin-records">
-        <li v-for="item in items" :key="item.invocation_id" class="admin-record">
-          <div class="admin-record-main"><RouterLink :to="{ name: 'admin-invocation', params: { id: item.invocation_id }, query: route.query }">{{ item.agent_id }} · {{ invocationEntries[item.entry] }}</RouterLink><p class="admin-record-note">{{ item.invocation_id }} · {{ item.model_id || '未记录模型' }}</p></div>
-          <div><time :datetime="item.started_at">{{ formatAdminTime(item.started_at) }}</time><p class="admin-record-note">{{ item.duration_ms === null ? '—' : `${item.duration_ms} ms` }}<template v-if="item.error_code"> · {{ item.error_code }}</template></p></div>
-          <InvocationStatus :status="item.status" />
-        </li>
-      </ul>
+    </section>
+    <section class="admin-panel" aria-labelledby="invocation-results">
+      <div class="admin-section-bar"><h2 id="invocation-results">调用列表</h2><span v-if="items.length" class="admin-record-note">已加载 {{ items.length }} 条</span></div>
+      <div v-if="items.length" class="admin-data-wrap" role="region" aria-labelledby="invocation-results" tabindex="0">
+        <table class="admin-data" aria-labelledby="invocation-results">
+          <thead><tr><th scope="col">智能体 / 模型</th><th scope="col">状态</th><th scope="col">入口</th><th scope="col">开始时间</th><th scope="col">耗时</th><th scope="col">错误码</th><th scope="col">操作</th></tr></thead>
+          <tbody>
+            <tr v-for="item in items" :key="item.invocation_id">
+              <th scope="row">{{ item.agent_id }}<span class="admin-metadata">{{ item.model_id || '未记录模型' }}</span></th>
+              <td><InvocationStatus :status="item.status" /></td>
+              <td>{{ invocationEntries[item.entry] }}</td>
+              <td><time :datetime="item.started_at">{{ formatAdminTime(item.started_at) }}</time></td>
+              <td>{{ item.duration_ms === null ? '—' : `${item.duration_ms} ms` }}</td>
+              <td><code v-if="item.error_code">{{ item.error_code }}</code><template v-else>—</template></td>
+              <td><RouterLink class="admin-inline-link" :aria-label="'查看调用 ' + item.invocation_id"
+                :to="{ name: 'admin-invocation', params: { id: item.invocation_id }, query: route.query }">查看详情</RouterLink></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
       <AdminFeedback :busy="busy" :error="error" :empty="!items.length ? '没有符合条件的调用。' : ''" :more="Boolean(cursor)" @retry="retry" @more="load(true)" />
-    </div>
+    </section>
   </section>
 </template>

@@ -49,14 +49,17 @@ onMounted(() => { load(); loadChildren() })
     <div class="admin-heading"><div><h1>调用详情</h1><p v-if="invocation">{{ invocation.agent_id }} · {{ invocationEntries[invocation.entry] }}</p></div><InvocationStatus v-if="invocation" :status="invocation.status" /></div>
     <div class="admin-panel">
       <AdminFeedback :busy="busy" :error="error" @retry="load" />
-      <div v-if="invocation" class="admin-actions">
+      <div v-if="invocation" class="admin-section-bar">
+        <h2>运行信息与关联标识</h2>
+        <div class="admin-actions">
         <button class="button" type="button" @click="copy(invocation.invocation_id)">复制调用 ID</button>
         <button v-if="invocation.request_id" class="button" type="button" @click="copy(invocation.request_id)">复制请求 ID</button>
         <p v-if="copyMessage" role="status">{{ copyMessage }}</p>
+        </div>
       </div>
       <dl v-if="invocation" class="admin-detail">
         <div v-for="[label, value] in fields" :key="label!"><dt>{{ label }}</dt><dd>{{ value || '—' }}</dd></div>
-        <div><dt>上级调用</dt><dd><RouterLink v-if="invocation.parent_invocation_id" class="admin-inline-link" :to="{ name: 'admin-invocation', params: { id: invocation.parent_invocation_id } }">{{ invocation.parent_invocation_id }}</RouterLink><template v-else>—</template></dd></div>
+        <div><dt>上级调用</dt><dd><RouterLink v-if="invocation.parent_invocation_id" class="admin-inline-link" :to="{ name: 'admin-invocation', params: { id: invocation.parent_invocation_id }, query: route.query }">{{ invocation.parent_invocation_id }}</RouterLink><template v-else>—</template></dd></div>
       </dl>
     </div>
     <section v-if="invocation" class="admin-panel">
