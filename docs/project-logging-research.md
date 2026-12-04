@@ -26,8 +26,8 @@ OpenTelemetry 在记录中分别定义了事件名称 `EventName`、严重程度
 
 - 应用创建时配置 Python 根 logger，默认级别为 `INFO`，将日志写到 `stderr` 和 `backend/logs/YYYY-MM-DD.log`。日志时间与文件日期均使用 UTC+8，由标准库 `FileHandler` 写入，保留当天和前两个自然日。请求中间件按响应状态记录请求 ID、方法、路由模板和耗时，以及可用的错误码与追踪 ID。对 SSE，耗时截至响应就绪。[应用装配](../backend/app/main.py)、[日志配置与请求中间件](../backend/app/core/logging.py)、[默认级别](../backend/app/core/config.py)
 - Uvicorn 0.54.0 原生访问日志在响应开始时记录客户端地址、方法、带查询串的路径、协议版本和状态码。项目启动命令使用 `--no-access-log`，由应用中间件提供请求摘要。应用配置完成后，`uvicorn.error` 的进程与故障消息经根 logger 双写。[后端日志说明](../backend/README.md#日志)、[Uvicorn 日志配置](https://github.com/Kludex/uvicorn/blob/0.54.0/uvicorn/config.py#L77-L107)、[h11 访问记录](https://github.com/Kludex/uvicorn/blob/0.54.0/uvicorn/protocols/http/h11_impl.py#L424-L445)、[httptools 访问记录](https://github.com/Kludex/uvicorn/blob/0.54.0/uvicorn/protocols/http/httptools_impl.py#L431-L451)
-- Agent 调用记录 `agent_id` 和 `invocation_id`。会话记录任务受理、开始和结果，并通过请求、会话和运行 ID 关联附件上传与会话删除事件。制度审核和 Word 导出可按请求 ID 查询；反洗钱人工复核可按草稿与本轮运行 ID 查询。会话提交的 HTTP 202 表示任务已接收，执行结果由运行状态和 SSE 的最终事件提供。可选 Langfuse 用于调用链、Token 及 Prompt 版本追踪。[AgentRuntime](../backend/app/runtime/agent_runtime.py)、[会话运行服务](../backend/app/services/conversation_run_service.py)、[后端日志与 Langfuse 说明](../backend/README.md)
-- 注册、登录、退出和管理员修改用户状态、重置密码等操作已有 `identity_event`，由相应服务用常规应用 logger 输出。专用审计的事件覆盖、访问控制和保留策略属于后续设计范围。[认证服务](../backend/app/services/auth_service.py)、[用户服务](../backend/app/services/user_service.py)
+- Agent 调用记录 `agent_id` 和 `invocation_id`。会话记录任务受理、开始和结果，并通过请求、会话和运行 ID 关联附件上传与会话删除事件。制度审核和 Word 导出可按请求 ID 查询；反洗钱人工复核可按草稿与本轮运行 ID 查询。会话提交的 HTTP 202 表示任务已接收，执行结果由运行状态和 SSE 的最终事件提供。可选 Langfuse 用于调用链、Token 及 Prompt 版本追踪。[AgentRuntime](../backend/app/runtime/agent_runtime.py)、[会话运行服务](../backend/app/services/client/conversation_run_service.py)、[后端日志与 Langfuse 说明](../backend/README.md)
+- 注册、登录、退出和管理员修改用户状态、重置密码等操作已有 `identity_event`，由相应服务用常规应用 logger 输出。专用审计的事件覆盖、访问控制和保留策略属于后续设计范围。[认证服务](../backend/app/services/identity/auth_service.py)、[后台用户服务](../backend/app/services/admin/user_service.py)
 
 ## 对 AgentPlatform 的划分建议
 

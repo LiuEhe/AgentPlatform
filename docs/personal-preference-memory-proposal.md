@@ -124,7 +124,7 @@
 | 新增 `backend/app/api/personal_preferences.py` | HTTP 参数、现有身份依赖与响应映射 | 只调用偏好服务；由 `main.py` 注册 |
 | 调整 `backend/app/main.py` | 打开/检查/关闭官方 Store，装配并注入服务 | 沿用应用生命周期；不在启动中执行 setup |
 | 调整 `backend/scripts/manage_users.py` | 在明确的维护命令中执行官方 Store setup，扩展空库初始化的已知表与重试检查 | 使用资源适配；已有库升级只补建 Store 表，不重复初始化业务表 |
-| 调整 `backend/app/services/conversation_service.py`、`schemas/conversation_turn.py` | 执行时读取快照并透传，保持已有成功、取消、容量和归属约束 | 不把身份仓储或 Store 传入 Agent；资源契约变化需确认 |
+| 调整 `backend/app/services/client/conversation_service.py`、`schemas/conversation_turn.py` | 执行时读取快照并透传，保持已有成功、取消、容量和归属约束 | 不把身份仓储或 Store 传入 Agent；资源契约变化需确认 |
 | 调整会话 Agent 的 `adapter.py`、`schemas.py`、`graph/graph.py`、`nodes/context_prepare.py`、`nodes/replies.py`、`prompts.py` | 接收临时快照；预留预算；仅普通回答使用偏好 | 复用公共预算；不反向依赖应用服务、身份或基础设施 |
 | 后续前端入口，具体文件待原型确认 | 查看、修改和删除本人偏好 | 优先复用现有账号页组合；必须先提供原型截图 review，再改前端实现 |
 

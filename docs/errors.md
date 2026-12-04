@@ -171,4 +171,4 @@
 
 ## 维护
 
-调整错误码、HTTP 状态或恢复行为时，同步相关行为检查与本文；内部数据库异常不作为 HTTP 错误码。实现入口见[会话服务](../backend/app/services/conversation_service.py)、[认证服务](../backend/app/services/auth_service.py)、[用户服务](../backend/app/services/user_service.py)、[审核服务](../backend/app/services/review_service.py)、[导出服务](../backend/app/services/document_export_service.py)和[运行时](../backend/app/runtime/agent_runtime.py)。
+调整错误码、HTTP 状态或恢复行为时，同步相关行为检查与本文；内部数据库异常不作为 HTTP 错误码。实现入口见[会话服务](../backend/app/services/client/conversation_service.py)、[认证服务](../backend/app/services/identity/auth_service.py)、[账号资料服务](../backend/app/services/client/profile_service.py)和[后台用户服务](../backend/app/services/admin/user_service.py)、[审核服务](../backend/app/services/client/review_service.py)、[导出服务](../backend/app/services/client/document_export_service.py)和[运行时](../backend/app/runtime/agent_runtime.py)。
