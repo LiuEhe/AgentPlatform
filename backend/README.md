@@ -126,7 +126,7 @@ PDF 在受限子进程内逐页提取文字或用随依赖安装的本地模型�
 
 ### 流式事件（SSE）
 
-使用锁定的 FastAPI 0.141.1 官方 `EventSourceResponse/ServerSentEvent`，分帧、心跳和响应头交给框架，见 [conversations.py](app/api/conversations.py)。
+使用锁定的 FastAPI 0.141.1 官方 `EventSourceResponse/ServerSentEvent`，分帧、心跳和响应头交给框架，见 [conversations.py](app/api/client/conversations.py)。
 
 | 事件 | 内容与客户端处理 |
 | --- | --- |
@@ -192,6 +192,8 @@ PDF 在受限子进程内逐页提取文字或用随依赖安装的本地模型�
 ## 管理后台
 
 管理端和用户端共用一个 FastAPI 进程及数据库。管理接口统一在 `/api/v1/admin`，复用登录、来源和 CSRF 校验，并按接口复核权限。内置管理员拥有全部权限，运营管理智能体和查看调用，审计角色只读查看调用及审计。自定义角色可以组合普通权限点。
+
+使用端、管理端和共享身份代码分别位于 `app/api/{client,admin,identity}/` 与 `app/services/{client,admin,identity}/`。应用工厂使用 FastAPI 0.141.1 的 `APIRouter.include_router` 装配两端与身份接口，由客户端会话入口执行归属预检，管理端账号服务使用现有身份仓储提交权限与审计事务。目录和调用关系见[项目架构目录](../docs/ai-coding/project-structure.md)。
 
 | 接口（相对管理前缀） | 用途 |
 | --- | --- |

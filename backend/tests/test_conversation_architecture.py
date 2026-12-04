@@ -53,7 +53,7 @@ def test_store_does_not_import_http_views():
 
 
 def test_service_has_no_private_agent_orchestration():
-    services = set((APP / "services").glob("conversation_*.py"))
+    services = set((APP / "services" / "client").glob("conversation_*.py"))
     assert {path.name for path in services} == {
         "conversation_deletion_service.py",
         "conversation_run_service.py",
@@ -62,6 +62,21 @@ def test_service_has_no_private_agent_orchestration():
     }
     for path in services:
         assert not any(module.startswith("app.agents") for module in imports(path)), path
+
+
+def test_client_admin_and_identity_have_separate_entry_modules():
+    for layer, area, forbidden in (
+        ("api", "client", ("app.api.admin",)),
+        ("api", "admin", ("app.api.client",)),
+        ("api", "identity", ("app.api.client", "app.api.admin")),
+        ("services", "client", ("app.services.admin",)),
+        ("services", "admin", ("app.services.client",)),
+        ("services", "identity", ("app.services.client", "app.services.admin")),
+    ):
+        files = tuple((APP / layer / area).glob("*.py"))
+        assert files, (layer, area)
+        for path in files:
+            assert not any(module.startswith(forbidden) for module in imports(path)), path
 
 
 def test_legacy_intent_entry_is_removed():

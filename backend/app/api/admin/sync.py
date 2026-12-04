@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel
 
 from app.api.admin.permissions import require_permission
-from app.api.auth import actor, payload
+from app.api.identity.guard import actor, payload
 from app.schemas.admin import DirectoryApplyRequest, DirectoryBatchView, DirectoryItemView
 
 router = APIRouter(prefix="/user-sync", tags=["admin-user-sync"])

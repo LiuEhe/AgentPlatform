@@ -9,7 +9,8 @@ from fastapi.responses import JSONResponse, Response
 from fastapi.sse import EventSourceResponse, ServerSentEvent
 from pydantic import ValidationError
 
-from app.api.auth import actor, guard_run_events
+from app.api.client.conversation_access import guard_run_events
+from app.api.identity.guard import actor
 from app.core.errors import AppError
 from app.schemas.conversation import (
     TERMINAL_STATUSES,
@@ -21,7 +22,7 @@ from app.schemas.conversation import (
     SessionView,
 )
 from app.schemas.conversation_turn import DEFAULT_CONVERSATION_WORKSPACE, ConversationWorkspaceId
-from app.services.conversation_service import ConversationService
+from app.services.client.conversation_service import ConversationService
 
 router = APIRouter(prefix="/sessions", tags=["sessions"])
 

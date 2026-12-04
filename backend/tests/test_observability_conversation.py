@@ -13,7 +13,7 @@ from app.infrastructure.conversation.checkpoints import CheckpointResources
 from app.infrastructure.conversation.postgres_store import PostgresConversationStore
 from app.infrastructure.database import Database
 from app.schemas.conversation import MessageCreate
-from app.services.conversation_service import ConversationService
+from app.services.client.conversation_service import ConversationService
 
 POSTGRES_TARGET = ("", "")
 

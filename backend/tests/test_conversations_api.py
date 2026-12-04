@@ -232,7 +232,7 @@ def test_sse_idle_ping_keeps_iterator_alive_and_closes_on_end_or_disconnect(
         # This checks official response framing/heartbeat separately from authentication tests.
         from fastapi import FastAPI
 
-        from app.api.conversations import router
+        from app.api.client.conversations import router
         app = FastAPI()
         app.include_router(router, prefix='/api/v1')
         @app.middleware('http')

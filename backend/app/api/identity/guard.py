@@ -1,19 +1,14 @@
-"""认证HTTP、浏览器来源与会话上下文保护。"""
+"""共享请求身份、浏览器来源与会话上下文保护。"""
 
-import asyncio
 import hmac
-from contextlib import aclosing
-from datetime import UTC, datetime
+from collections.abc import Awaitable, Callable
 from urllib.parse import urlsplit
 
-from fastapi import APIRouter, Request
-from fastapi.responses import Response
+from fastapi import FastAPI, Request
 from pydantic import ValidationError
 
 from app.core.errors import AppError, app_error_response
-from app.schemas.identity import LoginRequest, PasswordRequest, RegisterRequest
-
-router = APIRouter(prefix="/auth", tags=["auth"])
+from app.schemas.identity import AuthContext
 
 
 def cookie_name(settings):
@@ -63,60 +58,9 @@ async def payload(request, model):
         raise AppError("VALIDATION_ERROR", "账号信息格式无效，请检查填写内容", 422) from None
 
 
-def auth_view(context):
-    return {"user": context.user, "auth_session_id": str(context.auth_session_id),
-            "csrf_token": context.csrf_token, "expires_at": context.expires_at,
-            "permissions": context.permissions}
-
-
-def source_ip(request):
-    return request.client.host if request.client else "unknown"
-
-
-@router.post("/register", status_code=201)
-async def register(request: Request):
-    data = await payload(request, RegisterRequest)
-    return await request.app.state.auth_service.register(
-        data.username, data.display_name, data.password, source_ip=source_ip(request),
-    )
-
-
-@router.post("/login")
-async def login(request: Request, response: Response):
-    data = await payload(request, LoginRequest)
-    settings = request.app.state.settings
-    grant = await request.app.state.auth_service.login(
-        data.username, data.password, source_ip=source_ip(request),
-        old_token=request.cookies.get(cookie_name(settings)),
-    )
-    response.set_cookie(cookie_name(settings), grant.cookie_token, httponly=True,
-                        secure=settings.app_env != "development", samesite="lax", path="/")
-    return auth_view(grant.context)
-
-
-@router.get("/me")
-async def me(request: Request):
-    return auth_view(actor(request))
-
-
-@router.post("/logout", status_code=204)
-async def logout(request: Request):
-    current = getattr(request.state, "actor", None)
-    if current is not None:
-        await request.app.state.auth_service.logout(current)
-    return Response(status_code=204)
-
-
-@router.post("/password", status_code=204)
-async def change_password(request: Request):
-    data = await payload(request, PasswordRequest)
-    await request.app.state.auth_service.change_password(
-        actor(request), data.current_password, data.new_password,
-    )
-    return Response(status_code=204)
-
-
-def install_auth_guard(app):
+def install_auth_guard(
+    app: FastAPI, *, authorize_request: Callable[[Request, AuthContext], Awaitable[None]],
+) -> None:
     @app.middleware("http")
     async def protect(request, call_next):
         prefix = request.app.state.settings.api_prefix
@@ -148,12 +92,7 @@ def install_auth_guard(app):
                         prefix + "/auth/me", prefix + "/auth/password", prefix + "/auth/logout",
                     }:
                         raise AppError("PASSWORD_CHANGE_REQUIRED", "请先修改临时密码", 403)
-                    session_prefix = prefix + "/sessions/"
-                    if path.startswith(session_prefix):
-                        session_id = path[len(session_prefix):].split("/", 1)[0]
-                        await request.app.state.conversation_service.authorize(
-                            current, session_id, optional=request.method == "DELETE",
-                        )
+                    await authorize_request(request, current)
             response = await call_next(request)
         except AppError as exc:
             response = app_error_response(request, exc)
@@ -161,32 +100,3 @@ def install_auth_guard(app):
         vary = response.headers.get("Vary", "")
         response.headers["Vary"] = vary + ", Cookie" if vary else "Cookie"
         return response
-
-
-async def guard_run_events(context, events, *, assert_live):
-    pending = None
-    async with aclosing(events):
-        try:
-            while True:
-                await assert_live(context)
-                if pending is None:
-                    pending = asyncio.create_task(anext(events))
-                remaining = (context.expires_at - datetime.now(UTC)).total_seconds()
-                if remaining <= 0:
-                    return
-                done, _ = await asyncio.wait({pending}, timeout=min(5, remaining))
-                if not done:
-                    continue
-                try:
-                    event = pending.result()
-                except StopAsyncIteration:
-                    return
-                pending = None
-                await assert_live(context)
-                yield event
-        except AppError:
-            return
-        finally:
-            if pending is not None:
-                pending.cancel()
-                await asyncio.gather(pending, return_exceptions=True)

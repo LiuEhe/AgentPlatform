@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from app.api.auth import guard_run_events
+from app.api.client.conversation_access import guard_run_events
 from app.core.errors import AppError
 
 
@@ -20,7 +20,7 @@ def test_idle_subscription_rechecks_and_closes_without_fake_done(monkeypatch, fa
             assert 0 < timeout <= 5
             return await original_wait(tasks, timeout=.01)
 
-        monkeypatch.setattr("app.api.auth.asyncio.wait", bounded_wait)
+        monkeypatch.setattr("app.api.client.conversation_access.asyncio.wait", bounded_wait)
 
         async def live(context):
             nonlocal checks

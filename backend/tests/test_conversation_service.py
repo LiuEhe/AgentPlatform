@@ -17,7 +17,7 @@ from app.schemas.conversation_turn import (
     ChildAgentResult,
     MaterialReference,
 )
-from app.services.conversation_service import ConversationService
+from app.services.client.conversation_service import ConversationService
 
 
 class Runtime:
@@ -686,7 +686,7 @@ def test_uploaded_doc_then_smalltalk_never_reparses_or_calls_child(
         )
         assert runtime.calls == []
         monkeypatch.setattr(
-            "app.services.conversation_upload_service.parse_docx",
+            "app.services.client.conversation_upload_service.parse_docx",
             lambda *a, **k: pytest.fail("聊天不能重复解析"),
         )
         run = await service.submit(actor,
@@ -837,7 +837,7 @@ def test_parse_cancellation_waits_for_thread_and_releases_once(actor, monkeypatc
             assert release.wait(5), "测试必须释放转换线程"
             return "# 正文"
 
-        monkeypatch.setattr("app.services.conversation_upload_service.parse_docx", parse)
+        monkeypatch.setattr("app.services.client.conversation_upload_service.parse_docx", parse)
         upload = asyncio.create_task(service.upload(actor, session.session_id, "x.docx", b"input"))
         await entered.wait()
         stopping = asyncio.create_task(service.aclose()) if close else upload
@@ -1091,7 +1091,7 @@ def test_restart_reads_saved_markdown_without_parsing_again(actor, docx_bytes_fa
         def no_parse(*args, **kwargs):
             raise AssertionError("已保存材料不得重复解析")
 
-        monkeypatch.setattr("app.services.conversation_upload_service.parse_docx", no_parse)
+        monkeypatch.setattr("app.services.client.conversation_upload_service.parse_docx", no_parse)
         service = await make_service()
         try:
             run = await service.submit(actor,

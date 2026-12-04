@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, Query, Request
 from pydantic import AwareDatetime
 
 from app.api.admin.permissions import require_permission
-from app.api.auth import actor, payload
+from app.api.identity.guard import actor, payload
 from app.core.errors import AppError
 from app.schemas.admin_access import CreateRoleRequest, RoleId, UpdateRoleRequest
 

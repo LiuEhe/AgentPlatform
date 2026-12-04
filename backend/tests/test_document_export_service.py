@@ -10,7 +10,7 @@ from docx.oxml.ns import qn
 
 from app.core.config import Settings
 from app.core.errors import AppError
-from app.services import document_export_service as exports
+from app.services.client import document_export_service as exports
 
 
 class FakeRunner:

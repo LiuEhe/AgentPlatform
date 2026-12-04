@@ -7,7 +7,7 @@ import pytest
 
 from app.core.errors import AppError
 from app.schemas.identity import AvatarChange
-from app.services.user_service import UserService
+from app.services.identity.avatar_service import AvatarService
 
 
 @pytest.mark.parametrize("commit_started", [False, True])
@@ -21,7 +21,7 @@ def test_upload_preserves_files_when_commit_is_uncertain(commit_started):
 
         store = SimpleNamespace(replace_avatar=replace)
         avatars = SimpleNamespace(publish=lambda *a: "new", discard=deleted.append)
-        service = UserService(store, None, avatars)
+        service = AvatarService(store, avatars)
         actor = SimpleNamespace(user=SimpleNamespace(user_id=uuid4()))
         with pytest.raises(AppError):
             await service.upload_avatar(actor, "a.png", b"data")
@@ -39,8 +39,10 @@ def test_upload_success_and_cleanup_failure_remain_successful():
         def fail_cleanup(path):
             raise OSError("controlled")
 
-        service = UserService(SimpleNamespace(replace_avatar=replace), None,
-                              SimpleNamespace(publish=lambda *a: "new", discard=fail_cleanup))
+        service = AvatarService(
+            SimpleNamespace(replace_avatar=replace),
+            SimpleNamespace(publish=lambda *a: "new", discard=fail_cleanup),
+        )
         actor = SimpleNamespace(user=SimpleNamespace(user_id=uuid4()))
         assert await service.upload_avatar(actor, "a.png", b"data") == "updated-profile"
         await service.aclose()
@@ -59,7 +61,7 @@ def test_cancelled_worker_keeps_slot_until_thread_exits():
             return "new"
 
         avatars = SimpleNamespace(publish=publish, discard=discarded.append)
-        service = UserService(None, None, avatars)
+        service = AvatarService(None, avatars)
         actor = SimpleNamespace(user=SimpleNamespace(user_id=uuid4()))
 
         async def upload():

@@ -24,9 +24,9 @@ from app.schemas.conversation import (
 )
 from app.schemas.conversation_session import SessionMessage, SessionRun
 from app.schemas.conversation_turn import DEFAULT_CONVERSATION_WORKSPACE, ConversationWorkspaceId
-from app.services.conversation_deletion_service import ConversationDeletionService
-from app.services.conversation_run_service import ConversationRunService
-from app.services.conversation_upload_service import ConversationUploadService
+from app.services.client.conversation_deletion_service import ConversationDeletionService
+from app.services.client.conversation_run_service import ConversationRunService
+from app.services.client.conversation_upload_service import ConversationUploadService
 
 
 class ConversationService:

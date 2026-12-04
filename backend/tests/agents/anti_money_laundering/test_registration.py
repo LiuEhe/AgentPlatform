@@ -1,7 +1,7 @@
 from langgraph.checkpoint.memory import InMemorySaver
 
 from app.agents import build_agent_registry
-from app.services.agent_graph_service import get_agent_graph
+from app.services.client.agent_graph_service import get_agent_graph
 
 
 def test_aml_registered_automatically_and_exposes_static_graph(fake_model_factory):

@@ -10,11 +10,11 @@ from docx import Document
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from app.api.reviews import router
+from app.api.client.reviews import router
 from app.core.config import Settings
 from app.core.errors import AppError
 from app.core.logging import install_request_logging
-from app.services.review_service import ReviewService
+from app.services.client.review_service import ReviewService
 
 
 class FakeRuntime:
@@ -79,7 +79,7 @@ def test_upload_and_review_lifecycle_share_the_http_request_id(caplog):
     request_id = response.headers["X-Request-ID"]
     messages = [
         record.getMessage() for record in caplog.records
-        if record.name in {"app.api.reviews", "app.services.review_service"}
+        if record.name in {"app.api.client.reviews", "app.services.client.review_service"}
     ]
     assert [message.split(" | ", 1)[0].split("，", 1)[0] for message in messages] == [
         "制度审核文件已接收", "制度审核文件已接收", "制度审核开始", "制度审核完成",
@@ -269,7 +269,7 @@ def test_cancelled_converter_keeps_slot_until_thread_exits(monkeypatch):
                 assert release.wait(3)
             return "正文"
 
-        monkeypatch.setattr("app.services.review_service.parse_docx", parse)
+        monkeypatch.setattr("app.services.client.review_service.parse_docx", parse)
         pending = asyncio.create_task(service.review_document("first.docx", b"first"))
         following = asyncio.create_task(service.review_document("second.docx", b"second"))
         try:

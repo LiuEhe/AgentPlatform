@@ -7,7 +7,7 @@ from uuid import uuid4
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from app.api.document_exports import router as exports_router
+from app.api.client.document_exports import router as exports_router
 from app.core.config import Settings
 from app.core.errors import AppError, install_error_handlers
 from app.core.logging import install_request_logging
@@ -17,9 +17,9 @@ from app.schemas.conversation import MessageCreate
 from app.schemas.conversation_session import SessionRun, SessionSubmission, SubmissionResult
 from app.schemas.conversation_turn import TurnDocument
 from app.schemas.document_export import ExportedDocument
-from app.services.conversation_deletion_service import ConversationDeletionService
-from app.services.conversation_run_service import ConversationRunService
-from app.services.conversation_upload_service import ConversationUploadService
+from app.services.client.conversation_deletion_service import ConversationDeletionService
+from app.services.client.conversation_run_service import ConversationRunService
+from app.services.client.conversation_upload_service import ConversationUploadService
 
 
 def test_upload_and_delete_logs_track_session_without_exposing_file_paths(caplog, monkeypatch):
@@ -154,7 +154,7 @@ def test_word_export_logs_share_request_id_and_omit_report_content(caplog):
     assert success.status_code == 200 and failure.status_code == 500
     events = [
         record.getMessage() for record in caplog.records
-        if record.name == "app.api.document_exports"
+        if record.name == "app.api.client.document_exports"
     ]
     assert len(events) == 4
     assert events[0].startswith("Word 导出开始") and events[1].startswith("Word 文档已生成")

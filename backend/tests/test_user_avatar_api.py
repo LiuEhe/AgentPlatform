@@ -8,20 +8,21 @@ from starlette import formparsers
 from starlette.requests import ClientDisconnect
 from test_user_profile_api import profile_client
 
-from app.api.users import AvatarUploadMiddleware, router
+from app.api.client.users import AvatarUploadMiddleware, router
 from app.core.errors import install_error_handlers
 from app.infrastructure.identity.avatar_store import AvatarStore
-from app.services.user_service import UserService
+from app.services.identity.avatar_service import AvatarService
 
 
-def png():
+def png(color="red"):
     output = BytesIO()
-    Image.new("RGB", (4, 4), "red").save(output, "PNG")
+    Image.new("RGB", (4, 4), color).save(output, "PNG")
     return output.getvalue()
 
 
 def test_avatar_routes_require_bound_identity(tmp_path):
-    client, f = profile_client(AvatarStore(tmp_path))
+    avatars = AvatarStore(tmp_path)
+    client, f = profile_client(avatars)
     with client:
         assert client.get("/api/v1/users/me/avatar").status_code == 404
         assert client.get("/api/v1/users/me/avatar",
@@ -35,8 +36,14 @@ def test_avatar_routes_require_bound_identity(tmp_path):
         assert image.headers["content-type"] == "image/png"
         assert image.headers["cache-control"] == "no-store"
         assert image.headers["x-content-type-options"] == "nosniff"
+        other_path = avatars.publish(f.other, "other.png", png("blue"))
+        f.rows[f.other]["avatar_path"] = other_path
         f.permissions.append("users.read")
-        assert client.get(f"/api/v1/admin/users/{f.actor.user.user_id}/avatar").status_code == 200
+        other = client.get(f"/api/v1/admin/users/{f.other}/avatar")
+        assert other.status_code == 200
+        assert other.headers["content-type"] == "image/png"
+        assert other.content == avatars.read(other_path)
+        assert other.content != image.content
         for _ in range(2):
             assert client.delete("/api/v1/users/me/avatar").status_code == 204
         assert client.get("/api/v1/users/me/avatar").status_code == 404
@@ -92,9 +99,9 @@ def test_raw_asgi_failures_close_spooled_files_and_release_slots(tmp_path, monke
             return file
 
         monkeypatch.setattr(formparsers, "SpooledTemporaryFile", record_file)
-        service = UserService(None, None, AvatarStore(tmp_path))
+        service = AvatarService(None, AvatarStore(tmp_path))
         app = FastAPI()
-        app.state.user_service = service
+        app.state.avatar_service = service
         app.add_middleware(AvatarUploadMiddleware, api_prefix="/api/v1")
         app.include_router(router, prefix="/api/v1")
         install_error_handlers(app)

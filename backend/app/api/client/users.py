@@ -10,7 +10,7 @@ from starlette.exceptions import HTTPException
 from starlette.formparsers import MultiPartException
 from starlette.requests import ClientDisconnect
 
-from app.api.auth import actor, payload
+from app.api.identity.guard import actor, payload
 from app.core.errors import AppError
 from app.schemas.identity import ProfileRequest
 
@@ -62,7 +62,7 @@ class AvatarUploadMiddleware:
                 await asyncio.gather(incoming, cancelled, return_exceptions=True)
 
         try:
-            async with scope["app"].state.user_service.avatar_upload_slot():
+            async with scope["app"].state.avatar_service.avatar_upload_slot():
                 await self.app(scope, bounded_receive, send)
         except AppError as exc:
             response = JSONResponse(status_code=exc.status_code, content={"error": {
@@ -109,7 +109,7 @@ async def upload_avatar(request: Request):
             raise AppError("VALIDATION_ERROR", "请仅上传一个file头像文件", 422)
         file = items[0][1]
         content = await file.read(AVATAR_MAX_BYTES + 1)
-        return await request.app.state.user_service.upload_avatar(
+        return await request.app.state.avatar_service.upload_avatar(
             actor(request), file.filename or "", content,
         )
     finally:
@@ -122,7 +122,7 @@ async def read_avatar(request: Request):
 
 
 async def _avatar_response(request):
-    content = await request.app.state.user_service.read_avatar(
+    content = await request.app.state.avatar_service.read_avatar(
         actor(request),
     )
     return Response(content, media_type="image/png", headers={"X-Content-Type-Options": "nosniff"})
@@ -130,16 +130,16 @@ async def _avatar_response(request):
 
 @router.delete("/users/me/avatar", status_code=204)
 async def remove_avatar(request: Request):
-    await request.app.state.user_service.remove_avatar(actor(request))
+    await request.app.state.avatar_service.remove_avatar(actor(request))
     return Response(status_code=204)
 
 
 @router.patch("/users/me")
 async def profile(request: Request):
     data = await payload(request, ProfileRequest)
-    return await request.app.state.user_service.update_profile(actor(request), data)
+    return await request.app.state.profile_service.update_profile(actor(request), data)
 
 
 @router.get("/users/me")
 async def read_profile(request: Request):
-    return await request.app.state.user_service.read_profile(actor(request))
+    return await request.app.state.profile_service.read_profile(actor(request))

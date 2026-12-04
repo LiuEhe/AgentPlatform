@@ -5,7 +5,7 @@ from fastapi import APIRouter, Request
 from app.core.errors import AppError
 from app.schemas.agent import AgentMetadata
 from app.schemas.agent_graph import AgentGraphResponse
-from app.services.agent_graph_service import get_agent_graph
+from app.services.client.agent_graph_service import get_agent_graph
 
 router = APIRouter(tags=["agents"])
 

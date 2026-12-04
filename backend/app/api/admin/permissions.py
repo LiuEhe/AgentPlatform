@@ -2,7 +2,7 @@
 
 from fastapi import Request
 
-from app.api.auth import actor
+from app.api.identity.guard import actor
 from app.schemas.admin_access import Permission
 
 

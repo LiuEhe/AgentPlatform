@@ -9,7 +9,7 @@ from fastapi.responses import Response
 
 from app.agents.institution_review.schemas import ReviewMode
 from app.core.errors import AppError, request_id_for
-from app.services.review_service import ReviewService
+from app.services.client.review_service import ReviewService
 
 router = APIRouter(tags=["institution-review"])
 logger = logging.getLogger(__name__)

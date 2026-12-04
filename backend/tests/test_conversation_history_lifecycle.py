@@ -15,7 +15,7 @@ from app.infrastructure.database import Database
 from app.main import create_app
 from app.schemas.conversation import MessageCreate
 from app.schemas.conversation_session import SessionFile, SessionSubmission
-from app.services.conversation_service import ConversationService
+from app.services.client.conversation_service import ConversationService
 
 
 def test_startup_recovers_only_admitted_deletions(actor, monkeypatch):

@@ -6,13 +6,16 @@ from fastapi.testclient import TestClient
 from test_user_profile_store import make_store
 
 from app.api.admin.users import router as admin_users_router
-from app.api.auth import install_auth_guard
-from app.api.auth import router as auth_router
-from app.api.users import AvatarUploadMiddleware, router
+from app.api.client.conversation_access import authorize_client_request
+from app.api.client.users import AvatarUploadMiddleware, router
+from app.api.identity.auth import router as auth_router
+from app.api.identity.guard import install_auth_guard
 from app.core.config import Settings
 from app.core.errors import AppError, install_error_handlers
 from app.infrastructure.identity.postgres_store import _identity
-from app.services.user_service import UserService
+from app.services.admin.user_service import AdminUserService
+from app.services.client.profile_service import ProfileService
+from app.services.identity.avatar_service import AvatarService
 
 
 def profile_client(avatars=None):
@@ -28,10 +31,11 @@ def profile_client(avatars=None):
 
     app.state.auth_service = SimpleNamespace(authenticate=authenticate)
     app.state.identity_store = f.store
-    service = UserService(f.store, None, avatars)
-    app.state.user_service = service
+    app.state.profile_service = ProfileService(f.store)
+    app.state.admin_user_service = AdminUserService(f.store, None)
+    app.state.avatar_service = AvatarService(f.store, avatars)
     app.add_middleware(AvatarUploadMiddleware, api_prefix="/api/v1")
-    install_auth_guard(app)
+    install_auth_guard(app, authorize_request=authorize_client_request)
     install_error_handlers(app)
     app.include_router(auth_router, prefix="/api/v1")
     app.include_router(router, prefix="/api/v1")

@@ -9,22 +9,14 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.agents import build_agent_registry
-from app.api.admin.access import router as admin_access_router
-from app.api.admin.agents import router as admin_agents_router
-from app.api.admin.monitoring import router as admin_monitoring_router
-from app.api.admin.sync import router as admin_sync_router
-from app.api.admin.users import router as admin_users_router
-from app.api.agents import router as agents_router
-from app.api.auth import install_auth_guard
-from app.api.auth import router as auth_router
-from app.api.conversations import router as conversations_router
-from app.api.document_exports import router as document_exports_router
-from app.api.document_uploads import install_document_upload_limit
+from app.api.admin.router import router as admin_router
+from app.api.client.conversation_access import authorize_client_request
+from app.api.client.document_uploads import install_document_upload_limit
+from app.api.client.router import router as client_router
+from app.api.client.users import AvatarUploadMiddleware
 from app.api.health import router as health_router
-from app.api.models import router as models_router
-from app.api.reviews import router as reviews_router
-from app.api.users import AvatarUploadMiddleware
-from app.api.users import router as users_router
+from app.api.identity.auth import router as auth_router
+from app.api.identity.guard import install_auth_guard
 from app.core.config import Settings, get_settings
 from app.core.errors import AppError, install_error_handlers
 from app.core.logging import configure_logging, install_request_logging, maintain_log_files
@@ -50,14 +42,16 @@ from app.runtime.agent_runtime import AgentRegistry, AgentRuntime
 from app.services.admin.access_service import AdminAccessService
 from app.services.admin.agent_service import AdminAgentService
 from app.services.admin.monitoring_service import AdminMonitoringService
+from app.services.admin.user_service import AdminUserService
 from app.services.admin.user_sync_service import UserSyncService
-from app.services.agent_catalog_service import AgentCatalogService
-from app.services.auth_service import AuthService
-from app.services.conversation_service import ConversationService
-from app.services.document_export_service import DocumentExportService
+from app.services.client.agent_catalog_service import AgentCatalogService
+from app.services.client.conversation_service import ConversationService
+from app.services.client.document_export_service import DocumentExportService
+from app.services.client.profile_service import ProfileService
+from app.services.client.review_service import ReviewService
+from app.services.identity.auth_service import AuthService
+from app.services.identity.avatar_service import AvatarService
 from app.services.llm_service import create_llm_service
-from app.services.review_service import ReviewService
-from app.services.user_service import UserService
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -78,7 +72,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.conversation_service = None
         app.state.agent_catalog_service = None
         app.state.auth_service = None
-        app.state.user_service = None
+        app.state.profile_service = None
+        app.state.admin_user_service = None
+        app.state.avatar_service = None
         app.state.observer = NullObserver()
 
     @asynccontextmanager
@@ -143,11 +139,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 max_keys=app_settings.auth_attempt_max_keys,
             ))
             app.state.auth_service = auth
-            user_service = UserService(
-                identities, passwords, AvatarStore(app_settings.avatars_root),
-            )
-            resources.push_async_callback(user_service.aclose)
-            app.state.user_service = user_service
+            app.state.profile_service = ProfileService(identities)
+            app.state.admin_user_service = AdminUserService(identities, passwords)
+            avatar_service = AvatarService(identities, AvatarStore(app_settings.avatars_root))
+            resources.push_async_callback(avatar_service.aclose)
+            app.state.avatar_service = avatar_service
             conversation_store = PostgresConversationStore(database)
             checkpoints = CheckpointResources(database.settings, schema=database.schema)
             resources.push_async_callback(checkpoints.aclose)
@@ -261,7 +257,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     install_document_upload_limit(
         app, api_prefix=app_settings.api_prefix, max_file_bytes=app_settings.max_upload_bytes,
     )
-    install_auth_guard(app)
+    install_auth_guard(app, authorize_request=authorize_client_request)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=app_settings.cors_origins,
@@ -278,16 +274,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     install_request_logging(app)
     install_error_handlers(app)
     app.include_router(auth_router, prefix=app_settings.api_prefix)
-    app.include_router(users_router, prefix=app_settings.api_prefix)
-    for admin_router in (
-        admin_users_router, admin_access_router, admin_agents_router,
-        admin_monitoring_router, admin_sync_router,
-    ):
-        app.include_router(admin_router, prefix=app_settings.api_prefix + "/admin")
+    app.include_router(client_router, prefix=app_settings.api_prefix)
+    app.include_router(admin_router, prefix=app_settings.api_prefix)
     app.include_router(health_router)
-    app.include_router(agents_router, prefix=app_settings.api_prefix)
-    app.include_router(models_router, prefix=app_settings.api_prefix)
-    app.include_router(reviews_router, prefix=app_settings.api_prefix)
-    app.include_router(document_exports_router, prefix=app_settings.api_prefix)
-    app.include_router(conversations_router, prefix=app_settings.api_prefix)
     return app

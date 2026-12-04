@@ -6,7 +6,7 @@ import pytest
 from fastapi import FastAPI, File, UploadFile
 from starlette import formparsers
 
-from app.api import document_uploads
+from app.api.client import document_uploads
 
 
 @pytest.mark.parametrize("path,file_count", [

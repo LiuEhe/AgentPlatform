@@ -13,11 +13,14 @@ PASSWORD = "test-pass123"
 
 
 @pytest.fixture
-def auth_client(postgres_target, tmp_path, monkeypatch):
+def auth_client(request, postgres_target, tmp_path, monkeypatch):
     import app.main as main
 
     dsn, schema = postgres_target
-    settings = Settings(_env_file=None, database_url=dsn, documents_dir=tmp_path)
+    settings = Settings(
+        _env_file=None, database_url=dsn, documents_dir=tmp_path,
+        api_prefix=getattr(request, "param", "/api/v1"),
+    )
     monkeypatch.setattr(main, "Database", lambda *a, **kw: Database(
         settings, schema=schema, on_unavailable=kw.get("on_unavailable"),
     ))
@@ -26,7 +29,7 @@ def auth_client(postgres_target, tmp_path, monkeypatch):
 
 
 def login(client, username="admin", password=PASSWORD):
-    result = client.post("/api/v1/auth/login", json={
+    result = client.post(client.app.state.settings.api_prefix + "/auth/login", json={
         "username": username, "password": password,
     }, headers=ORIGIN)
     assert result.status_code == 200, result.text
@@ -34,6 +37,48 @@ def login(client, username="admin", password=PASSWORD):
     client.headers.update({**ORIGIN, "X-Auth-Session-ID": context["auth_session_id"],
                            "X-CSRF-Token": context["csrf_token"]})
     return context
+
+
+@pytest.mark.parametrize("auth_client", ["/test-api/v2"], indirect=True)
+def test_unowned_session_upload_rejects_before_receiving_body(auth_client):
+    prefix = "/test-api/v2"
+    login(auth_client)
+    created = auth_client.post(f"{prefix}/sessions")
+    assert created.status_code == 201, created.text
+    session_id = created.json()["session_id"]
+    registration = auth_client.post(f"{prefix}/auth/register", json={
+        "username": "other_user", "display_name": "Other User", "password": PASSWORD,
+    })
+    assert registration.status_code == 201, registration.text
+    login(auth_client, username="other_user")
+
+    path = f"{prefix}/sessions/{session_id}/files"
+    request = auth_client.build_request(
+        "POST", path, headers={"Content-Type": "multipart/form-data; boundary=test"},
+    )
+    scope = {
+        "type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1",
+        "method": "POST", "scheme": "http", "path": path, "root_path": "",
+        "query_string": b"", "server": ("testserver", 80), "client": ("127.0.0.1", 1),
+        "headers": [(name.lower(), value) for name, value in request.headers.raw],
+    }
+    received = 0
+    response = []
+
+    async def receive():
+        nonlocal received
+        received += 1
+        return {"type": "http.request", "body": b"--test", "more_body": False}
+
+    async def send(message):
+        response.append(message)
+
+    auth_client.portal.call(auth_client.app, scope, receive, send)
+    assert received == 0
+    assert response[0]["status"] == 404
+    assert b"CONVERSATION_NOT_FOUND" in b"".join(
+        part.get("body", b"") for part in response
+    )
 
 
 def test_open_registration_login_and_server_side_logout(auth_client):

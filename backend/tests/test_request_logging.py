@@ -6,7 +6,8 @@ from fastapi import APIRouter, FastAPI, Request, Response
 from fastapi.testclient import TestClient
 from test_observability_runtime import RecordingObserver
 
-from app.api.auth import install_auth_guard
+from app.api.client.conversation_access import authorize_client_request
+from app.api.identity.guard import install_auth_guard
 from app.core.config import Settings
 from app.core.errors import AppError, install_error_handlers
 from app.core.logging import install_request_logging
@@ -75,7 +76,7 @@ def test_request_rejected_before_routing_logs_error_code(caplog):
         raise AppError("AUTH_REQUIRED", "请先登录", 401)
 
     app.state.auth_service = SimpleNamespace(authenticate=authenticate)
-    install_auth_guard(app)
+    install_auth_guard(app, authorize_request=authorize_client_request)
     install_request_logging(app)
 
     with TestClient(app) as client:

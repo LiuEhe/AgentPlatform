@@ -193,7 +193,7 @@ def test_readiness_reports_unavailable_business_storage(monkeypatch, fake_model_
 
 
 def test_startup_failure_closes_registered_workloads_before_http_client(monkeypatch):
-    from app.services.conversation_service import ConversationService
+    from app.services.client.conversation_service import ConversationService
 
     closed = []
     close_service = ConversationService.aclose

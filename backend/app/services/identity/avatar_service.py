@@ -1,4 +1,4 @@
-"""本人资料和管理员账号管理用例。"""
+"""两端共享的头像文件、处理额度与生命周期。"""
 
 import asyncio
 import logging
@@ -10,9 +10,9 @@ from app.schemas.identity import AvatarWriteState
 logger = logging.getLogger(__name__)
 
 
-class UserService:
-    def __init__(self, store, passwords, avatars):
-        self.store, self.passwords = store, passwords
+class AvatarService:
+    def __init__(self, store, avatars):
+        self.store = store
         self.avatars = avatars
         self._avatar_slots = asyncio.Semaphore(2)
         self._avatar_tasks = set()
@@ -103,35 +103,3 @@ class UserService:
         if self._avatar_tasks:
             await asyncio.gather(*(asyncio.shield(task) for task in tuple(self._avatar_tasks)),
                                  return_exceptions=True)
-
-    async def read_profile(self, actor, *, target_user_id=None):
-        return await self.store.read_profile(actor, target_user_id=target_user_id)
-
-    async def update_profile(self, actor, changes):
-        return await self.store.update_profile(actor, changes.model_dump(exclude_unset=True))
-
-    async def create_user(self, actor, username, display_name, temporary_password):
-        user = await self.store.create_user(
-            actor, username, display_name, await self.passwords.hash(temporary_password),
-        )
-        logger.info("管理员已创建用户 | 管理员 ID=%s | 用户 ID=%s",
-                    actor.user.user_id, user.user_id)
-        return user
-
-    async def set_status(self, actor, target_user_id, status):
-        user = await self.store.set_status(actor, target_user_id, status)
-        logger.info("管理员已更新账号状态 | 管理员 ID=%s | 用户 ID=%s | 状态=%s",
-                    actor.user.user_id, target_user_id, status)
-        return user
-
-    async def reset_password(self, actor, target_user_id, temporary_password):
-        await self.store.reset_password(
-            actor, target_user_id, await self.passwords.hash(temporary_password),
-        )
-        logger.info("管理员已重置密码 | 管理员 ID=%s | 用户 ID=%s",
-                    actor.user.user_id, target_user_id)
-
-    async def list_users(self, actor, *, limit=20, cursor=None, query=None, status=None,
-                         source_key=None):
-        return await self.store.list_users(actor, limit=limit, cursor=cursor, query=query,
-                                           status=status, source_key=source_key)
