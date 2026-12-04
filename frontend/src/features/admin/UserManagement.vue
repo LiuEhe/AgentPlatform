@@ -68,6 +68,10 @@ function filter() {
   activeFilters = { ...filters.value }
   void load()
 }
+function resetFilters() {
+  filters.value = { query: '', status: '', source_key: '' }
+  filter()
+}
 function open(user: AdminUser | null) {
   if (!canManage.value || (user && !canChange(user))) return
   target.value = user; username.value = ''; name.value = ''; password.value = ''; error.value = ''; message.value = ''
@@ -131,19 +135,28 @@ function saveRoles() {
 <template>
   <div class="auth-management">
     <div class="auth-management-heading"><div><h1>用户管理</h1><p class="muted">查看账号资料与来源，管理账号状态和后台角色。</p></div><button v-if="canManage" class="button button-primary" :disabled="busy" @click="open(null)">创建用户</button></div>
-    <form class="admin-toolbar" novalidate @submit.prevent="filter">
+    <form class="admin-panel" novalidate @submit.prevent="filter">
+      <h2>筛选条件</h2>
+      <div class="admin-filter-grid">
       <label class="admin-field">用户名或显示名称<input v-model="filters.query" class="admin-control" maxlength="128" /></label>
       <AdminChoice v-model="filters.status" label="账号状态" :options="statuses" />
       <label class="admin-field">来源标识<input v-model="filters.source_key" class="admin-control" maxlength="64" placeholder="local 或目录来源标识" /></label>
-      <button type="submit" class="button" :disabled="busy">筛选</button>
+      </div>
+      <div class="admin-actions admin-filter-actions">
+        <button type="submit" class="button button-primary" :disabled="busy">应用筛选</button>
+        <button type="button" class="button" :disabled="busy" @click="resetFilters">重置筛选</button>
+      </div>
     </form>
     <p v-if="error && !dialog?.open" class="auth-error" role="alert">{{ error }} <button class="text-button" @click="load()">重试</button></p>
     <p v-if="message" class="auth-success" role="status">{{ message }}</p>
-    <div class="auth-table-wrap"><table class="auth-table"><thead><tr><th>用户</th><th>来源</th><th>角色</th><th>状态</th><th>操作</th></tr></thead>
+    <section class="admin-panel" aria-labelledby="admin-user-results">
+    <div class="admin-section-bar"><h2 id="admin-user-results">账号列表</h2><span v-if="users.length" class="admin-record-note">已加载 {{ users.length }} 条</span></div>
+    <div v-if="users.length" class="admin-data-wrap" role="region" aria-labelledby="admin-user-results" tabindex="0"><table class="admin-data" aria-labelledby="admin-user-results"><thead><tr><th scope="col">用户</th><th scope="col">来源</th><th scope="col">状态</th><th scope="col">角色</th><th scope="col">操作</th></tr></thead>
       <tbody><tr v-for="user in users" :key="user.user_id">
-        <td><strong>{{ user.display_name }}</strong><br><small>{{ user.username }}</small></td>
-        <td>{{ user.source_key || '本地' }}</td><td>{{ userRoles(user) }}</td>
-        <td><span class="badge">{{ user.status === 'active' ? '已启用' : '已停用' }}</span><small v-if="user.must_change_password"> · 需改密</small></td>
+        <th scope="row">{{ user.display_name }}<span class="admin-metadata">{{ user.username }}</span></th>
+        <td>{{ user.source_key || '本地' }}</td>
+        <td><span class="admin-badge" :data-tone="user.status === 'active' ? 'success' : undefined">{{ user.status === 'active' ? '已启用' : '已停用' }}</span><small v-if="user.must_change_password" class="admin-metadata">需改密</small></td>
+        <td>{{ userRoles(user) }}</td>
         <td><button class="text-button" :data-profile-user="user.user_id" @click="viewProfile(user)">查看资料</button>
           <span v-if="user.username === 'admin'" class="muted">内置管理员</span>
           <div v-else class="account-menu">
@@ -155,6 +168,7 @@ function saveRoles() {
     </table></div>
     <p v-if="busy" role="status">正在处理…</p><button v-if="cursor" class="button" :disabled="busy" @click="load(true)">加载更多</button>
     <p v-if="!busy && !error && !users.length" class="admin-feedback">没有符合条件的账号。</p>
+    </section>
     <p v-if="roleTask.error.value" class="admin-feedback admin-feedback-error" role="alert">{{ roleTask.error.value }} <button class="button" type="button" @click="roleTask.run(listRoles, value => { roles = value.items })">重试读取角色</button></p>
     <ConfirmDialog id="user-status" :open="statusTarget !== null" :title="statusTarget?.user.status === 'active' ? '停用账号？' : '启用账号？'"
       :confirm-label="statusTarget?.user.status === 'active' ? '停用账号' : '启用账号'" :variant="statusTarget?.user.status === 'active' ? 'danger' : 'default'"
