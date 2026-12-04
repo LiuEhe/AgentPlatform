@@ -4,12 +4,12 @@ import { test, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import * as vue from 'vue'
 import App from '../../../src/App.vue'
-import ThemeSwitcher from '../../../src/components/ThemeSwitcher.vue'
+import ThemeSwitcher from '../../../src/shared/components/ThemeSwitcher.vue'
 import { installAuthRouting, router } from '../../../src/router'
 
 const dependencies = vi.hoisted(() => ({ route: undefined, auth: undefined }))
 vi.mock('vue-router', async original => ({ ...await original(), useRoute: () => dependencies.route }))
-vi.mock('../../../src/features/auth/useAuth', async original => ({ ...await original(), useAuth: () => dependencies.auth }))
+vi.mock('../../../src/shared/identity/useAuth', async original => ({ ...await original(), useAuth: () => dependencies.auth }))
 
 test('direct home navigation resolves while the initial identity request is pending', async () => {
   const phase = vue.ref('unknown')
@@ -35,9 +35,12 @@ test('direct home navigation resolves while the initial identity request is pend
   }
 })
 
-test('same login keeps assistant drafts across public navigation; new epoch destroys them', async () => {
+test('same login keeps assistant drafts across public and admin navigation; new epoch destroys them', async () => {
   const route = vue.reactive({ name: 'agent-conversation', meta: { private: true, conversationWorkspace: 'conversation_assistant' } })
-  const auth = { user: vue.ref({ user_id: 'a' }), phase: vue.ref('authenticated'), epoch: vue.ref(1), storageAvailable: vue.ref(true) }
+  const auth = {
+    user: vue.ref({ user_id: 'a' }), phase: vue.ref('authenticated'), epoch: vue.ref(1),
+    permissions: vue.ref(['monitoring.read']), storageAvailable: vue.ref(true),
+  }
   const drafts = []
   let destroyed = 0
   const Conversation = vue.defineComponent({ name: 'AgentConversationView', setup() {
@@ -58,6 +61,13 @@ test('same login keeps assistant drafts across public navigation; new epoch dest
     route.name = 'agent-plaza'; route.meta.private = false; current.value = Public
     await vue.nextTick()
     assert.equal(destroyed, 0, 'ordinary navigation must deactivate, not destroy, the cache')
+    route.name = 'admin-overview'
+    route.meta = { private: true, admin: true, permission: 'monitoring.read' }
+    current.value = Public
+    await vue.nextTick()
+    assert.equal(destroyed, 0, 'the admin view must leave the client cache mounted')
+    assert.equal(app.find('textarea').exists(), false)
+    route.meta = { private: true, conversationWorkspace: 'conversation_assistant' }
     route.name = 'agent-conversation'; route.meta.private = true; current.value = Conversation
     await vue.nextTick()
     assert.equal(drafts.length, 1)

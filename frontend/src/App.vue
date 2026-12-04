@@ -2,21 +2,19 @@
 import { computed } from 'vue'
 import { RouterLink, RouterView, useRoute } from 'vue-router'
 import { ArrowUpRight } from '@lucide/vue'
-import PlatformBrand from './components/PlatformBrand.vue'
-import ThemeSwitcher from './components/ThemeSwitcher.vue'
-import AccountMenu from './features/auth/AccountMenu.vue'
-import LoginStatusPanel from './features/auth/LoginStatusPanel.vue'
-import { useAuth } from './features/auth/useAuth'
-import { hasPermission } from './features/admin/permissions'
+import PlatformBrand from './shared/components/PlatformBrand.vue'
+import ThemeSwitcher from './shared/components/ThemeSwitcher.vue'
+import AccountMenu from './shared/identity/AccountMenu.vue'
+import LoginStatusPanel from './shared/identity/LoginStatusPanel.vue'
+import { useAuth } from './shared/identity/useAuth'
+import { decideRouteAccess } from './router/access'
 
 const route = useRoute()
 const auth = useAuth()
 const isAuthPage = computed(() => ['login', 'register'].includes(String(route.name)))
 const isAdmin = computed(() => Boolean(route.meta.admin))
 const identityReady = computed(() => ['authenticated', 'password-required'].includes(auth.phase.value))
-const privateAllowed = computed(() => !route.meta.private || (identityReady.value &&
-  (auth.phase.value !== 'password-required' || route.name === 'password') &&
-  (!isAdmin.value || (route.meta.permission !== undefined && hasPermission(auth.permissions.value, route.meta.permission)))))
+const privateAllowed = computed(() => decideRouteAccess(route, auth).showPrivate)
 const isConversation = computed(() => Boolean(route.meta.conversationWorkspace))
 const showVerification = computed(() => Boolean(route.meta.private && !privateAllowed.value))
 const checkingIdentity = computed(() => ['unknown', 'checking'].includes(auth.phase.value))

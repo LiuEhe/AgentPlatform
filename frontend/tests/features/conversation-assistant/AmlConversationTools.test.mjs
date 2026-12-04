@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { mount } from '@vue/test-utils'
 import { expect, test } from 'vitest'
-import AmlConversationTools from '../../../src/features/conversation-assistant/AmlConversationTools.vue'
+import AmlConversationTools from '../../../src/client/features/conversation-assistant/AmlConversationTools.vue'
 
 HTMLDialogElement.prototype.showModal ??= function () { this.open = true }
 HTMLDialogElement.prototype.close ??= function () { this.open = false }

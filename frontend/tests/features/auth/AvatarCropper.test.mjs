@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { test, vi } from 'vitest'
 import { mount, find, text, flush, auth, vue } from '../../helpers/componentTestHarness.mjs'
-import AvatarCropper from '../../../src/features/auth/AvatarCropper.vue'
+import AvatarCropper from '../../../src/client/features/auth/AvatarCropper.vue'
 
 
 

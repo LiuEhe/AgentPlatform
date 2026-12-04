@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { mount } from '@vue/test-utils'
 import { expect, test } from 'vitest'
-import ConversationMessages from '../../../src/features/conversation-assistant/ConversationMessages.vue'
+import ConversationMessages from '../../../src/client/features/conversation-assistant/ConversationMessages.vue'
 
 test('the due diligence report and its evidence render in the assistant message', () => {
   const wrapper = mount(ConversationMessages, {

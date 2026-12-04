@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'vitest'
-import { createAuthController } from '../../../src/features/auth/useAuth'
+import { createAuthController } from '../../../src/shared/identity/useAuth'
 
 const view = (id='a', sid='one') => ({user:{user_id:id,username:id,must_change_password:false},permissions:[],auth_session_id:sid,csrf_token:'secret',expires_at:new Date(Date.now()+10000).toISOString()})
 

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test, vi } from 'vitest'
-import * as client from '../../src/api/client'
-import { listAgents } from '../../src/api/agents'
+import * as client from '../../src/shared/http/client'
+import { listAgents } from '../../src/client/api/agents'
 
 function load() {
   vi.stubEnv('VITE_API_BASE_URL', '')

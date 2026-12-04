@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import { mount } from '@vue/test-utils'
 import { expect, test } from 'vitest'
-import ConversationAttachments from '../../../src/features/conversation-assistant/ConversationAttachments.vue'
-import { prepareSubmission } from '../../../src/features/conversation-assistant/conversationSubmission'
+import ConversationAttachments from '../../../src/client/features/conversation-assistant/ConversationAttachments.vue'
+import { prepareSubmission } from '../../../src/client/features/conversation-assistant/conversationSubmission'
 
 test('an uploaded PDF exposes its preview and unresolved pages', async () => {
   const file = {

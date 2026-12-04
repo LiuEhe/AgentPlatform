@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'vitest'
-import { ApiError as RequestError } from '../../../src/api/client'
-import { createConversationDeletions } from '../../../src/features/conversation-assistant/conversationDeletions'
-import { ConversationSnapshots } from '../../../src/features/conversation-assistant/conversationSnapshots'
+import { ApiError as RequestError } from '../../../src/shared/http/client'
+import { createConversationDeletions } from '../../../src/client/features/conversation-assistant/conversationDeletions'
+import { ConversationSnapshots } from '../../../src/client/features/conversation-assistant/conversationSnapshots'
 
 class ApiError extends RequestError {
   constructor(status, code) { super({ status, code, message: 'request failed' }) }

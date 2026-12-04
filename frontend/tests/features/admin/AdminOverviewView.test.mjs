@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
 import { flushPromises, mount, RouterLinkStub } from '@vue/test-utils'
 import { expect, test, vi } from 'vitest'
-import AdminOverviewView from '../../../src/views/admin/AdminOverviewView.vue'
-import { getOverview, listInvocations } from '../../../src/api/admin'
+import AdminOverviewView from '../../../src/admin/views/AdminOverviewView.vue'
+import { getOverview, listInvocations } from '../../../src/admin/api'
 
-vi.mock('../../../src/api/admin', () => ({ getOverview: vi.fn(), listInvocations: vi.fn() }))
-vi.mock('../../../src/features/auth/useAuth', () => ({
+vi.mock('../../../src/admin/api', () => ({ getOverview: vi.fn(), listInvocations: vi.fn() }))
+vi.mock('../../../src/shared/identity/useAuth', () => ({
   useAuth: () => ({ captureAdmin: () => ({}), isCurrent: () => true }),
 }))
 

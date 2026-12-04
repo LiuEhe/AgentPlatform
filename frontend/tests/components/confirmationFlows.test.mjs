@@ -2,21 +2,21 @@
 import assert from 'node:assert/strict'
 import { test, vi } from 'vitest'
 import { mount, find, text, flush, auth, vue, mocked, stubComponent, routerStubs } from '../helpers/componentTestHarness.mjs'
-import AgentConversationView from '../../src/views/AgentConversationView.vue'
-import AgentWorkbenchView from '../../src/views/AgentWorkbenchView.vue'
+import AgentConversationView from '../../src/client/views/AgentConversationView.vue'
+import AgentWorkbenchView from '../../src/client/views/AgentWorkbenchView.vue'
 
 vi.mock('vue-router', () => routerStubs)
-vi.mock('../../src/features/conversation-assistant/useConversation', async original => ({ ...await original(), useConversation: mocked('../features/conversation-assistant/useConversation', 'useConversation') }))
-vi.mock('../../src/features/auth/useAuth', async original => ({ ...await original(), useAuth: mocked('../features/auth/useAuth', 'useAuth') }))
-vi.mock('../../src/api/reviews', async original => ({ ...await original(), submitReview: mocked('../api/reviews', 'submitReview') }))
-vi.mock('../../src/features/auth/AccountMenu.vue', () => ({ default: stubComponent('../features/auth/AccountMenu.vue') }))
-vi.mock('../../src/features/conversation-assistant/ConversationComposer.vue', () => ({ default: stubComponent('../features/conversation-assistant/ConversationComposer.vue') }))
-vi.mock('../../src/features/conversation-assistant/ConversationMessages.vue', () => ({ default: stubComponent('../features/conversation-assistant/ConversationMessages.vue') }))
-vi.mock('../../src/features/conversation-assistant/ConversationAttachments.vue', () => ({ default: stubComponent('../features/conversation-assistant/ConversationAttachments.vue') }))
-vi.mock('../../src/features/conversation-assistant/ConversationHistory.vue', () => ({ default: stubComponent('../features/conversation-assistant/ConversationHistory.vue') }))
-vi.mock('../../src/components/workbench/ExecutionStatus.vue', () => ({ default: stubComponent('../components/workbench/ExecutionStatus.vue') }))
-vi.mock('../../src/features/institution-review/ReviewUpload.vue', () => ({ default: stubComponent('../features/institution-review/ReviewUpload.vue') }))
-vi.mock('../../src/features/institution-review/ReviewReport.vue', () => ({ default: stubComponent('../features/institution-review/ReviewReport.vue') }))
+vi.mock('../../src/client/features/conversation-assistant/useConversation', async original => ({ ...await original(), useConversation: mocked('../features/conversation-assistant/useConversation', 'useConversation') }))
+vi.mock('../../src/shared/identity/useAuth', async original => ({ ...await original(), useAuth: mocked('../features/auth/useAuth', 'useAuth') }))
+vi.mock('../../src/client/api/reviews', async original => ({ ...await original(), submitReview: mocked('../api/reviews', 'submitReview') }))
+vi.mock('../../src/shared/identity/AccountMenu.vue', () => ({ default: stubComponent('../features/auth/AccountMenu.vue') }))
+vi.mock('../../src/client/features/conversation-assistant/ConversationComposer.vue', () => ({ default: stubComponent('../features/conversation-assistant/ConversationComposer.vue') }))
+vi.mock('../../src/client/features/conversation-assistant/ConversationMessages.vue', () => ({ default: stubComponent('../features/conversation-assistant/ConversationMessages.vue') }))
+vi.mock('../../src/client/features/conversation-assistant/ConversationAttachments.vue', () => ({ default: stubComponent('../features/conversation-assistant/ConversationAttachments.vue') }))
+vi.mock('../../src/client/features/conversation-assistant/ConversationHistory.vue', () => ({ default: stubComponent('../features/conversation-assistant/ConversationHistory.vue') }))
+vi.mock('../../src/client/components/workbench/ExecutionStatus.vue', () => ({ default: stubComponent('../components/workbench/ExecutionStatus.vue') }))
+vi.mock('../../src/client/features/institution-review/ReviewUpload.vue', () => ({ default: stubComponent('../features/institution-review/ReviewUpload.vue') }))
+vi.mock('../../src/client/features/institution-review/ReviewReport.vue', () => ({ default: stubComponent('../features/institution-review/ReviewReport.vue') }))
 
 const Empty = vue.defineComponent({ setup: () => () => vue.h('span') })
 const component = value => ({ __esModule: true, default: value })

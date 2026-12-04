@@ -2,10 +2,10 @@
 import assert from 'node:assert/strict'
 import { test, vi } from 'vitest'
 import { mount, find, text, flush, auth, vue, mocked, stubComponent, routerStubs } from '../../helpers/componentTestHarness.mjs'
-import AccountMenu from '../../../src/features/auth/AccountMenu.vue'
+import AccountMenu from '../../../src/shared/identity/AccountMenu.vue'
 
-vi.mock('../../../src/features/auth/useAuth', async original => ({ ...await original(), useAuth: mocked('./useAuth', 'useAuth') }))
-vi.mock('../../../src/features/auth/UserAvatar.vue', () => ({ default: stubComponent('./UserAvatar.vue') }))
+vi.mock('../../../src/shared/identity/useAuth', async original => ({ ...await original(), useAuth: mocked('./useAuth', 'useAuth') }))
+vi.mock('../../../src/shared/identity/UserAvatar.vue', () => ({ default: stubComponent('./UserAvatar.vue') }))
 vi.mock('vue-router', () => routerStubs)
 
 

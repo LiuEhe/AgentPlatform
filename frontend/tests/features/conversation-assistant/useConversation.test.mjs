@@ -1,22 +1,22 @@
 import assert from 'node:assert/strict'
 import { test, vi } from 'vitest'
-import { ApiError as RequestError, installAuthHooks } from '../../../src/api/client'
-import { createAuthController } from '../../../src/features/auth/useAuth'
-import { useConversation } from '../../../src/features/conversation-assistant/useConversation'
+import { ApiError as RequestError, installAuthHooks } from '../../../src/shared/http/client'
+import { createAuthController } from '../../../src/shared/identity/useAuth'
+import { useConversation } from '../../../src/client/features/conversation-assistant/useConversation'
 
 const mocks = vi.hoisted(() => ({ api: {}, onUnmount: () => {} }))
 vi.mock('vue', async original => ({
   ...await original(),
   onBeforeUnmount: callback => mocks.onUnmount(callback),
 }))
-vi.mock('../../../src/api/conversations', async original => {
+vi.mock('../../../src/client/api/conversations', async original => {
   const api = await original()
   return Object.fromEntries(Object.entries(api).map(([name, method]) => [
     name, (...args) => (mocks.api[name] ?? method)(...args),
   ]))
 })
 
-const actualApi = await vi.importActual('../../../src/api/conversations')
+const actualApi = await vi.importActual('../../../src/client/api/conversations')
 
 class ApiError extends RequestError {
   constructor(status, code) { super({ status, code, message: 'simulated request failure' }) }

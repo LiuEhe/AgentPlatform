@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterAll, beforeAll, test } from 'vitest'
 import { defineComponent, h, markRaw, reactive } from 'vue'
-import ConfirmDialog from '../../src/components/ConfirmDialog.vue'
+import ConfirmDialog from '../../src/shared/components/ConfirmDialog.vue'
 
 // jsdom does not implement opening and closing modal dialogs.
 const dialogMethods = {

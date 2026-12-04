@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict'
 import { test, vi } from 'vitest'
-import * as users from '../../src/api/users'
-import { getUserAvatar, getUserProfile } from '../../src/api/admin'
-import { apiRequest } from '../../src/api/client'
+import * as users from '../../src/client/api/users'
+import { getUserAvatar, getUserProfile } from '../../src/admin/api'
+import { apiRequest } from '../../src/shared/http/client'
+import { getAvatar } from '../../src/shared/identity/avatarApi'
 
-vi.mock('../../src/api/client', () => ({ apiRequest: vi.fn(async () => ({})) }))
+vi.mock('../../src/shared/http/client', () => ({ apiRequest: vi.fn(async () => ({})) }))
 
 function fixture() {
   apiRequest.mockClear()
@@ -27,10 +28,11 @@ test('avatar uses multipart, bound blob API and empty delete response', async ()
   assert.ok(f.calls[0][1].body instanceof FormData)
   assert.equal(f.calls[0][1].headers, undefined)
   assert.equal(f.calls[0][1].signal, signal)
+  await getAvatar(signal)
+  assert.deepEqual(f.calls[1], ['/api/v1/users/me/avatar', { signal }, 'blob'])
   await getUserAvatar('a/b', signal)
-  assert.equal(f.calls[1][0], '/api/v1/admin/users/a%2Fb/avatar')
-  assert.equal(f.calls[1][2], 'blob')
+  assert.deepEqual(f.calls[2], ['/api/v1/admin/users/a%2Fb/avatar', { signal }, 'blob', 'admin'])
   await f.removeAvatar(signal)
-  assert.equal(f.calls[2][1].method, 'DELETE')
-  assert.equal(f.calls[2][2], 'empty')
+  assert.equal(f.calls[3][1].method, 'DELETE')
+  assert.equal(f.calls[3][2], 'empty')
 })

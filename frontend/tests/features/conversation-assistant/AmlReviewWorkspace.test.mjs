@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, expect, test, vi } from 'vitest'
-import { exportMarkdownToWord } from '../../../src/api/documents'
-import AmlReviewWorkspace from '../../../src/features/conversation-assistant/AmlReviewWorkspace.vue'
+import { exportMarkdownToWord } from '../../../src/client/api/documents'
+import AmlReviewWorkspace from '../../../src/client/features/conversation-assistant/AmlReviewWorkspace.vue'
 
-vi.mock('../../../src/api/documents', () => ({ exportMarkdownToWord: vi.fn() }))
+vi.mock('../../../src/client/api/documents', () => ({ exportMarkdownToWord: vi.fn() }))
 
 const files = [
   { file_id: 'ledger', original_name: '交易流水.xlsx' },

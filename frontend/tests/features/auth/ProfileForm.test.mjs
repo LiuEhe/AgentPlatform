@@ -2,13 +2,13 @@
 import assert from 'node:assert/strict'
 import { test, vi } from 'vitest'
 import { mount, find, text, flush, auth, vue, mocked, stubComponent, routerStubs } from '../../helpers/componentTestHarness.mjs'
-import ProfileForm from '../../../src/features/auth/ProfileForm.vue'
+import ProfileForm from '../../../src/client/features/auth/ProfileForm.vue'
 
-vi.mock('../../../src/features/auth/useAuth', async original => ({ ...await original(), useAuth: mocked('./useAuth', 'useAuth') }))
-vi.mock('../../../src/features/auth/UserAvatar.vue', () => ({ default: stubComponent('./UserAvatar.vue') }))
+vi.mock('../../../src/shared/identity/useAuth', async original => ({ ...await original(), useAuth: mocked('./useAuth', 'useAuth') }))
+vi.mock('../../../src/shared/identity/UserAvatar.vue', () => ({ default: stubComponent('./UserAvatar.vue') }))
 vi.mock('vue-router', () => routerStubs)
-vi.mock('../../../src/api/users', async original => ({ ...await original(), getProfile: mocked('../../api/users', 'getProfile'), updateProfile: mocked('../../api/users', 'updateProfile'), uploadAvatar: mocked('../../api/users', 'uploadAvatar') }))
-vi.mock('../../../src/features/auth/AvatarCropper.vue', () => ({ default: stubComponent('./AvatarCropper.vue') }))
+vi.mock('../../../src/client/api/users', async original => ({ ...await original(), getProfile: mocked('../../api/users', 'getProfile'), updateProfile: mocked('../../api/users', 'updateProfile'), uploadAvatar: mocked('../../api/users', 'uploadAvatar') }))
+vi.mock('../../../src/client/features/auth/AvatarCropper.vue', () => ({ default: stubComponent('./AvatarCropper.vue') }))
 
 const profile = { user_id: 'a', username: 'alice', display_name: 'Alice', role: 'user', has_avatar: false, updated_at: 'one',
   email: 'old@example.com', gender: null, birthday: null, phone_number: null, address: null, bio: 'old' }

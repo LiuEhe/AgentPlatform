@@ -1,19 +1,21 @@
-import { createApp, watch } from 'vue'
+import { computed, createApp, watch } from 'vue'
 // Keep feature styles eager and ordered; navigation must not change the cascade.
-import './features/auth/auth.css'
+import './client/features/auth/auth.css'
 import './style.css'
-import './views/public-pages.css'
-import './features/agent-directory/agent-directory.css'
-import './features/conversation-assistant/conversation.css'
-import './features/conversation-assistant/due-diligence.css'
-import './features/institution-review/review.css'
-import './features/auth/account.css'
+import './client/views/public-pages.css'
+import './client/features/agent-directory/agent-directory.css'
+import './client/features/conversation-assistant/conversation.css'
+import './client/features/conversation-assistant/due-diligence.css'
+import './client/features/institution-review/review.css'
+import './shared/identity/account.css'
 import App from './App.vue'
 import { router, installAuthRouting } from './router'
-import { authKey, createAuthController } from './features/auth/useAuth'
-import { authApi } from './api/auth'
-import { installAuthHooks } from './api/client'
-import { firstAdminPath, hasPermission } from './features/admin/permissions'
+import { authKey, createAuthController } from './shared/identity/useAuth'
+import { authApi } from './shared/identity/authApi'
+import { installAuthHooks } from './shared/http/client'
+import { firstAdminPath } from './admin/features/permissions'
+import { decideRouteAccess } from './router/access'
+import { adminEntryKey } from './shared/identity/accountMenuEntry'
 
 const auth = createAuthController(authApi)
 installAuthHooks({ capture: auth.capture, captureAdmin: auth.captureAdmin, isCurrent: auth.isCurrent, onAuthError(error, ticket) {
@@ -24,15 +26,12 @@ installAuthHooks({ capture: auth.capture, captureAdmin: auth.captureAdmin, isCur
   else if (error.code === 'FORBIDDEN' && ticket.accessVersion !== undefined) void auth.revalidate()
 } })
 installAuthRouting(auth)
-watch([auth.phase, router.currentRoute], ([phase, route]) => {
-  if (!route.meta.private) return
-  if (['anonymous', 'logout-pending'].includes(phase)) void router.replace('/login')
-  else if (phase === 'password-required' && route.name !== 'password') void router.replace('/account/password')
-  else if (phase === 'authenticated' && route.meta.admin) {
-    const permission = route.meta.permission
-    if (!permission || !hasPermission(auth.permissions.value, permission)) {
-      void router.replace(firstAdminPath(auth.permissions.value) ?? '/account')
-    }
-  }
+watch([auth.phase, auth.permissions, router.currentRoute], ([, , route]) => {
+  const { redirect } = decideRouteAccess(route, auth)
+  if (redirect) void router.replace(redirect)
 })
-createApp(App).provide(authKey, auth).use(router).mount('#app')
+createApp(App)
+  .provide(authKey, auth)
+  .provide(adminEntryKey, computed(() => firstAdminPath(auth.permissions.value)))
+  .use(router)
+  .mount('#app')

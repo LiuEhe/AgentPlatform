@@ -114,7 +114,7 @@ pnpm dev
 
 个人资料的性别和生日使用同色系选择面板，支持键盘操作；生日可直接输入 `YYYY-MM-DD`，也可快速选择年份、月份和日期，清空后保存为未填写。无效日期及未来日期不能提交。离开有未保存修改的资料页时，点击“取消”继续编辑，点击“确认”放弃本页文字修改并跳转；已保存的头像不受影响。
 
-认证由 `features/auth/useAuth.ts` 统一管理，HTTP 客户端绑定 credentials、CSRF、登录上下文和身份代次（用于识别旧请求）。SSE URL 只传公开上下文 ID；认证恢复不重放业务请求。
+认证由 `src/shared/identity/useAuth.ts` 统一管理，HTTP 客户端绑定 credentials、CSRF、登录上下文和身份代次（用于识别旧请求）。SSE URL 只传公开上下文 ID；认证恢复不重放业务请求。
 
 - 退出、换号、401 或上下文冲突：卸载私有页面与缓存，清除草稿、附件、会话快照、重试项、位置和 Blob URL；旧响应不能交付内容或使新账号退出。
 - 页面隐藏或恢复：先遮蔽私有内容，核验登录后再展示；网络或数据库故障时保持遮蔽并禁写，确认原登录后可恢复内存。
@@ -127,7 +127,7 @@ pnpm dev
 
 业务动作仍由各页面处理；账号确认绑定打开时的目标与身份，审核结束会关闭过时的停止提示。头像裁剪、用户资料、创建用户及重置密码仍使用各自专用界面。
 
-代码分工：`views/` 组合页面，`features/` 管业务交互，`api/` 管 HTTP/SSE，`components/` 放共享组件。会话的 `useConversation.ts` 协调页面状态，`conversationSnapshots.ts` 管草稿及会话快照，`conversationDeletions.ts` 管删除请求与清理重试。
+使用端的页面、交互和请求归 `src/client/`，后台对应代码归 `src/admin/`。两端复用 `src/shared/` 下的身份状态、HTTP 客户端和通用组件。根路由使用 Vue Router 4.6.4 的 `createRouter` 装配两端，`router/access.ts` 统一计算私有内容的可见性与跳转。会话的 `useConversation.ts` 协调页面状态，`conversationSnapshots.ts` 管草稿及会话快照，`conversationDeletions.ts` 管删除请求与清理重试。
 
 `App.vue` 管公共外壳与缓存；`style.css` 保留主题、基础和公共样式，账号、会话、审核及公共页面 CSS 放在各自目录，由 `main.ts` 按固定顺序加载，保持页面切换前后的样式一致。认证使用 Vue provide/inject，未引入全局状态管理库。完整路径见[项目目录](../docs/ai-coding/project-structure.md)。
 

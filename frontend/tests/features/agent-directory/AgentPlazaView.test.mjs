@@ -2,11 +2,11 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { createMemoryHistory, createRouter } from 'vue-router'
-import { listAgents } from '../../../src/api/agents'
-import AgentPlazaView from '../../../src/views/AgentPlazaView.vue'
+import { listAgents } from '../../../src/client/api/agents'
+import AgentPlazaView from '../../../src/client/views/AgentPlazaView.vue'
 import { router as applicationRouter } from '../../../src/router'
 
-vi.mock('../../../src/api/agents', () => ({ listAgents: vi.fn() }))
+vi.mock('../../../src/client/api/agents', () => ({ listAgents: vi.fn() }))
 
 const conversation = { agent_id: 'conversation_assistant', name: '会话助手', description: '讨论与整理材料。' }
 const diligence = { agent_id: 'due_diligence', name: '尽职调查助手', description: '来自目录接口的证据核对说明。' }

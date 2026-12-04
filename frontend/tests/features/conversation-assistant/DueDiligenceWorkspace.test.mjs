@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 import { mount } from '@vue/test-utils'
 import { afterEach, expect, test } from 'vitest'
-import DueDiligenceForm from '../../../src/features/conversation-assistant/DueDiligenceForm.vue'
-import DueDiligenceReport from '../../../src/features/conversation-assistant/DueDiligenceReport.vue'
-import { diligenceFollowup, readDiligenceRequest } from '../../../src/features/conversation-assistant/dueDiligenceScope'
+import DueDiligenceForm from '../../../src/client/features/conversation-assistant/DueDiligenceForm.vue'
+import DueDiligenceReport from '../../../src/client/features/conversation-assistant/DueDiligenceReport.vue'
+import { diligenceFollowup, readDiligenceRequest } from '../../../src/client/features/conversation-assistant/dueDiligenceScope'
 
 const wrappers = []
 function render(component, props) {

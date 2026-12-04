@@ -2,11 +2,11 @@
 import assert from 'node:assert/strict'
 import { test, vi } from 'vitest'
 import { mount, find, text, flush, auth, vue, mocked, stubComponent } from '../../helpers/componentTestHarness.mjs'
-import UserManagement from '../../../src/features/admin/UserManagement.vue'
+import UserManagement from '../../../src/admin/features/UserManagement.vue'
 
-vi.mock('../../../src/features/auth/useAuth', async original => ({ ...await original(), useAuth: mocked('./useAuth', 'useAuth') }))
-vi.mock('../../../src/features/auth/UserAvatar.vue', () => ({ default: stubComponent('./UserAvatar.vue') }))
-vi.mock('../../../src/api/admin', async original => ({ ...await original(), createUser: mocked('../../api/admin', 'createUser'), getUserProfile: mocked('../../api/admin', 'getUserProfile'), listUsers: mocked('../../api/admin', 'listUsers'), listRoles: mocked('../../api/admin', 'listRoles'), resetUserPassword: mocked('../../api/admin', 'resetUserPassword'), setUserStatus: mocked('../../api/admin', 'setUserStatus'), setUserRoles: mocked('../../api/admin', 'setUserRoles') }))
+vi.mock('../../../src/shared/identity/useAuth', async original => ({ ...await original(), useAuth: mocked('./useAuth', 'useAuth') }))
+vi.mock('../../../src/shared/identity/UserAvatar.vue', () => ({ default: stubComponent('./UserAvatar.vue') }))
+vi.mock('../../../src/admin/api', async original => ({ ...await original(), createUser: mocked('../../api/admin', 'createUser'), getUserProfile: mocked('../../api/admin', 'getUserProfile'), listUsers: mocked('../../api/admin', 'listUsers'), listRoles: mocked('../../api/admin', 'listRoles'), resetUserPassword: mocked('../../api/admin', 'resetUserPassword'), setUserStatus: mocked('../../api/admin', 'setUserStatus'), setUserRoles: mocked('../../api/admin', 'setUserRoles') }))
 
 const users = [{ user_id: 'a', username: 'admin', display_name: 'Admin', role_ids: ['system_admin'], status: 'active' },
   { user_id: 'b', username: 'bob', display_name: 'Bob', role_ids: [], status: 'disabled' }]
