@@ -183,7 +183,7 @@ export function useCases(agentDisabled: () => boolean) {
       if (!signal.aborted) await reload(c.id, signal)
     })
   }
-  async function upload(files: File[], replaces?: string) {
+  async function upload(files: File[], replaces?: string, typeId?: string) {
     const c = current.value
     if (!c) return
     await write(async signal => {
@@ -191,11 +191,11 @@ export function useCases(agentDisabled: () => boolean) {
         if (signal.aborted) return
         progress.value = '上传 ' + (i+1) + ' / ' + files.length + ' · ' + file.name
         try {
-            const problem = materialError(file)
-            if (problem) throw Error(problem)
-          await api.uploadMaterial(c.id, file, replaces, signal)
+          const problem = materialError(file)
+          if (problem) throw Error(problem)
+          await api.uploadMaterial(c.id, file, replaces, signal, typeId)
         } catch (reason) {
-          if (!signal.aborted) failed.value.push({ file, replaces, message: errorMessage(reason) })
+          if (!signal.aborted) failed.value.push({ file, replaces, typeId, message: errorMessage(reason) })
         }
       }
       if (!signal.aborted) { progress.value = ''; await reload(c.id, signal) }
@@ -204,7 +204,7 @@ export function useCases(agentDisabled: () => boolean) {
   async function retryUpload(item: FailedUpload) {
     if (!writable.value) return
     failed.value = failed.value.filter(row => row !== item)
-    await upload([item.file], item.replaces)
+    await upload([item.file], item.replaces, item.typeId)
   }
   function run(action: api.Action, ids: string[] = []) {
     const c = current.value

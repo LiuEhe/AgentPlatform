@@ -28,14 +28,18 @@ export interface Material {
   included: boolean
   status: string
   error: string | null
+  has_recognized_text?: boolean
 }
 export interface Evidence {
   evidence_id: string
   field_key?: string | null
+  source_field?: string
+  mixed_subjects?: boolean
   material_id: string
   file_name: string
   locator: string
   text: string
+  value?: string
 }
 export interface ReviewField {
   value: string
@@ -80,5 +84,5 @@ export interface CaseView extends Intake {
   archived_files?: FileView[]
 }
 export interface Preview { material_id: string; status: string; blocks: { locator: string; text: string }[]; error: string | null }
-export interface FailedUpload { file: File; replaces?: string; message: string }
+export interface FailedUpload { file: File; replaces?: string; typeId?: string; message: string }
 export const errorMessage = (reason: unknown) => reason instanceof Error ? reason.message : '操作失败，请重试。'

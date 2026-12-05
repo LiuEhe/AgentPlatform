@@ -85,6 +85,8 @@ uv run uvicorn app.main:create_app --factory --reload --no-access-log --loop app
 
 授信尽调使用专用案件接口 `/api/v1/due-diligence/cases`，依次执行建档、材料识别、证据复核及报告确认。案件支持每案 64 件、每件 32 MiB、原件合计 128 MiB。JPG、PDF、DOCX 和 XLSX 均在本机解析。模型只收到通过本地校验的脱敏证据数值和临时编号。
 
+案件详情的 `materials[].has_recognized_text` 表示材料是否保存了本轮解析的文本块，审稿页用它判断图片识别是否读到了文字。
+
 报告使用三套固定版本的银行模板。后端目录执行 `uv run python -m scripts.fetch_due_diligence_templates` 下载并校验模板；默认目录为 `data/due-diligence/templates`，自定义路径用 `DUE_DILIGENCE_TEMPLATE_DIR`。草稿、正式报告均可下载业务版、溯源版、证据 JSON 和原件资料包。已有数据库需要[显式升级到 v6](../docs/database.md#已有库升级到-v6)。
 
 以下业务路径默认带 `/api/v1`，可由 `API_PREFIX` 修改。认证要求见下文。

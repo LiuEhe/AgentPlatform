@@ -102,7 +102,8 @@ class DueDiligenceStore:
         reports = []
         if details:
             files = await conn.fetch(
-                "SELECT * FROM due_diligence_materials WHERE session_id=$1 ORDER BY created_at,id",
+                "SELECT *, jsonb_array_length(blocks) > 0 AS has_recognized_text "
+                "FROM due_diligence_materials WHERE session_id=$1 ORDER BY created_at,id",
                 case_id,
             )
             reports = await conn.fetch(
@@ -118,7 +119,10 @@ class DueDiligenceStore:
             "loan_type": row["loan_type"],
             "template_code": row["template_code"],
             "active_run_id": str(row["active_run_id"]) if row["active_run_id"] else None,
-            "materials": [material_view(item) for item in files],
+            "materials": [
+                {**material_view(item), "has_recognized_text": item["has_recognized_text"]}
+                for item in files
+            ],
             "reports": [report_view(report) for report in reports],
             "fields": result.get("fields", {}),
             "evidence": result.get("evidence", []),

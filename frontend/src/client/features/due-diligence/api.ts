@@ -15,10 +15,11 @@ export const createCase = (intake: Intake, client_request_id: string, signal: Ab
   json<CaseView>(root, 'POST', { ...intake, client_request_id }, signal)
 export const updateCase = (c: CaseView, intake: Intake, signal: AbortSignal) =>
   json<CaseView>(item(c.id), 'PATCH', { ...intake, revision: c.revision }, signal)
-export function uploadMaterial(id: string, file: File, replaces: string | undefined, signal: AbortSignal) {
+export function uploadMaterial(id: string, file: File, replaces: string | undefined, signal: AbortSignal, typeId?: string) {
   const body = new FormData()
   body.set('file', file)
   if (replaces) body.set('replaces_material_id', replaces)
+  if (typeId) body.set('type_id', typeId)
   return apiRequest<Material>(item(id) + '/materials', { method: 'POST', body, signal })
 }
 export const updateMaterial = (c: CaseView, id: string, update: { included: boolean } | { type_id: string }, signal: AbortSignal) =>

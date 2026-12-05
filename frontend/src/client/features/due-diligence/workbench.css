@@ -74,10 +74,28 @@
 .dd-page-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 10px; padding-top: 14px; border-top: 1px solid var(--border); }
 .dd-start-action { margin-inline-end: auto; }
 .dd-review-summary { border-inline-start: 3px solid var(--accent); background: var(--surface); }
-.dd-review-layout { display: grid; grid-template-columns: minmax(220px, 32%) minmax(0, 1fr); align-items: start; gap: 16px; }
-.dd-review-queue { display: grid; gap: 6px; max-height: min(60dvh, 540px); overflow: auto; }
+.dd-review-layout { display: grid; grid-template-columns: minmax(230px, 29%) minmax(0, 1fr); align-items: start; gap: 16px; }
+.dd-review-detail:only-child { grid-column: 1 / -1; }
+.dd-review-navigation { gap: 16px; }
+.dd-review-group { display: grid; gap: 8px; min-width: 0; }
+.dd-review-group + .dd-review-group { border-top: 1px solid var(--border); padding-top: 12px; }
+.dd-review-group h2 small { margin-inline-start: 4px; font-weight: 400; }
+.dd-review-queue { display: grid; gap: 6px; }
 .dd-review-queue .button, .dd-category-options .button { text-align: start; white-space: normal; justify-content: space-between; }
+.dd-review-queue .button > span { min-width: 0; overflow-wrap: anywhere; }
 .dd-review-queue small { color: var(--muted); white-space: nowrap; }
+.dd-material-preview { display: grid; gap: 8px; }
+.dd-image-frame { display: grid; place-items: center; padding: 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--canvas); }
+.dd-material-check { gap: 8px; }
+.dd-material-next { display: grid; gap: 2px; padding: 10px 12px; border-inline-start: 2px solid var(--accent); border-radius: 5px; background: var(--canvas); }
+.dd-material-check .dd-actions { margin-top: 4px; }
+.dd-read-fields > summary { color: var(--muted); min-height: 32px; padding-block: 5px; }
+.dd-guide, .dd-read-fields dl { display: grid; gap: 8px; margin: 0; }
+.dd-guide div, .dd-read-fields dl { display: grid; grid-template-columns: minmax(95px, 24%) minmax(0, 1fr); gap: 8px; padding-block: 6px; border-bottom: 1px solid var(--border); }
+.dd-guide dt, .dd-read-fields dt { font-weight: 600; }
+.dd-guide dd, .dd-read-fields dd { margin: 0; }
+.dd-field-inspection { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 14px; align-items: start; }
+.dd-current-evidence { display: grid; gap: 6px; padding: 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--canvas); }
 .dd-dialog { width: min(540px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); padding: 0; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); color: var(--ink); }
 .dd-dialog-wide { width: min(780px, calc(100vw - 24px)); }
 .dd-dialog::backdrop { background: var(--backdrop); }
@@ -90,7 +108,7 @@
 @media (max-width: 920px) {
   .dd-intake-layout, .dd-review-layout { grid-template-columns: minmax(0, 1fr); }
   .dd-intake-panel { padding: 16px; }
-  .dd-review-queue { max-height: 200px; }
+  .dd-review-navigation { max-height: min(43dvh, 350px); overflow-y: auto; }
 }
 @media (max-width: 900px) {
   .dd-workspace { grid-template-columns: 180px minmax(0,1fr); }
@@ -108,7 +126,7 @@
   .dd-workspace .conversation-header { padding: 0 12px; }
 }
 @media (max-width: 560px) {
-  .dd-intake-fields, .dd-material-row { grid-template-columns: minmax(0, 1fr); }
+  .dd-intake-fields, .dd-material-row, .dd-field-inspection { grid-template-columns: minmax(0, 1fr); }
   .dd-intake-actions { justify-content: flex-start; }
   .dd-intake-actions > p { width: 100%; }
 }

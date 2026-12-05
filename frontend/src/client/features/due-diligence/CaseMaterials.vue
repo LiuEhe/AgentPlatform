@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onDeactivated, ref } from 'vue'
+import { computed, onDeactivated, ref } from 'vue'
 import { ArrowLeftRight, ChevronDown, CircleMinus, FileText, Plus, RotateCcw } from '@lucide/vue'
 import ConfirmDialog from '../../../shared/components/ConfirmDialog.vue'
 import CaseDialog from './CaseDialog.vue'
+import MaterialPreview from './MaterialPreview.vue'
 import * as api from './api'
 import { useCaseDownload } from './useCaseDownload'
-import { errorMessage, materialAccept, materialLimits, statuses, type CaseView, type Material, type Preview, type FailedUpload } from './types'
+import { materialAccept, materialLimits, statuses, type CaseView, type Material, type FailedUpload } from './types'
 
 const props = defineProps<{ record: CaseView; disabled: boolean; failed: FailedUpload[] }>()
 const emit = defineEmits<{
@@ -20,9 +21,6 @@ const category = ref<Material>()
 const removal = ref<Material>()
 const search = ref('')
 const shown = ref<Material>()
-const preview = ref<Preview>()
-const image = ref('')
-const previewError = ref('')
 const showExcluded = ref(false)
 const { downloading, downloadError, download } = useCaseDownload(() => props.record.id)
 const included = computed(() => props.record.materials.filter(item => item.included))
@@ -30,22 +28,7 @@ const excluded = computed(() => props.record.materials.filter(item => !item.incl
 const visible = computed(() => showExcluded.value ? [...included.value, ...excluded.value] : included.value)
 const categories = computed(() => Object.entries(props.record.material_types ?? {}).filter(([id, label]) =>
   (id + label).toLowerCase().includes(search.value.trim().toLowerCase())))
-let controller: AbortController | undefined
-
-function resetPreview() {
-  controller?.abort()
-  if (image.value) URL.revokeObjectURL(image.value)
-  image.value = ''
-  preview.value = undefined
-  previewError.value = ''
-}
-function closePreview() {
-  resetPreview()
-  shown.value = undefined
-}
-function resetDialogs() { closePreview(); category.value = undefined; removal.value = undefined }
-onBeforeUnmount(resetDialogs)
-onDeactivated(resetDialogs)
+onDeactivated(() => { shown.value = undefined; category.value = undefined; removal.value = undefined })
 
 function focusMaterial(id?: string) {
   const file = id && Array.from(root.value?.querySelectorAll<HTMLButtonElement>('[data-material-id]') ?? [])
@@ -75,21 +58,6 @@ function remove() {
   if (removal.value) emit('change', removal.value.id, { included: false })
   removal.value = undefined
 }
-async function inspect(material: Material) {
-  resetPreview()
-  shown.value = material
-  const request = new AbortController()
-  controller = request
-  try {
-    if (material.suffix === 'jpg') {
-      const blob = await api.original(props.record.id, material.id, request.signal)
-      if (!request.signal.aborted) image.value = URL.createObjectURL(new Blob([blob], { type: 'image/jpeg' }))
-    } else {
-      const result = await api.previewMaterial(props.record.id, material.id, request.signal)
-      if (!request.signal.aborted) preview.value = result
-    }
-  } catch (reason) { if (!request.signal.aborted) previewError.value = errorMessage(reason) }
-}
 </script>
 
 <template>
@@ -107,7 +75,7 @@ async function inspect(material: Material) {
       @click="showExcluded = !showExcluded">{{ showExcluded ? '收起已移出材料' : `查看已移出材料（${excluded.length}）` }}</button>
     <article v-for="m in visible" :key="m.id" class="dd-row dd-material-row">
       <div class="dd-material-name">
-        <button type="button" class="text-button" :data-material-id="m.id" @click="inspect(m)"><FileText :size="15" aria-hidden="true" />{{ m.file_name }}</button>
+        <button type="button" class="text-button" :data-material-id="m.id" @click="shown = m"><FileText :size="15" aria-hidden="true" />{{ m.file_name }}</button>
         <p class="small muted">{{ (m.size_bytes / 1024).toFixed(1) }} KiB · {{ m.included ? statuses[m.status] ?? m.status : '已移出' }}</p>
       </div>
       <div class="dd-material-tools">
@@ -123,18 +91,12 @@ async function inspect(material: Material) {
         <button v-if="m.included && m.status === 'failed'" type="button" class="text-button" :disabled="disabled" @click="emit('retry', m.id)">重试识别</button>
       </p>
     </article>
-    <CaseDialog v-if="shown" title="材料预览" wide @close="closePreview">
+    <CaseDialog v-if="shown" title="材料预览" wide @close="shown = undefined">
       <div class="dd-card-title"><strong>{{ shown.file_name }}</strong>
         <button type="button" class="button" :disabled="downloading" @click="download(shown.file_name, signal => api.original(record.id, shown!.id, signal))">下载原件</button>
       </div>
       <p v-if="downloadError" class="field-error" role="alert">{{ downloadError }}</p>
-      <img v-if="image" class="dd-original-image" :src="image" :alt="shown.file_name" />
-      <template v-else-if="preview">
-        <div v-if="preview.blocks.length" class="dd-preview-blocks"><p v-for="(block, index) in preview.blocks" :key="index" class="dd-text"><b>{{ block.locator }}</b><br />{{ block.text }}</p></div>
-        <p v-else class="muted">这份材料没有可显示的文字，请下载原件查看。</p>
-      </template>
-      <p v-else-if="previewError" class="field-error" role="alert">{{ previewError }} <button type="button" class="text-button" @click="inspect(shown)">重试预览</button></p>
-      <p v-else class="muted" role="status">正在读取材料…</p>
+      <MaterialPreview :case-id="record.id" :material="shown" />
     </CaseDialog>
     <CaseDialog v-if="category" title="选择材料分类" @close="category = undefined">
       <p class="muted">{{ category.file_name }}</p>

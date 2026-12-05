@@ -88,13 +88,81 @@ test('a material name opens a dialog before recognition', async () => {
 
 test('field issues with different causes open the same named review field', async () => {
   const field = '申请授信额度'
-  records = [blank('a', { phase: 'review', fields: { [field]: { value: '50 万元', source: 'local', evidence_ids: [] } },
+  records = [blank('a', { phase: 'review', fields: { [field]: { value: '50 万元', source: 'local', evidence_ids: ['E1'] } },
+    evidence: [{ evidence_id: 'E1', field_key: field, material_id: 'm', file_name: '申请书.docx', locator: '段落 1', text: '申请金额：50 万元' }],
     issues: ['FIELD_UNVERIFIED', 'FIELD_CONFLICT'].map(code => ({ code, field_key: field, message: code, blocking: true })) })]
   await show()
-  expect(wrapper.get('[aria-label="待处理事项"]').findAll('button')).toHaveLength(1)
-  await wrapper.get('[aria-label="待处理事项"] button').trigger('click')
+  expect(wrapper.get('[aria-label="待核验字段"]').findAll('button')).toHaveLength(1)
+  await wrapper.get('[aria-label="待核验字段"] button').trigger('click')
   expect(wrapper.get('[name=field_value]').element.value).toBe('50 万元')
+  expect(wrapper.get('[aria-label="当前证据"]').text()).toContain('申请金额：50 万元')
   expect(wrapper.text()).not.toContain('模板 template2')
+})
+
+test('one unreadable ID offers replacement without loading the original and groups the missing evidence', async () => {
+  const missing = ['BORROWER_IDENTITY', 'GOVERNANCE', 'REQUEST', 'CONTROLLER', 'CREDIT', 'LITIGATION', 'FINANCIAL']
+  const fields = ['申请人名称', '统一社会信用代码', '申请授信额度', '授信用途_借款人申请',
+    '期限_借款人申请', '利率_借款人申请', '借款人征信情况及不良记录', '借款人涉诉情况']
+  const material = { id: 'id-card', file_name: '合成证件.jpg', type_id: 'M05', suffix: 'jpg', included: true, status: 'review', has_recognized_text: false }
+  records = [blank('a', { phase: 'review', materials: [material], issues: [
+    { code: 'MATERIAL_INCOMPLETE', material_id: 'id-card', message: '请检查原件。', blocking: true },
+    ...missing.map(code => ({ code: 'MISSING_' + code, message: code, blocking: true })),
+    ...fields.map(field_key => ({ code: 'FIELD_UNVERIFIED', field_key, message: '缺少字段证据。', blocking: true })),
+  ] })]
+  handle = async () => { throw Error('unexpected preview request') }
+  await show()
+  expect(wrapper.get('.dd-review-summary').text()).toContain('1 份材料需检查')
+  expect(wrapper.get('.dd-review-summary').text()).toContain('7 类材料待补')
+  expect(wrapper.get('[aria-label="待补材料"]').findAll('button')).toHaveLength(7)
+  expect(wrapper.find('[aria-label="待核验字段"]').exists()).toBe(false)
+  const card = wrapper.get('[aria-label="材料检查"]')
+  expect(card.text()).toContain('本轮未识别到可读文字')
+  expect(card.text()).toContain('下一步')
+  expect(button('替换原件').classes()).toContain('button-primary')
+  expect(button('重试识别')).toBeTruthy()
+  expect(wrapper.find('.dd-review-detail img').exists()).toBe(false)
+  expect(apiRequest.mock.calls.some(([url]) => /\/(original|preview)$/.test(url))).toBe(false)
+  await wrapper.get('[data-review-group="MISSING_REQUEST"]').trigger('click')
+  expect(wrapper.get('.dd-review-detail').text()).toContain('授信申请书')
+  expect(wrapper.get('.dd-review-detail').text()).toContain('利率')
+  expect(wrapper.get('.dd-review-detail button').text()).toContain('补充')
+})
+test('an ID with a recognized name but no controller evidence points to the matching material group', async () => {
+  records = [blank('a', { phase: 'review', materials: [
+    { id: 'card', file_name: '合成证件.jpg', type_id: 'M05', suffix: 'jpg', included: true, status: 'complete', has_recognized_text: true },
+  ], evidence: [
+    { evidence_id: 'name', material_id: 'card', source_field: '姓名', value: '示例姓名', locator: '图 1 OCR 行 1' },
+  ], issues: [
+    { code: 'SUBJECT_MISMATCH', material_id: 'card', blocking: true, message: '请核对登记主体。' },
+    { code: 'MISSING_GOVERNANCE', blocking: true, message: '补充公司资料。' },
+  ] })]
+  await show()
+  const card = wrapper.get('[aria-label="材料检查"]')
+  expect(card.text()).toContain('已识别到证件姓名')
+  expect(card.text()).toContain('缺少归属依据')
+  expect(button('重试识别')).toBeUndefined()
+  await button('补充实控人资料').trigger('click')
+  expect(wrapper.get('[data-review-group="MISSING_GOVERNANCE"]').attributes('aria-pressed')).toBe('true')
+  expect(wrapper.get('.dd-guide').text()).toContain('公司章程')
+})
+test('supplementing an application group sends the file to that case with its category', async () => {
+  records = [blank('a', { phase: 'review', issues: [
+    { code: 'MISSING_REQUEST', message: '需补充授信申请书。', blocking: true },
+  ] })]
+  const requests = []
+  handle = async (url, init) => {
+    requests.push([url, init.body.get('file').name, init.body.get('type_id')])
+    return { id: 'm' }
+  }
+  await show()
+  const input = wrapper.get('.dd-review-detail input[type=file]')
+  const picker = vi.spyOn(input.element, 'click').mockImplementation(() => {})
+  await button('补充材料').trigger('click')
+  expect(picker).toHaveBeenCalledOnce()
+  Object.defineProperty(input.element, 'files', { value: [new File(['sample'], '合成申请书.docx')] })
+  await input.trigger('change')
+  await flushPromises()
+  expect(requests).toEqual([[root + '/a/materials', '合成申请书.docx', 'M31']])
 })
 test('invalid amount stays in the form, focuses the error and does not create a case', async () => {
   await show()

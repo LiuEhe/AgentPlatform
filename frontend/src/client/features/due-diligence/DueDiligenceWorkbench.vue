@@ -14,11 +14,13 @@ import type { FileView } from '../conversation-assistant/types'
 import CaseIntake from './CaseIntake.vue'
 import CaseMaterials from './CaseMaterials.vue'
 import CaseReview from './CaseReview.vue'
+import MaterialCheckCard from './MaterialCheckCard.vue'
 import CaseDialog from './CaseDialog.vue'
+import { reviewChecklist, type ReviewItem } from './reviewChecklist'
 import { useCases } from './useCases'
 import { useCaseDownload } from './useCaseDownload'
 import * as api from './api'
-import { fieldLabel, loans, phases, variants, type Evidence, type FieldEdit, type Intake, type Report, type ReportKind, type ReviewIssue, type Variant } from './types'
+import { fieldLabel, loans, materialAccept, phases, statuses, variants, type Evidence, type FieldEdit, type Intake, type Report, type ReportKind, type Variant } from './types'
 import './workbench.css'
 
 defineOptions({ name: 'DueDiligenceWorkbench' })
@@ -38,6 +40,8 @@ const heading = ref<HTMLElement>()
 const reviewDetail = ref<HTMLElement>()
 const reviewPanel = ref<InstanceType<typeof CaseReview>>()
 const materialsPanel = ref<InstanceType<typeof CaseMaterials>>()
+const reviewPicker = ref<HTMLInputElement>()
+let reviewUploadTarget: { caseId: string; replaces?: string; typeId?: string } | undefined
 const activeIssue = ref('')
 const archivedFile = ref<FileView>()
 const confirmation = ref<{ id: string; revision: number; kind: ReportKind | 'delete' }>()
@@ -46,6 +50,7 @@ watch(() => current.value?.id, () => {
   editing.value = false
   evidence.value = undefined
   activeIssue.value = ''
+  reviewUploadTarget = undefined
   archivedFile.value = undefined
   confirmation.value = undefined
   if (viewport.value) viewport.value.scrollTop = 0
@@ -55,26 +60,27 @@ watch(() => current.value?.phase, phase => {
 })
 onDeactivated(() => { confirmation.value = undefined; evidence.value = undefined; archivedFile.value = undefined; mobileList.value = false })
 
-interface ReviewItem { key: string; title: string; issues: ReviewIssue[]; field?: string; material?: string; state: string }
-const reviewItems = computed(() => {
-  const items = new Map<string, ReviewItem>()
-  const record = current.value
-  if (!record) return []
-  for (const issue of record.issues) {
-    const key = issue.field_key ? 'field:' + issue.field_key : issue.material_id ? 'material:' + issue.material_id : issue.code
-    const grouped = items.get(key)
-    if (grouped) { grouped.issues.push(issue); continue }
-    const field = issue.field_key && record.fields[issue.field_key] ? issue.field_key : undefined
-    const file = record.materials.find(material => material.id === issue.material_id)
-    const title = issue.field_key ? fieldLabel(issue.field_key) : file?.file_name ||
-      issue.label || issue.message.replace(/^(待补或待核验|案件适用条件尚缺)[：:]\s*/, '')
-    items.set(key, { key, title, issues: [issue], field, material: file?.id,
-      state: field || file ? '待核验' : '待补材料' })
-  }
-  return [...items.values()]
-})
+const checklist = computed(() => current.value ? reviewChecklist(current.value) : { uploaded: [], missing: [], fields: [], other: [] })
+const reviewItems = computed(() => [...checklist.value.uploaded, ...checklist.value.missing, ...checklist.value.fields, ...checklist.value.other])
+const reviewSections = computed(() => [
+  { label: '已上传材料', kind: 'uploaded', items: checklist.value.uploaded },
+  { label: '待补材料', kind: 'missing', items: checklist.value.missing },
+  { label: '待核验字段', kind: 'fields', items: checklist.value.fields },
+  { label: '其他核查', kind: 'other', items: checklist.value.other },
+].filter(section => section.items.length))
 const selectedIssue = computed(() => reviewItems.value.find(item => item.key === activeIssue.value) ??
-  reviewItems.value.find(item => item.field) ?? reviewItems.value[0])
+  checklist.value.uploaded.find(item => item.issues.length) ?? checklist.value.fields[0] ??
+  checklist.value.uploaded[0] ?? checklist.value.missing[0] ?? checklist.value.other[0])
+const reviewSummary = computed(() => {
+  const { uploaded, missing, fields, other } = checklist.value
+  const check = uploaded.filter(item => item.issues.length).length
+  return [check && `${check} 份材料需检查`, missing.length && `${missing.length} 类材料待补`,
+    fields.length && `${fields.length} 个字段待核验`, other.length && `${other.length} 项其他核查`].filter(Boolean).join(' · ')
+})
+const relatedUploads = computed(() => {
+  const typeId = selectedIssue.value?.guide?.typeId
+  return typeId ? checklist.value.uploaded.filter(item => item.material?.type_id === typeId) : []
+})
 const reportAvailable = computed(() => current.value?.phase === 'review' || current.value?.phase === 'generated')
 const canStart = computed(() => current.value?.materials.some(material => material.included))
 const runAction = computed(() => current.value?.has_assessment ? 'reassess' : 'recognize')
@@ -93,9 +99,41 @@ async function openIssue(key: string) {
   if (field && writable.value) await reviewPanel.value?.openField(field)
   else reviewDetail.value?.focus()
 }
-async function openMaterialsForIssue() {
-  await openPane('materials', selectedIssue.value?.material)
-  if (!selectedIssue.value?.material) materialsPanel.value?.focusMaterial()
+function rowState(item: ReviewItem, kind: string) {
+  if (item.material) return item.issues.length ? '需检查' : statuses[item.material.status] ?? '已上传'
+  if (kind === 'missing') return item.fields.length ? `${item.fields.length} 个字段缺证` : '待补'
+  return '待核验'
+}
+function issueMessages(item: ReviewItem) {
+  const relevant = item.group ? item.issues.filter(issue => !issue.field_key && (!item.guide || issue.code !== item.group)) : item.issues
+  return [...new Set(relevant.map(issue => issue.message))]
+}
+function pickReviewFiles(item: ReviewItem, replaces?: string) {
+  if (!current.value || !writable.value || !reviewPicker.value) return
+  const originalType = item.material?.type_id
+  const typeId = replaces ? (originalType === 'M99' ? undefined : originalType ?? undefined) : item.guide?.typeId
+  reviewUploadTarget = { caseId: current.value.id, replaces, typeId }
+  reviewPicker.value.multiple = !replaces
+  reviewPicker.value.click()
+}
+function supplementController(item: ReviewItem) {
+  const group = checklist.value.missing.find(entry => entry.group === 'MISSING_GOVERNANCE')
+  if (group) void openIssue(group.key)
+  else pickReviewFiles(item)
+}
+function acceptReviewFiles(event: Event) {
+  const input = event.target as HTMLInputElement
+  const target = reviewUploadTarget
+  reviewUploadTarget = undefined
+  const files = Array.from(input.files ?? [])
+  input.value = ''
+  if (writable.value && target && target.caseId === current.value?.id && files.length)
+    void upload(files, target.replaces, target.typeId)
+}
+function downloadMaterial(item: ReviewItem) {
+  const c = current.value
+  const material = item.material
+  if (c && material) void download(material.file_name, signal => api.original(c.id, material.id, signal))
 }
 function selectNew() {
   editing.value = false
@@ -205,25 +243,48 @@ function getReport(version: Report, variant: Variant) {
           </template>
           <div v-if="reportAvailable" v-show="pane === 'review'" class="dd-stack">
             <div class="dd-notice dd-review-summary">
-              <strong>{{ reviewItems.length ? `待处理 ${reviewItems.length} 项` : '本次核验已完成' }}</strong>
-              <p class="muted small">{{ reviewItems.length ? '生成正式报告前，请补齐材料并核验关键字段。' : '可以进入报告确认。' }}</p>
+              <strong>{{ reviewSummary || '本次核验已完成' }}</strong>
+              <p class="muted small">{{ reviewSummary ? '查看已上传原件，按材料补齐证据后再核验字段。' : '可以进入报告确认。' }}</p>
+            </div>
+            <div v-for="(row, index) in failed" :key="index" class="dd-notice" role="alert">
+              {{ row.file.name }} · {{ row.message }}
+              <button class="text-button" :disabled="!writable" @click="retryUpload(row)">重试上传</button>
             </div>
             <div class="dd-review-layout">
-              <section aria-label="待处理事项" class="dd-card">
-                <h2>待处理事项</h2>
-                <p v-if="!reviewItems.length" class="muted small">当前没有待处理事项。</p>
-                <div class="dd-review-queue">
-                  <button v-for="item in reviewItems" :key="item.key" class="button" type="button" :aria-pressed="selectedIssue?.key === item.key"
-                    @click="openIssue(item.key)"><span>{{ item.title }}</span><small>{{ item.state }}</small></button>
-                </div>
-              </section>
-              <div ref="reviewDetail" class="dd-stack dd-review-detail" tabindex="-1">
-                <section v-if="selectedIssue" class="dd-card">
-                  <h2>{{ selectedIssue.title }} · {{ selectedIssue.state }}</h2>
-                  <p v-for="message in [...new Set(selectedIssue.issues.map(issue => issue.message))]" :key="message" class="muted small">{{ message }}</p>
-                  <button v-if="!selectedIssue.field || selectedIssue.material" class="button" type="button"
-                    @click="openMaterialsForIssue">{{ selectedIssue.material ? '查看材料' : '前往补件' }}</button>
+              <nav v-if="reviewSections.length" class="dd-card dd-review-navigation" aria-label="案件核验清单">
+                <section v-for="section in reviewSections" :key="section.kind" :aria-label="section.label" class="dd-review-group">
+                  <h2>{{ section.label }} <small class="muted">{{ section.items.length }}</small></h2>
+                  <div class="dd-review-queue">
+                    <button v-for="item in section.items" :key="item.key" class="button" type="button" :aria-pressed="selectedIssue?.key === item.key"
+                      :data-review-group="item.group" @click="openIssue(item.key)"><span>{{ item.title }}</span><small>{{ rowState(item, section.kind) }}</small></button>
+                  </div>
                 </section>
+              </nav>
+              <div ref="reviewDetail" class="dd-stack dd-review-detail" tabindex="-1">
+                <MaterialCheckCard v-if="selectedIssue?.material" :key="selectedIssue.material.id"
+                  :record="current" :material="selectedIssue.material" :issues="selectedIssue.issues"
+                  :disabled="!writable" :downloading="downloading" :download-error="downloadError"
+                  @download="downloadMaterial(selectedIssue)" @replace="pickReviewFiles(selectedIssue, selectedIssue.material.id)"
+                  @retry="run('retry', [selectedIssue.material.id])" @manage="openPane('materials', selectedIssue.material.id)"
+                  @supplement="supplementController(selectedIssue)" />
+                <section v-else-if="selectedIssue" class="dd-card">
+                  <h2>{{ selectedIssue.title }}</h2>
+                  <p v-for="message in issueMessages(selectedIssue)" :key="message" class="muted small">{{ message }}</p>
+                  <template v-if="selectedIssue.group">
+                    <dl v-if="selectedIssue.guide" class="dd-guide">
+                      <div><dt>建议上传</dt><dd>{{ selectedIssue.guide.documents }}</dd></div>
+                      <div><dt>文件应包含</dt><dd>{{ selectedIssue.guide.contents }}</dd></div>
+                      <div v-if="selectedIssue.guide.fields?.length"><dt>可覆盖字段</dt><dd>{{ selectedIssue.guide.fields.map(fieldLabel).join('、') }}</dd></div>
+                    </dl>
+                    <p v-if="selectedIssue.fields.length" class="muted small">当前缺少证据的字段 · {{ selectedIssue.fields.map(fieldLabel).join('、') }}</p>
+                    <div class="dd-actions">
+                      <button class="button button-primary" type="button" :disabled="!writable" @click="pickReviewFiles(selectedIssue)">补充材料</button>
+                      <button v-for="item in relatedUploads" :key="item.key" class="text-button" type="button"
+                        @click="openIssue(item.key)">检查已上传的 {{ item.title }}</button>
+                    </div>
+                  </template>
+                </section>
+                <input ref="reviewPicker" type="file" hidden :accept="materialAccept" :disabled="!writable" @change="acceptReviewFiles" />
                 <CaseReview v-show="!selectedIssue || !!selectedIssue.field" ref="reviewPanel" :key="current.id" :record="current"
                   :target-field="selectedIssue?.field" :disabled="!writable" :save="saveField" @evidence="evidence = $event" />
                 <section v-if="Object.values(current.fields).some(field => field.confirmed)" class="dd-card"><h2>已核验字段</h2>

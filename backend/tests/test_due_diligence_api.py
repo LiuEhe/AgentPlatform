@@ -57,6 +57,7 @@ def test_case_recognition_publishes_review_and_confirmed_draft(monkeypatch, fake
         assert client.post(path + "/materials", files=files).status_code == 200
         case = client.get(path).json()
         assert case["revision"] == 1 and len(case["materials"]) == 1
+        assert case["materials"][0]["has_recognized_text"] is False
         preview = client.get(path + f"/materials/{original}/preview")
         assert preview.status_code == 200
         assert any("营业执照" in block["text"] for block in preview.json()["blocks"])
@@ -70,6 +71,7 @@ def test_case_recognition_publishes_review_and_confirmed_draft(monkeypatch, fake
         assert case["active_run_id"] is None
         assert case["phase"] == "review"
         assert case["materials"][0]["status"] == "complete"
+        assert case["materials"][0]["has_recognized_text"] is True
         assert case["draft_ready"] and not case["formal_ready"]
         preview = client.get(path + f"/materials/{original}/preview")
         assert preview.status_code == 200 and preview.json()["blocks"]
