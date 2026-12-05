@@ -1,7 +1,8 @@
-import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, shallowRef } from 'vue'
 import * as api from '../../api/conversations'
 import { ApiError } from '../../../shared/http/client'
 import type { AuthController } from '../../../shared/identity/types'
+import { waitForVerifiedOwner } from '../../../shared/identity/useAuth'
 import { AML_CONVERSATION_WORKSPACE, DEFAULT_CONVERSATION_WORKSPACE, isTerminal } from './types'
 import type { ConversationWorkspaceId, SessionSummary, SessionView, FileView, MessageCreate, MessageView, RunView } from './types'
 import { ConversationSnapshots, type RetryAction } from './conversationSnapshots'
@@ -82,7 +83,7 @@ export function useConversation<WorkspaceDraft = never>({ auth, workspaceId = DE
   const snapshots = new ConversationSnapshots<WorkspaceDraft>()
   let generation = 0
   let controller = new AbortController()
-  const stream = createConversationStream(waitForVerifiedOwner)
+  const stream = createConversationStream(verifyOwner)
   const busy = computed(() => initializing.value || sending.value || uploading.value || deleting.value ||
     Boolean(activeRun.value && !isTerminal(activeRun.value.status)))
   const canDelete = computed(() => !initializing.value && !sending.value && !uploading.value && !deleting.value)
@@ -173,33 +174,15 @@ export function useConversation<WorkspaceDraft = never>({ auth, workspaceId = DE
     }
     error.value = reason instanceof Error ? reason.message : '操作未完成，请稍后重试。'
   }
-  function waitForVerifiedOwner(signal: AbortSignal): boolean | Promise<boolean> {
-    if (signal.aborted) return false
-    if (!auth) return true
-    if (!owner || !auth.isCurrent(owner)) return false
-    if (auth.phase.value === 'authenticated') return true
-    if (auth.phase.value === 'password-required') return false
-
-    return new Promise(resolve => {
-      function finish(verified: boolean) {
-        stop()
-        signal.removeEventListener('abort', abort)
-        resolve(verified)
-      }
-      function abort() { finish(false) }
-      const stop = watch([auth.phase, auth.epoch], () => {
-        if (!auth.isCurrent(owner) || auth.phase.value === 'password-required') finish(false)
-        else if (auth.phase.value === 'authenticated') finish(true)
-      })
-      signal.addEventListener('abort', abort, { once: true })
-    })
+  function verifyOwner(signal: AbortSignal) {
+    return auth ? waitForVerifiedOwner(auth, owner ?? null, signal) : !signal.aborted
   }
   async function receiveLatest(view: SessionView, current: number) {
     const signal = controller.signal
     let after = receivedSequence.value
     if (messages.value.length) {
       while (after < view.last_sequence) {
-        if (!await waitForVerifiedOwner(signal) || current !== generation) return false
+        if (!await verifyOwner(signal) || current !== generation) return false
         const page = await readWorkspaceSession(view.session_id, { afterSequence: after }, signal)
         if (current !== generation || sessionId.value !== view.session_id) return false
         const last = page.messages.at(-1)?.sequence
@@ -248,7 +231,7 @@ export function useConversation<WorkspaceDraft = never>({ auth, workspaceId = DE
     try {
       let after = receivedSequence.value
       while (valid()) {
-        if (!await waitForVerifiedOwner(signal) || !valid()) return
+        if (!await verifyOwner(signal) || !valid()) return
         const view = await readWorkspaceSession(id, { afterSequence: after }, signal)
         if (!valid()) return
         receive(view, 'after')
@@ -475,7 +458,7 @@ export function useConversation<WorkspaceDraft = never>({ auth, workspaceId = DE
       clearComposer()
       retryAction.value = null
       activeRun.value = run
-      if (!await waitForVerifiedOwner(signal) || current !== generation) return
+      if (!await verifyOwner(signal) || current !== generation) return
       const view = await readWorkspaceSession(id, {}, signal)
       if (current !== generation) return
       if (!await receiveLatest(view, current)) return

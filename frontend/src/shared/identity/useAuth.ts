@@ -1,4 +1,4 @@
-import { inject, nextTick, readonly, ref, type InjectionKey } from 'vue'
+import { inject, nextTick, readonly, ref, watch, type InjectionKey } from 'vue'
 import { ApiError } from '../http/client'
 import type { AuthApi, AuthController, AuthInvalidation, AuthPhase, AuthTicket, AuthView, UserView } from './types'
 
@@ -169,4 +169,24 @@ export function useAuth(): AuthController {
   const auth = inject(authKey)
   if (!auth) throw new Error('Authentication controller is not installed')
   return auth
+}
+
+export function waitForVerifiedOwner(auth: AuthController, owner: AuthTicket | null, signal: AbortSignal): boolean | Promise<boolean> {
+  if (signal.aborted || !owner || !auth.isCurrent(owner)) return false
+  if (auth.phase.value === 'authenticated') return true
+  if (auth.phase.value === 'password-required') return false
+
+  return new Promise(resolve => {
+    function finish(verified: boolean) {
+      stop()
+      signal.removeEventListener('abort', abort)
+      resolve(verified)
+    }
+    function abort() { finish(false) }
+    const stop = watch([auth.phase, auth.epoch], () => {
+      if (!auth.isCurrent(owner) || auth.phase.value === 'password-required') finish(false)
+      else if (auth.phase.value === 'authenticated') finish(true)
+    })
+    signal.addEventListener('abort', abort, { once: true })
+  })
 }

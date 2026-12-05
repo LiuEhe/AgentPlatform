@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onDeactivated, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
-import { ArrowLeft, FolderOpen, Menu, Plus, Trash2 } from '@lucide/vue'
+import { ArrowLeft, FolderOpen, Menu, Plus, Square, Trash2 } from '@lucide/vue'
 import ThemeSwitcher from '../../../shared/components/ThemeSwitcher.vue'
 import ConfirmDialog from '../../../shared/components/ConfirmDialog.vue'
 import PlatformBrand from '../../../shared/components/PlatformBrand.vue'
@@ -209,9 +209,15 @@ function getReport(version: Report, variant: Variant) {
         <div v-for="item in pendingDeletions" :key="item.session_id" class="dd-notice">案件删除待确认
           <button class="text-button" :disabled="busy || loading || deleting" @click="retryDeletion(item.session_id)">重试清理</button></div>
         <p v-if="loading" class="muted" role="status">正在读取案件…</p>
-        <div v-if="current?.active_run_id || progress" class="dd-notice" role="status">{{ progress || '正在处理材料…' }}
-          <button v-if="disconnected" class="text-button" @click="reconnect">重连任务</button>
-          <button v-if="current?.active_run_id" class="text-button" :disabled="busy || loading" @click="cancel">停止识别</button></div>
+        <div v-if="current?.active_run_id || progress" class="dd-notice dd-run-notice">
+          <span role="status">{{ progress || '正在处理材料…' }}</span>
+          <div v-if="current?.active_run_id" class="dd-actions">
+            <button v-if="disconnected" class="button" type="button" :disabled="busy || loading" @click="reconnect">重连任务</button>
+            <button class="button" type="button" :disabled="busy || loading" @click="cancel">
+              <Square :size="16" aria-hidden="true" />停止识别
+            </button>
+          </div>
+        </div>
         <CaseIntake v-if="editing || (!current && !loading)" :key="current?.id ?? 'create'" :initial="current ?? undefined"
           :disabled="!writable" :save="saveIntake" @cancel="editing = false" @saved="editing = false" />
         <template v-if="current?.phase === 'archived'">

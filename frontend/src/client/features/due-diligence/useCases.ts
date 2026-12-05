@@ -1,6 +1,6 @@
 import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref } from 'vue'
 import { ApiError, apiRequest } from '../../../shared/http/client'
-import { useAuth } from '../../../shared/identity/useAuth'
+import { useAuth, waitForVerifiedOwner } from '../../../shared/identity/useAuth'
 import { cancelSessionRun } from '../../api/conversations'
 import { createConversationStream } from '../conversation-assistant/conversationStream'
 import { createConversationDeletions } from '../conversation-assistant/conversationDeletions'
@@ -10,7 +10,7 @@ import { errorMessage, materialError, type CaseView, type FailedUpload, type Int
 
 export function useCases(agentDisabled: () => boolean) {
   const auth = useAuth()
-  const owner = auth.capture()?.userId
+  const owner = auth.capture()
   const cases = ref<CaseView[]>([])
   const current = ref<CaseView | null>(null)
   const next = ref<string | null>(null)
@@ -23,15 +23,17 @@ export function useCases(agentDisabled: () => boolean) {
   const disconnected = ref(false)
   const failed = ref<FailedUpload[]>([])
   const idempotency = new Map<string, string>()
-  const stream = createConversationStream(() => !!owner && auth.capture()?.userId === owner)
+  const verifyOwner = (signal: AbortSignal) => waitForVerifiedOwner(auth, owner, signal)
+  const stream = createConversationStream(verifyOwner)
   let controller = new AbortController()
+  let completingRun: string | undefined
   let started = false
   let active = false
   const writable = computed(() => auth.phase.value === 'authenticated' && !agentDisabled() && !busy.value &&
     !loading.value && !stale.value && !current.value?.active_run_id && current.value?.phase !== 'archived' && !deletions.deleting.value)
 
   function stored(key: string, value?: string | null) {
-    const full = key + ':' + owner + ':due_diligence'
+    const full = key + ':' + owner?.userId + ':due_diligence'
     try {
       if (value === undefined) return sessionStorage.getItem(full)
       if (value === null) sessionStorage.removeItem(full)
@@ -58,6 +60,7 @@ export function useCases(agentDisabled: () => boolean) {
     controller.abort()
     controller = new AbortController()
     stream.close()
+    completingRun = undefined
     error.value = ''
     progress.value = ''
     disconnected.value = false
@@ -104,21 +107,30 @@ export function useCases(agentDisabled: () => boolean) {
     disconnected.value = false
     stream.open(id, runId, {
       signal, isCurrent: () => active && !signal.aborted && current.value?.id === id && current.value?.active_run_id === runId,
-      onReconnecting: () => { progress.value = '正在重连任务…' },
+      onReconnecting: reconnecting => { if (reconnecting) progress.value = '正在重连任务…' },
       onDisconnected: reason => { disconnected.value = true; error.value = errorMessage(reason) },
       onEvent: event => { if (event.event !== 'delta') void handleRun(id, event.run, signal) },
     })
   }
   async function handleRun(id: string, run: RunView, signal: AbortSignal) {
-    if (signal.aborted || current.value?.id !== id || current.value.active_run_id !== run.run_id) return
-    progress.value = run.stage || '等待处理'
-    if (isTerminal(run.status)) {
-      stream.close()
-      loading.value = true
-      progress.value = run.status === 'cancelled' ? '任务已停止。' : ''
-      if (run.error) error.value = run.error.message
+    if (signal.aborted || current.value?.id !== id || current.value.active_run_id !== run.run_id || completingRun === run.run_id) return
+    if (!isTerminal(run.status)) { progress.value = run.stage || '等待处理'; return }
+
+    completingRun = run.run_id
+    stream.close()
+    disconnected.value = false
+    loading.value = true
+    progress.value = '正在读取识别结果…'
+    error.value = run.error?.message ?? ''
+    try {
+      if (!await verifyOwner(signal) || signal.aborted) return
       await reload(id, signal)
-      if (!signal.aborted) loading.value = false
+      if (!signal.aborted) progress.value = run.status === 'cancelled' ? '任务已停止。' : ''
+    } finally {
+      if (!signal.aborted) {
+        completingRun = undefined
+        loading.value = false
+      }
     }
   }
   async function select(id: string) {

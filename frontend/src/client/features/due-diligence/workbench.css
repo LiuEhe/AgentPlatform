@@ -23,6 +23,7 @@
 .dd-card > .button { justify-self: start; }
 .dd-status { border-radius: 4px; padding: 2px 8px; background: var(--sidebar); color: var(--muted); font-size: 12px; }
 .dd-notice { padding: 12px 16px; border: 1px solid var(--border); border-radius: 7px; background: var(--sidebar); overflow-wrap: anywhere; }
+.dd-run-notice { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
 .dd-row { display: grid; gap: 5px; border-top: 1px solid var(--border); padding-top: 12px; }
 .dd-row strong svg { vertical-align: middle; }
 .dd-actions { gap: 6px 14px; }

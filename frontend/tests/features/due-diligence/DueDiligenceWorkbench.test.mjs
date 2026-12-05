@@ -34,9 +34,9 @@ beforeEach(() => {
   subscribeSessionRun.mockReturnValue(() => {})
 })
 afterEach(() => wrapper?.unmount())
-async function show() {
+async function show(identity = {}) {
   const auth = { phase: ref('authenticated'), user: ref({ user_id: 'u' }), epoch: ref(1), capture: () => ({ userId: 'u' }),
-    registerCleanup: fn => { clean = fn; return () => {} } }
+    isCurrent: ticket => ticket.userId === 'u', registerCleanup: fn => { clean = fn; return () => {} }, ...identity }
   wrapper = mount(Workbench, { attachTo: document.body, global: { provide: { [authKey]: auth },
     stubs: { RouterLink: true, AccountMenu: true, ThemeSwitcher: true, ModelSelector: true } } })
   await flushPromises()
@@ -227,6 +227,70 @@ test('switching cases invalidates a late stream completion and identity cleanup 
   await flushPromises()
   expect(wrapper.text()).not.toContain('合成乙公司')
 })
+
+test('retry completion reads the updated case after the same login is verified', async () => {
+  const phase = ref('authenticated')
+  const capture = () => phase.value === 'authenticated' ? { userId: 'u' } : null
+  const file = { id: 'm', file_name: '合成证件.jpg', suffix: 'jpg', size_bytes: 123, type_id: 'M05', included: true, status: 'failed' }
+  records = [blank('a', { phase: 'review', materials: [file] })]
+  const starts = []
+  handle = async (url, init) => {
+    expect(url).toBe(root + '/a/runs')
+    starts.push(JSON.parse(init.body))
+    return { run_id: 'r', status: 'running', stage: '正在识别' }
+  }
+  const request = apiRequest.getMockImplementation()
+  apiRequest.mockImplementation((url, init, mode) => {
+    if (url === root + '/a' && !init?.method && !capture()) {
+      return Promise.reject(new ApiError({ status: 401, message: '请先登录。' }))
+    }
+    return request(url, init, mode)
+  })
+  await show({ phase, capture })
+  await button('重试识别').trigger('click')
+  await flushPromises()
+  expect(starts).toEqual([expect.objectContaining({ action: 'retry', material_ids: ['m'] })])
+  const stop = button('停止识别')
+  expect(stop.element.disabled).toBe(false)
+
+  phase.value = 'checking'
+  records = [blank('a', { phase: 'review', revision: 1, materials: [{ ...file, status: 'complete' }],
+    evidence: [{ evidence_id: 'ocr1', material_id: 'm', source_field: '姓名', value: '合成姓名', locator: '图 1 OCR 行 1' }] })]
+  subscribeSessionRun.mock.calls[0][2].onEvent({ event: 'done', run: { run_id: 'r', status: 'succeeded' } })
+  await flushPromises()
+  phase.value = 'authenticated'
+  await flushPromises()
+
+  expect(wrapper.text()).toContain('本轮已提取字段（1）')
+  expect(wrapper.text()).not.toContain('请先登录。')
+  expect(button('停止识别')).toBeUndefined()
+  expect(starts).toHaveLength(1)
+  expect(stop.classes()).toContain('button')
+})
+
+test('a stream disconnect checks the existing run after login verification', async () => {
+  const phase = ref('authenticated')
+  const capture = () => phase.value === 'authenticated' ? { userId: 'u' } : null
+  records = [blank('a', { phase: 'processing', active_run_id: 'r' })]
+  const statusPath = '/api/v1/sessions/a/runs/r'
+  handle = async (url, init) => {
+    expect(url).toBe(statusPath)
+    expect(init.method).toBeUndefined()
+    expect(phase.value).toBe('authenticated')
+    return { run_id: 'r', status: 'succeeded' }
+  }
+  await show({ phase, capture })
+  phase.value = 'checking'
+  subscribeSessionRun.mock.calls[0][2].onError(Error('stream closed'))
+  await flushPromises()
+  expect(apiRequest.mock.calls.filter(([url]) => url === statusPath)).toHaveLength(0)
+  records = [blank('a', { phase: 'review', revision: 1 })]
+  phase.value = 'authenticated'
+  await flushPromises()
+  expect(apiRequest.mock.calls.filter(([url]) => url === statusPath)).toHaveLength(1)
+  expect(button('停止识别')).toBeUndefined()
+})
+
 test('a stale review keeps the correction and its evidence for explicit resubmission', async () => {
   records = [blank('a', { phase: 'review', fields: { applicant: { value: company, source: 'extract', evidence_ids: ['E1'] } },
     evidence: [{ evidence_id: 'E1', material_id: 'm', file_name: '申请表.docx', locator: '段落 3', text: company }] })]
