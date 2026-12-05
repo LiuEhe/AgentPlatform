@@ -41,6 +41,40 @@ def test_authorization_and_misleading_filename_do_not_prove_credit_result():
     assert not any(e["field_key"] == "借款人征信情况及不良记录" for e in doc["evidence"])
 
 
+def test_identity_ocr_extracts_inline_name_and_number_without_colons():
+    from app.agents.due_diligence.credit import extract_evidence, field_candidates
+
+    lines = ["姓 名张合成", "出生1990年1月1日", "公民身份号码 110101 199001010017"]
+    blocks = [
+        {"locator": f"图 1 OCR 行 {index}", "text": line, "quality": "ocr"}
+        for index, line in enumerate(lines, 1)
+    ]
+    evidence = extract_evidence("synthetic-id", "M05", blocks)
+    assert [(row["source_field"], row["field_key"], row["value"]) for row in evidence] == [
+        ("姓名", "", "张合成"),
+        ("公民身份号码", "身份证号", "110101199001010017"),
+    ]
+    assert [(row["locator"], row["text"]) for row in evidence] == [
+        ("图 1 OCR 行 1", lines[0]),
+        ("图 1 OCR 行 3", lines[2]),
+    ]
+    assert all(row["subject"] == "张合成" and row["quality"] == "ocr" for row in evidence)
+    assert not field_candidates(evidence, company_name=COMPANY)
+    assert not extract_evidence("other-material", "M03", blocks)
+
+
+def test_identity_ocr_ignores_unlabelled_numbers_and_invalid_values():
+    from app.agents.due_diligence.credit import extract_evidence
+
+    blocks = [
+        {"locator": f"图 1 OCR 行 {index}", "text": line, "quality": "ocr"}
+        for index, line in enumerate(
+            ["姓名", "张合成", "110101199001010017", "证件号码123456", "姓名19900101"], 1
+        )
+    ]
+    assert not extract_evidence("synthetic-id", "M05", blocks)
+
+
 def test_governance_finance_and_public_risk_required_for_formal_only():
     licence = material("M03", f"营业执照\n名称：{COMPANY}\n统一社会信用代码：91310000MA1234567A")
     partial = assessment([licence])

@@ -98,6 +98,8 @@ _DIRECT = {
 _SUBJECT_LABELS = {"企业名称", "申请人名称", "借款人名称", "编制单位", "公司名称"}
 _PERIOD_LABELS = {"报表期间", "会计期间", "统计期间"}
 _SYMBOLS = re.compile(r"[\s_、，,。；;：:（）()【】\[\]/\\-]+")
+_IDENTITY_OCR_LINE = re.compile(r"(姓\s*名|公\s*民\s*身\s*份\s*号\s*码|证\s*件\s*号\s*码)\s*(\S.*)")
+_IDENTITY_OCR_NAME = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff\U00020000-\U000323af·]{2,30}")
 PERSONAL = {"M02", "M05", "M06", "M08", "M09", "M27", "M33", "M34"}
 
 
@@ -140,12 +142,20 @@ def _value_ok(key, value):
     return True
 
 
-def _pairs(text):
+def _pairs(text, *, identity_ocr=False):
     for line in text.splitlines():
         for cell in re.split(r"[；;]", line):
             match = re.fullmatch(r"\s*([^：:\t]{1,50})[：:\t]\s*([^\t]+?)\s*", cell)
             if match:
                 yield match[1].strip(), match[2].strip(), cell.strip()
+                continue
+            if identity_ocr and (match := _IDENTITY_OCR_LINE.fullmatch(cell.strip())):
+                label = "".join(match[1].split())
+                value = match[2]
+                if label != "姓名":
+                    value = "".join(value.split())
+                if label != "姓名" or _IDENTITY_OCR_NAME.fullmatch(value):
+                    yield label, value, cell.strip()
 
 
 def _table_financial(material_id, blocks):
@@ -204,8 +214,8 @@ def extract_evidence(material_id, type_id, blocks):
     accepted = set(row["fields"]) | direct.keys() | subjects | _PERIOD_LABELS
     entries = []
     for index, block in enumerate(blocks):
-        text = block["text"]
-        for label, value, quote in _pairs(text):
+        identity_ocr = type_id == "M05" and block.get("quality") == "ocr"
+        for label, value, quote in _pairs(block["text"], identity_ocr=identity_ocr):
             if label not in accepted or not _value_ok(direct.get(label, ""), value):
                 continue
             entries.append((index, label, value, quote))
