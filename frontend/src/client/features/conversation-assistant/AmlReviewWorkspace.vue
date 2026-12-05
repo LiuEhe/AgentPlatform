@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
-import { Check, Download, FileSpreadsheet, FileText, LoaderCircle, ScanLine, X } from '@lucide/vue'
-import DOMPurify from 'dompurify'
-import { marked } from 'marked'
+import { Download, FileSpreadsheet, FileText, LoaderCircle, ScanLine, X } from '@lucide/vue'
+import { renderMarkdown } from '../../../shared/components/markdown'
 import { useWordReportDownload } from '../../components/workbench/useWordReportDownload'
+import WorkbenchSteps from '../../components/workbench/WorkbenchSteps.vue'
 import { readAmlReview } from './amlReviewReport'
 import type { FileView, MessageView } from './types'
 import './aml-review.css'
@@ -43,9 +43,9 @@ watch(() => [review.value.completionId, props.processing], async ([id, processin
   title.value?.focus({ preventScroll: true })
 })
 const plain = (value: string) => value.replace(/\\([\\#*_\x60[\]|])/g, '$1')
-const html = (value: string) => DOMPurify.sanitize(
-  marked.parse(value.replace(/（引用 [^）\r\n]+）/g, ''), { async: false }),
-  { USE_PROFILES: { html: true }, FORBID_TAGS: ['img', 'form', 'video', 'audio'] },
+const html = (value: string) => renderMarkdown(
+  value.replace(/（引用 [^）\r\n]+）/g, ''),
+  { USE_PROFILES: { html: true }, FORBID_TAGS: ['img', 'video', 'audio'] },
 )
 function linkedFiles(ids: string[]) {
   return ids.flatMap(id => review.value.materials.filter(file => file.file_id === id))
@@ -64,13 +64,7 @@ function linkedFiles(ids: string[]) {
 
       <div class="aml-workbench-grid">
         <div class="aml-workbench-stack">
-          <ol class="aml-steps" aria-label="审核进度">
-            <li v-for="(name, index) in stepNames" :key="name" :aria-current="index === step ? 'step' : undefined"
-              :class="{ 'aml-step-done': index < step }">
-              <span class="aml-step-number" aria-hidden="true"><Check v-if="index < step" :size="14" /><template v-else>{{ index + 1 }}</template></span>
-              {{ name }}
-            </li>
-          </ol>
+          <WorkbenchSteps :steps="stepNames" :current="step" label="审核进度" />
 
           <slot name="notices" />
           <section v-if="loading" class="aml-card" role="status">正在加载审核记录…</section>
@@ -130,11 +124,11 @@ function linkedFiles(ids: string[]) {
 
             <div v-if="!processing && (review.extraSections.length || review.followup)" class="aml-card aml-details">
               <details v-if="review.followup" :open="review.phase === 'supplement'">
-                <summary>待补材料与核查建议</summary>
+                <summary class="disclosure-label">待补材料与核查建议</summary>
                 <div class="markdown-content" v-html="html(review.followup)"></div>
               </details>
               <details v-for="part in review.extraSections" :key="part.title">
-                <summary>{{ part.title }}</summary>
+                <summary class="disclosure-label">{{ part.title }}</summary>
                 <div class="markdown-content" v-html="html(part.text)"></div>
               </details>
             </div>

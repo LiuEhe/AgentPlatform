@@ -2,6 +2,7 @@
 import { computed, nextTick, onMounted, ref } from 'vue'
 import { createRole, listRoles, updateRole } from '../api'
 import ConfirmDialog from '../../shared/components/ConfirmDialog.vue'
+import AppCheckbox from '../../shared/components/AppCheckbox.vue'
 import AdminFeedback from '../features/AdminFeedback.vue'
 import { adminSections, hasPermission, permissionLabels, type AdminPermission } from '../features/permissions'
 import type { AdminRole } from '../features/types'
@@ -99,7 +100,7 @@ onMounted(load)
       <div class="role-permissions">
         <fieldset v-for="group in groups" :key="group.label" class="admin-checks">
           <legend>{{ group.label }}</legend>
-          <label v-for="permission in group.permissions" :key="permission"><input v-model="selected" type="checkbox" :value="permission" />{{ permissionLabels[permission] }}</label>
+          <AppCheckbox v-for="permission in group.permissions" :key="permission" v-model="selected" :value="permission">{{ permissionLabels[permission] }}</AppCheckbox>
         </fieldset>
       </div>
       <div class="role-menus" aria-live="polite"><h3>菜单预览</h3>

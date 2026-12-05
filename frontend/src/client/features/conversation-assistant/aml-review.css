@@ -9,13 +9,6 @@
 .aml-page-heading h1 { font-size: clamp(26px, 3vw, 36px); line-height: 1.3; font-weight: 700; margin: 6px 0; }
 .aml-page-heading p, .aml-card p { margin: 6px 0 0; color: var(--muted); overflow-wrap: anywhere; }
 .aml-eyebrow { display: inline-flex; align-items: center; gap: 7px; color: var(--accent-ink); font-size: 12px; font-weight: 700; }
-.aml-steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); list-style: none; margin: 0 0 4px; padding: 0; border: 1px solid var(--border); border-radius: 9px; background: var(--surface); overflow: hidden; }
-.aml-steps li { min-height: 48px; display: flex; align-items: center; gap: 8px; padding: 6px 13px; border-bottom: 2px solid transparent; color: var(--muted); font-size: 13px; }
-.aml-steps li + li { border-left: 1px solid var(--border); }
-.aml-steps li[aria-current='step'] { border-bottom-color: var(--accent); background: var(--accent-soft); color: var(--accent-ink); font-weight: 700; }
-.aml-step-number { width: 23px; height: 23px; flex: 0 0 23px; border: 1px solid var(--border); border-radius: 50%; display: grid; place-items: center; font-size: 11px; }
-.aml-step-done .aml-step-number { background: var(--success-soft); color: var(--success); border-color: transparent; }
-.aml-steps li[aria-current='step'] .aml-step-number { background: var(--accent); color: var(--on-accent); border-color: transparent; }
 .aml-workbench-grid { display: grid; grid-template-columns: minmax(0, 1.88fr) minmax(260px, 1fr); gap: 14px; align-items: start; }
 .aml-workbench-stack { min-width: 0; display: grid; gap: 12px; }
 .aml-card { min-width: 0; padding: 14px 16px; border: 1px solid var(--border); border-radius: 11px; background: var(--surface); }
@@ -77,8 +70,6 @@
   .aml-workspace .conversation-header .back-link span, .aml-workspace .conversation-header .breadcrumb-separator { display: none; }
   .aml-workspace .conversation-header .breadcrumb-separator + span { display: inline; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .aml-workbench-inner { padding: 16px 12px 22px; }
-  .aml-steps li { padding: 5px; font-size: 11px; gap: 4px; }
-  .aml-step-number { width: 20px; height: 20px; flex-basis: 20px; }
   .aml-metrics { grid-template-columns: repeat(2,minmax(0,1fr)); row-gap: 10px; }
   .aml-metrics > div:nth-child(3) { border: 0; padding-left: 0; }
   .aml-finding { grid-template-columns: minmax(0,1fr); gap: 5px; }

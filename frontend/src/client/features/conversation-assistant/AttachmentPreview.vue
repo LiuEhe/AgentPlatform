@@ -1,8 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, useId } from 'vue'
 import { X } from '@lucide/vue'
-import { marked } from 'marked'
-import DOMPurify from 'dompurify'
+import { renderMarkdown } from '../../../shared/components/markdown'
 import { previewSessionFile } from '../../api/conversations'
 import type { FileView } from './types'
 
@@ -13,8 +12,8 @@ const dialog = ref<HTMLDialogElement>()
 const content = ref('')
 const loading = ref(false)
 const error = ref('')
-const rendered = computed(() => DOMPurify.sanitize(marked.parse(content.value, { async: false }), {
-  FORBID_TAGS: ['img', 'a', 'iframe', 'form', 'style', 'svg', 'math', 'video', 'audio'],
+const rendered = computed(() => renderMarkdown(content.value, {
+  FORBID_TAGS: ['img', 'a', 'iframe', 'style', 'svg', 'math', 'video', 'audio'],
   FORBID_ATTR: ['style', 'src', 'srcset'],
 }))
 let request: AbortController | undefined

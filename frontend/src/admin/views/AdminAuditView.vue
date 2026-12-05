@@ -91,7 +91,7 @@ function apply(next: Record<string, string>) {
           </label>
         </div>
         <details class="admin-advanced" :open="Boolean(initial.from || initial.to)">
-          <summary>时间范围</summary>
+          <summary class="disclosure-label">时间范围</summary>
           <div class="admin-filter-grid">
             <label v-for="field in fields.slice(4)" :key="field.key" class="admin-field">{{ field.label }}
               <input v-model="draft[field.key]" class="admin-control" :maxlength="field.max" :name="field.key"

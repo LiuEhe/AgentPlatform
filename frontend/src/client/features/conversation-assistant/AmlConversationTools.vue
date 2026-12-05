@@ -131,7 +131,7 @@ function updateText(event: Event) {
       <div v-if="available.length" class="aml-materials">
         <button v-if="previousFiles.some(id => !selectedIds.includes(id))" class="text-button" type="button" :disabled="disabled" @click="usePrevious">沿用上次材料</button>
         <details class="diligence-library">
-          <summary>选择已上传材料</summary>
+          <summary class="disclosure-label">选择已上传材料</summary>
           <button v-for="file in available" :key="file.file_id" class="text-button" type="button"
             :disabled="disabled || selectedIds.length >= CONVERSATION_FILE_LIMIT" @click="emit('add-material', file.file_id)">{{ file.original_name }}</button>
         </details>

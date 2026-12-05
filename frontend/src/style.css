@@ -67,6 +67,7 @@
 * { box-sizing: border-box; }
 body { margin: 0; font-size: 14px; line-height: 1.7; }
 button, input, textarea { font: inherit; }
+input[type='password']::-ms-reveal { display: none; }
 button, a, label { -webkit-tap-highlight-color: transparent; }
 button, a { touch-action: manipulation; }
 button { color: inherit; cursor: pointer; border: 0; background: none; }
@@ -81,6 +82,11 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
   outline: 2px solid var(--accent); outline-offset: 4px;
 }
 .visually-hidden { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.disclosure-label { display: flex; align-items: baseline; gap: 6px; cursor: pointer; }
+.disclosure-label::marker { content: ''; }
+.disclosure-label::-webkit-details-marker { display: none; }
+.disclosure-label::before { content: ''; flex-shrink: 0; width: 6px; height: 6px; margin-right: 2px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: translateY(-2px) rotate(-45deg); }
+details[open] > .disclosure-label::before { transform: translateY(-2px) rotate(45deg); }
 .row { display: flex; align-items: center; gap: 10px; }
 .between { justify-content: space-between; }
 .muted { color: var(--muted); }

@@ -24,6 +24,7 @@
 .auth-submit { width: 100%; margin-top: 10px; }
 .auth-note { font-size: 12px; color: var(--muted); margin-top: 18px; }
 .auth-error { color: var(--error); margin: 12px 0; }
+.auth-card input[aria-invalid='true'] { border-color: var(--error); background: var(--error-soft); }
 .auth-success { color: var(--success); margin: 16px 0; }
 .auth-hint { background: var(--accent-soft); color: var(--accent-hover); padding: 12px; border-radius: 8px; font-size: 13px; }
 .auth-profile { max-width: 648px; margin: 40px auto; padding: 0 24px; }

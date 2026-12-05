@@ -61,7 +61,7 @@ function apply() {
           <AdminChoice v-model="draft.entry" label="入口" :options="all(invocationEntries)" />
         </div>
         <details class="admin-advanced" :open="Boolean(initial.from || initial.to || metadataFields.some(field => initial[field.key]))">
-          <summary>时间与关联标识</summary>
+          <summary class="disclosure-label">时间与关联标识</summary>
           <div class="admin-filter-grid">
             <label class="admin-field">开始时间<input ref="fromInput" v-model="draft.from" class="admin-control" placeholder="2026-01-01T00:00:00+08:00" aria-describedby="invocation-time-feedback" :aria-invalid="Boolean(dateError)" /></label>
             <label class="admin-field">结束时间<input ref="toInput" v-model="draft.to" class="admin-control" placeholder="2026-01-02T00:00:00+08:00" aria-describedby="invocation-time-feedback" :aria-invalid="Boolean(dateError)" /></label>

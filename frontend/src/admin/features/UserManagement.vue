@@ -6,6 +6,7 @@ import { useAuth } from '../../shared/identity/useAuth'
 import type { AuthTicket } from '../../shared/identity/types'
 import UserAvatar from '../../shared/identity/UserAvatar.vue'
 import ConfirmDialog from '../../shared/components/ConfirmDialog.vue'
+import AppCheckbox from '../../shared/components/AppCheckbox.vue'
 import AdminChoice from './AdminChoice.vue'
 import { hasPermission } from './permissions'
 import type { AdminRole, AdminUser, AdminUserProfile } from './types'
@@ -186,7 +187,7 @@ function saveRoles() {
       subject-label="用户名" confirm-label="保存角色" :busy="roleWrite.busy.value"
       @update:open="open => { if (!open) roleTarget = null }" @confirm="saveRoles">
       <fieldset class="admin-checks"><legend>可分配角色</legend>
-        <label v-for="role in roles" :key="role.role_id"><input v-model="assigned" type="checkbox" :value="role.role_id" />{{ role.name }}</label>
+        <AppCheckbox v-for="role in roles" :key="role.role_id" v-model="assigned" :value="role.role_id">{{ role.name }}</AppCheckbox>
       </fieldset>
       <p v-if="roleWrite.error.value" class="auth-error" role="alert">{{ roleWrite.error.value }}</p>
     </ConfirmDialog>

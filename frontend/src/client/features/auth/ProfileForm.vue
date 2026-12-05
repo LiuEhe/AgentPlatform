@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { RouterLink, onBeforeRouteLeave } from 'vue-router'
 import { Pencil } from '@lucide/vue'
 import { ApiError } from '../../../shared/http/client'
@@ -17,6 +17,8 @@ const auth = useAuth(), baseline = ref<UserProfile | null>(null)
 const draft = reactive({ display_name: '', email: '', gender: '' as Gender | '', birthday: '', phone_number: '', address: '', bio: '' })
 const loading = ref(false), busy = ref(false), message = ref(''), error = ref('')
 const fields = ref<Record<string, string>>({}), avatarRevision = ref(0)
+const form = ref<HTMLFormElement>()
+const emailInput = ref<HTMLInputElement>()
 const avatarUnconfirmed = ref(false)
 const avatarInput = ref<HTMLInputElement>(), cropFile = ref<File>()
 let cropTicket: AuthTicket | null = null
@@ -65,6 +67,7 @@ function changes(): ProfilePatch | null {
     if (Array.from(draft[key as keyof typeof draft].trim()).length > limit) fields.value[key] = `最多${limit}个字符。`
   }
   if (!draft.display_name.trim()) fields.value.display_name = '请输入显示名称。'
+  if (emailInput.value?.validity?.typeMismatch) fields.value.email = '请输入有效的邮箱地址。'
   if (draft.birthday && !parseProfileDate(draft.birthday)) fields.value.birthday = '请输入有效日期，格式为 YYYY-MM-DD。'
   else if (draft.birthday && draft.birthday > today()) fields.value.birthday = '生日不能晚于今天。'
   if (draft.phone_number.trim() && (!/^\+?[0-9 ()-]+$/.test(draft.phone_number.trim()) || !/[0-9]/.test(draft.phone_number))) fields.value.phone_number = '手机号格式无效。'
@@ -78,7 +81,12 @@ function changes(): ProfilePatch | null {
 }
 async function save() {
   const ticket = auth.capture(); if (!ticket || busy.value || !baseline.value) return
-  const patch = changes(); if (!patch) return
+  const patch = changes()
+  if (!patch) {
+    await nextTick()
+    form.value?.querySelector?.<HTMLElement>('[aria-invalid="true"]')?.focus()
+    return
+  }
   if (!Object.keys(patch).length) return
   busy.value = true; message.value = ''; error.value = ''
   try {
@@ -139,7 +147,7 @@ function confirmCrop(file: File) {
 }
 </script>
 <template>
-  <div class="profile-editor"><form class="profile-form" @submit.prevent="save">
+  <div class="profile-editor"><form ref="form" class="profile-form" novalidate @submit.prevent="save">
     <p v-if="loading" role="status">正在读取资料…</p>
     <template v-if="baseline">
       <div class="profile-identity"><div class="profile-avatar-edit"><UserAvatar class="profile-avatar" :has-avatar="baseline.has_avatar" :revision="`${baseline.updated_at}:${avatarRevision}`" :alt="baseline.display_name" :load-avatar="getAvatar" :capture-ticket="auth.capture" /><button class="profile-avatar-button" type="button" aria-label="编辑头像" :disabled="busy || avatarUnconfirmed" @click="avatarInput?.click()"><Pencil :size="20" /></button></div>
@@ -154,7 +162,7 @@ function confirmCrop(file: File) {
         <label class="profile-field profile-wide" for="profile-bio">个性签名<textarea id="profile-bio" v-model="draft.bio" rows="2" placeholder="写一句介绍自己的话" :disabled="busy" :aria-invalid="!!fields.bio"></textarea><span class="profile-field-footer"><span v-if="fields.bio" class="profile-field-error" role="alert">{{ fields.bio }}</span><small>{{ Array.from(draft.bio).length }} / 200</small></span></label>
       </div></section>
       <section id="profile-contact" class="profile-section"><h2>联系方式</h2><div class="profile-grid">
-        <label class="profile-field" for="profile-email">邮箱<input id="profile-email" v-model="draft.email" type="email" autocomplete="email" placeholder="name@example.com" :disabled="busy" :aria-invalid="!!fields.email"><span v-if="fields.email" class="profile-field-error" role="alert">{{ fields.email }}</span></label>
+        <label class="profile-field" for="profile-email">邮箱<input id="profile-email" ref="emailInput" v-model="draft.email" type="email" autocomplete="email" placeholder="name@example.com" :disabled="busy" :aria-invalid="!!fields.email" :aria-describedby="fields.email ? 'profile-email-error' : undefined"><span v-if="fields.email" id="profile-email-error" class="profile-field-error" role="alert">{{ fields.email }}</span></label>
         <label class="profile-field" for="profile-phone">手机号<input id="profile-phone" v-model="draft.phone_number" type="tel" autocomplete="tel" placeholder="请输入手机号，支持国家区号" :disabled="busy" :aria-invalid="!!fields.phone_number"><span v-if="fields.phone_number" class="profile-field-error" role="alert">{{ fields.phone_number }}</span></label>
         <label class="profile-field profile-wide" for="profile-address">地址<textarea id="profile-address" v-model="draft.address" rows="2" autocomplete="street-address" placeholder="请输入联系地址" :disabled="busy" :aria-invalid="!!fields.address"></textarea><span v-if="fields.address" class="profile-field-error" role="alert">{{ fields.address }}</span></label>
       </div></section>

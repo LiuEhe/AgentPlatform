@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { ArrowLeft, CircleCheck, Copy, Download, FileText, LoaderCircle } from '@lucide/vue'
-import DOMPurify from 'dompurify'
 import { Marked } from 'marked'
+import { sanitizeMarkdownHtml, taskCheckbox } from '../../../shared/components/markdown'
 import { useWordReportDownload } from '../../components/workbench/useWordReportDownload'
 import type { ReviewSource } from './types'
 
@@ -21,12 +21,13 @@ const rendered = computed(() => {
   const headings: { id: string; label: string }[] = []
   const parser = new Marked({
     renderer: {
+      checkbox: taskCheckbox,
       heading({ tokens, depth }) {
         const id = 'review-heading-' + (++sequence)
         const inline = this.parser.parseInline(tokens)
         if (depth <= 2) {
           const label = document.createElement('span')
-          label.innerHTML = DOMPurify.sanitize(inline)
+          label.innerHTML = sanitizeMarkdownHtml(inline)
           headings.push({ id, label: label.textContent || '报告章节' })
         }
         return `<h${depth} id="${id}">${inline}</h${depth}>\n`
@@ -34,7 +35,7 @@ const rendered = computed(() => {
     },
   })
   const html = parser.parse(props.markdown, { async: false })
-  return { html: DOMPurify.sanitize(html, { USE_PROFILES: { html: true } }), headings }
+  return { html: sanitizeMarkdownHtml(html, { USE_PROFILES: { html: true } }), headings }
 })
 function goTo(id: string) {
   activeHeading.value = id

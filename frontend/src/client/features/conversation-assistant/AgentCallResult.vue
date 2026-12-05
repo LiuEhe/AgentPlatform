@@ -1,11 +1,10 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { CircleAlert, CircleCheck, ShieldCheck } from '@lucide/vue'
-import DOMPurify from 'dompurify'
-import { marked } from 'marked'
+import { renderMarkdown } from '../../../shared/components/markdown'
 import type { AgentCallView } from './types'
 const props = defineProps<{ call: AgentCallView }>()
-const html = computed(() => props.call.output_type === 'markdown' ? DOMPurify.sanitize(marked.parse(props.call.output ?? '', { async: false })) : '')
+const html = computed(() => props.call.output_type === 'markdown' ? renderMarkdown(props.call.output ?? '') : '')
 const labels = { queued: '等待处理', running: '执行中', succeeded: '已完成', failed: '执行失败', cancelled: '已停止' }
 </script>
 

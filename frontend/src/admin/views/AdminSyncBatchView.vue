@@ -3,6 +3,7 @@ import { computed, onMounted, ref } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import { applySyncBatch, getSyncBatch, listSyncItems } from '../api'
 import ConfirmDialog from '../../shared/components/ConfirmDialog.vue'
+import AppCheckbox from '../../shared/components/AppCheckbox.vue'
 import AdminChoice from '../features/AdminChoice.vue'
 import AdminFeedback from '../features/AdminFeedback.vue'
 import { hasPermission } from '../features/permissions'
@@ -71,7 +72,7 @@ onMounted(loadMeta)
             </div>
             <div><span class="admin-badge" :data-tone="item.action === 'conflict' ? 'danger' : item.action === 'create' ? 'success' : 'running'">{{ syncActions[item.action] }}</span></div>
             <div v-if="canConfirm" class="sync-decision">
-              <label v-if="item.action === 'disable'" class="admin-checkbox"><input v-model="disable" :value="item.item_id" type="checkbox" />确认停用并撤销登录</label>
+              <AppCheckbox v-if="item.action === 'disable'" v-model="disable" :value="item.item_id">确认停用并撤销登录</AppCheckbox>
               <AdminChoice v-else-if="item.action === 'conflict' && item.candidates.length" :model-value="binding[item.item_id] || ''" label="绑定现有账号"
                 :options="[{ value: '', label: '跳过' }, ...item.candidates.map(candidate => ({value: candidate.user_id, label: candidate.display_name + ' · ' + candidate.username}))]"
                 @update:model-value="binding[item.item_id] = $event" />

@@ -83,7 +83,7 @@ onMounted(() => load())
       </section>
       </template>
       <component :is="view === 'dashboard' ? 'details' : 'section'" v-if="overview.timeline.length" class="admin-panel">
-        <summary v-if="view === 'dashboard'" class="overview-trend-toggle">查看趋势数据</summary>
+        <summary v-if="view === 'dashboard'" class="overview-trend-toggle disclosure-label">查看趋势数据</summary>
         <h2 v-else>调用趋势</h2>
         <div class="auth-table-wrap"><table class="auth-table">
           <thead><tr><th scope="col">时段</th><th scope="col">成功</th><th scope="col">失败</th><th scope="col">取消</th><th scope="col">中断</th></tr></thead>

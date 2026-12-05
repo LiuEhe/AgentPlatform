@@ -103,7 +103,12 @@
 .avatar-crop-body canvas { display: block; width: min(260px, 100%); height: auto; aspect-ratio: 1; border-radius: 50%; background: var(--sidebar); cursor: grab; touch-action: none; }
 .avatar-crop-body canvas:active { cursor: grabbing; }
 .avatar-crop-zoom { display: flex; align-items: center; gap: 14px; width: 100%; font-size: 12px; color: var(--muted); }
-.avatar-crop-zoom input { min-width: 0; flex: 1; accent-color: var(--ink); }
+.avatar-crop-zoom input { appearance: none; min-width: 0; flex: 1; height: 24px; padding: 0; margin: 0; background: transparent; cursor: pointer; }
+.avatar-crop-zoom input::-webkit-slider-runnable-track { height: 4px; border-radius: 4px; background: var(--border-hover); }
+.avatar-crop-zoom input::-moz-range-track { height: 4px; border-radius: 4px; background: var(--border-hover); }
+.avatar-crop-zoom input::-webkit-slider-thumb { appearance: none; width: 16px; height: 16px; margin-top: -6px; border: 1px solid var(--surface); border-radius: 50%; background: var(--accent); }
+.avatar-crop-zoom input::-moz-range-thumb { width: 14px; height: 14px; border: 1px solid var(--surface); border-radius: 50%; background: var(--accent); }
+.avatar-crop-zoom input:disabled { cursor: not-allowed; opacity: .55; }
 .profile-detail-body { padding: 24px; }
 .profile-detail-person { display: flex; align-items: center; gap: 13px; margin-bottom: 25px; overflow-wrap: anywhere; }
 .profile-detail-person .user-avatar { width: 48px; height: 48px; font-size: 20px; }
