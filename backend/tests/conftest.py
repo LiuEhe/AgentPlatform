@@ -60,7 +60,7 @@ def isolate_external_settings(monkeypatch, tmp_path):
 def isolated_postgres_target(version):
     from app.core.config import Settings
     from app.infrastructure.database import BaseDatabase
-    from scripts.manage_users import initialize_v5
+    from scripts.manage_users import initialize_v6
 
     dsn = os.environ.get("TEST_DATABASE_URL")
     if not dsn or urlsplit(dsn).path != "/agent_platform_test":
@@ -71,8 +71,8 @@ def isolated_postgres_target(version):
     async def prepare():
         async with BaseDatabase.maintenance(settings) as db:
             await db.execute(f'CREATE SCHEMA "{schema}"')
-        if version == 5:
-            await initialize_v5(settings, "test-pass123", schema=schema)
+        if version == 6:
+            await initialize_v6(settings, "test-pass123", schema=schema)
         else:
             async with BaseDatabase.maintenance(settings, schema=schema) as db:
                 sql = Path(__file__).resolve().parents[1] / "database/schema_v4.sql"
@@ -99,7 +99,7 @@ def isolated_postgres_target(version):
 
 @pytest.fixture
 def postgres_target():
-    yield from isolated_postgres_target(5)
+    yield from isolated_postgres_target(6)
 
 
 @pytest.fixture

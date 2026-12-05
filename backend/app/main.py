@@ -3,6 +3,7 @@
 import asyncio
 from collections.abc import AsyncGenerator
 from contextlib import AsyncExitStack, asynccontextmanager
+from pathlib import Path
 
 import httpx
 from fastapi import FastAPI
@@ -47,6 +48,9 @@ from app.services.admin.user_sync_service import UserSyncService
 from app.services.client.agent_catalog_service import AgentCatalogService
 from app.services.client.conversation_service import ConversationService
 from app.services.client.document_export_service import DocumentExportService
+from app.services.client.due_diligence_material_service import DueDiligenceMaterialService
+from app.services.client.due_diligence_report_service import DueDiligenceReportService
+from app.services.client.due_diligence_service import DueDiligenceService
 from app.services.client.profile_service import ProfileService
 from app.services.client.review_service import ReviewService
 from app.services.identity.auth_service import AuthService
@@ -70,6 +74,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.review_service = None
         app.state.document_export_service = None
         app.state.conversation_service = None
+        app.state.due_diligence_service = None
         app.state.agent_catalog_service = None
         app.state.auth_service = None
         app.state.profile_service = None
@@ -162,6 +167,19 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             workloads.push_async_callback(conversation_service.aclose)
             database.on_unavailable = conversation_service.storage_unavailable
             app.state.conversation_service = conversation_service
+            material_service = DueDiligenceMaterialService(conversation_store.diligence, files)
+            conversation_service.attach_diligence_materials(material_service)
+            app.state.due_diligence_materials = material_service
+            app.state.due_diligence_service = DueDiligenceService(
+                conversation_store.diligence, conversation_service,
+            )
+            template_root = app_settings.due_diligence_template_dir or (
+                Path(__file__).resolve().parents[1] / "data/due-diligence/templates"
+            )
+            app.state.due_diligence_reports = DueDiligenceReportService(
+                conversation_store.diligence, files, template_root=template_root,
+                operation=conversation_service.operation,
+            )
             app.state.agent_catalog_service = AgentCatalogService(agent_operations.list_agents)
             export_service = DocumentExportService(app_settings, pandoc)
             resources.push_async_callback(export_service.aclose)

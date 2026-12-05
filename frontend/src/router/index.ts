@@ -10,7 +10,7 @@ declare module 'vue-router' {
   interface RouteMeta {
     private?: boolean
     admin?: boolean
-    conversationWorkspace?: ConversationWorkspaceId
+    conversationWorkspace?: ConversationWorkspaceId | 'due_diligence'
     permission?: AdminPermission
   }
 }

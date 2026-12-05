@@ -1,0 +1,353 @@
+"""授信材料分类、可定位事实和模板字段候选。目录取自参考提交 2eae2bf。"""
+
+import json
+import re
+import unicodedata
+from collections import defaultdict
+from decimal import Decimal
+from pathlib import Path
+from uuid import NAMESPACE_URL, uuid5
+
+from openpyxl.utils.cell import column_index_from_string, get_column_letter
+
+_CATALOG = {
+    row["id"]: row
+    for row in json.loads(
+        Path(__file__).with_name("nodes").joinpath("material_catalog.json").read_text("utf-8")
+    )
+}
+MATERIAL_TYPES = {key: row["name"] for key, row in _CATALOG.items()}
+FINANCIAL = frozenset(
+    {
+        "营业收入",
+        "净利润",
+        "资产总计",
+        "负债合计",
+        "所有者权益合计",
+        "负债和所有者权益合计",
+        "流动资产合计",
+        "流动负债合计",
+        "营业成本",
+    }
+)
+MONEY = r"(-?(?:0|[1-9][0-9]{0,8})(?:\.[0-9]{1,4})?)(万元|元)"
+PERIOD = r"(?:19|20)[0-9]{2}(?:年(?:0?[1-9]|1[0-2])月|年|-(?:0[1-9]|1[0-2]))?"
+_UNKNOWN = {"", "未知", "待补充", "待核验", "不详", "暂无", "暂无数据", "空", "无数据", "-", "xxx"}
+_DIRECT = {
+    "M03": {
+        "名称": "申请人名称",
+        "企业名称": "申请人名称",
+        "申请人名称": "申请人名称",
+        "法定代表人": "法人代表",
+        "法人代表": "法人代表",
+        "统一社会信用代码": "统一社会信用代码",
+        "成立日期": "成立时间",
+        "成立时间": "成立时间",
+        "注册资本": "注册资本",
+        "经营范围": "经营范围",
+        "住所": "经营地址",
+        "经营地址": "经营地址",
+        "企业性质": "企业性质",
+    },
+    "M04": {
+        "公司名称": "申请人名称",
+        "统一社会信用代码": "统一社会信用代码",
+        "股东名称": "主要股东",
+        "出资比例": "股权比例",
+        "实际控制人": "实际控制人",
+        "法定代表人": "法人代表",
+        "住所": "经营地址",
+        "经营范围": "经营范围",
+    },
+    "M05": {"证件号码": "身份证号", "公民身份号码": "身份证号"},
+    "M07": {"建筑面积": "建筑面积", "租赁期限": "租期", "用地面积": "用地面积"},
+    "M21": {
+        "征信结论": "借款人征信情况及不良记录",
+        "借款人征信情况及不良记录": "借款人征信情况及不良记录",
+        "账户状态": "借款人征信情况及不良记录",
+        "逾期金额": "借款人征信情况及不良记录",
+    },
+    "M31": {
+        "申请事项": "申请产品",
+        "申请金额": "申请授信额度",
+        "申请执行利率": "利率_借款人申请",
+        "期限": "期限_借款人申请",
+        "利率": "利率_借款人申请",
+        "用途": "授信用途_借款人申请",
+        "实际控制人": "实际控制人",
+        "担保方式": "担保方式_借款人申请",
+        "最终等级": "信用等级",
+    },
+    "M35": {
+        "企业名称": "申请人名称",
+        "统一社会信用代码": "统一社会信用代码",
+        "成立日期": "成立时间",
+        "法定代表人": "法人代表",
+        "经营地址": "经营地址",
+        "经营范围": "经营范围",
+        "主营业务": "主要产品",
+        "员工人数": "员工人数",
+        "实际控制人": "实际控制人",
+        "企业性质": "企业性质",
+    },
+    "M36": {"人数": "员工人数"},
+    "M39": {key: key for key in FINANCIAL},
+    "M49": {"查询结果": "借款人涉诉情况", "处理结果": "借款人涉诉情况"},
+    "M61": {"裁判结果": "借款人涉诉情况", "执行状态": "借款人涉诉情况"},
+}
+_SUBJECT_LABELS = {"企业名称", "申请人名称", "借款人名称", "编制单位", "公司名称"}
+_PERIOD_LABELS = {"报表期间", "会计期间", "统计期间"}
+_SYMBOLS = re.compile(r"[\s_、，,。；;：:（）()【】\[\]/\\-]+")
+PERSONAL = {"M02", "M05", "M06", "M08", "M09", "M27", "M33", "M34"}
+
+
+def classify_material(blocks, file_name: str) -> str:
+    # A filename can break a tie between content-supported types, never establish a type.
+    content = _SYMBOLS.sub("", "".join(b["text"] for b in blocks)[:32000]).lower()
+    if re.search(r"征信(?:查询|业务|信息查询|报告查询)?授权|授权(?:书)?查询.{0,6}征信", content):
+        return "M32"
+    supported = {}
+    for key, row in _CATALOG.items():
+        names = [_SYMBOLS.sub("", value).lower() for value in [row["name"], *row["aliases"]]]
+        for name in names:
+            if name and name in content:
+                supported[key] = max(supported.get(key, (0, False)), (len(name), name in file_name))
+    if not supported:
+        return "M99"
+    best = max(supported.values())
+    matches = [key for key, score in supported.items() if score == best]
+    return matches[0] if len(matches) == 1 else "M99"
+
+
+def _value_ok(key, value):
+    if not isinstance(value, str) or not 0 < len(value) <= 500 or value.lower() in _UNKNOWN:
+        return False
+    if any(c in value for c in ("\ufffd", "{{", "}}", "\x00")):
+        return False
+    if key in FINANCIAL or key == "申请授信额度":
+        match = re.fullmatch(MONEY, value)
+        return bool(match and (key != "申请授信额度" or Decimal(match[1]) > 0))
+    if key == "利率_借款人申请":
+        return bool(re.fullmatch(r"[0-9]{1,2}(?:\.[0-9]{1,4})?%", value))
+    if key == "期限_借款人申请":
+        return bool(re.fullmatch(r"[1-9][0-9]{0,2}(?:个月|月|年|天)", value))
+    if key == "员工人数":
+        return bool(re.fullmatch(r"[1-9][0-9]{0,4}人?", value))
+    if key == "统一社会信用代码":
+        return bool(re.fullmatch(r"[0-9A-HJ-NPQRTUWXY]{18}", value))
+    if key == "身份证号":
+        return bool(re.fullmatch(r"[1-9][0-9]{16}[0-9Xx]", value))
+    return True
+
+
+def _pairs(text):
+    for line in text.splitlines():
+        for cell in re.split(r"[；;]", line):
+            match = re.fullmatch(r"\s*([^：:\t]{1,50})[：:\t]\s*([^\t]+?)\s*", cell)
+            if match:
+                yield match[1].strip(), match[2].strip(), cell.strip()
+
+
+def _table_financial(material_id, blocks):
+    """Match explicit period columns to cells in the same worksheet and currency context."""
+    sheet_context = {}
+    for block in blocks:
+        match = re.fullmatch(r"(.+)!([A-Z]+)([0-9]+)(?::([A-Z]+)\3)?", block["locator"])
+        if not match or block.get("quality"):
+            continue
+        sheet, start, row, end = match.groups()
+        context = sheet_context.setdefault(sheet, {"periods": {}, "unit": "", "subject": ""})
+        for key, value, _ in _pairs(block["text"]):
+            if key == "单位":
+                context["unit"] = value if value in {"万元", "元"} else ""
+            if key in _SUBJECT_LABELS:
+                if value != context["subject"]:
+                    context.update(subject=value, periods={}, unit="")
+        cells = [v.strip() for v in block["text"].split("\t")]
+        first = column_index_from_string(start)
+        if len(cells) != column_index_from_string(end or start) - first + 1:
+            continue
+        if cells[0] in {"项目", "报表项目", "科目", "科目名称"}:
+            context["periods"] = {
+                first + i: p for i, p in enumerate(cells[1:], 1) if re.fullmatch(PERIOD, p)
+            }
+        if cells[0] not in FINANCIAL or not context["unit"] or not context["subject"]:
+            continue
+        for offset, amount in enumerate(cells[1:], 1):
+            column = first + offset
+            value = amount + context["unit"]
+            period = context["periods"].get(column)
+            if not period or not _value_ok(cells[0], value):
+                continue
+            locator = f"{sheet}!{get_column_letter(column)}{row}"
+            identifier = str(uuid5(NAMESPACE_URL, f"{material_id}/M39/{locator}/{period}/{value}"))
+            yield {
+                "id": identifier,
+                "material_id": str(material_id),
+                "locator": locator,
+                "text": block["text"],
+                "type_id": "M39",
+                "source_field": cells[0],
+                "field_key": cells[0],
+                "value": value,
+                "period": period,
+                "subject": context["subject"],
+                "quality": "",
+                "mixed_subjects": False,
+            }
+
+
+def extract_evidence(material_id, type_id, blocks):
+    row = _CATALOG.get(type_id, _CATALOG["M99"])
+    direct = _DIRECT.get(type_id, {})
+    subjects = set(row["subjects"]) | _SUBJECT_LABELS
+    accepted = set(row["fields"]) | direct.keys() | subjects | _PERIOD_LABELS
+    entries = []
+    for index, block in enumerate(blocks):
+        text = block["text"]
+        for label, value, quote in _pairs(text):
+            if label not in accepted or not _value_ok(direct.get(label, ""), value):
+                continue
+            entries.append((index, label, value, quote))
+    # Fall back to a material-wide context only for an unambiguous singleton.
+    subject_names = {
+        value
+        for _, label, value, _ in entries
+        if label in subjects or type_id == "M03" and label == "名称"
+    }
+    periods = {value for _, label, value, _ in entries if label in _PERIOD_LABELS}
+    subject = next(iter(subject_names)) if len(subject_names) == 1 else ""
+    period = next(iter(periods)) if len(periods) == 1 else ""
+    if not re.fullmatch(PERIOD, period):
+        period = ""
+    result = list(_table_financial(material_id, blocks)) if type_id == "M39" else []
+    for index, label, value, quote in entries:
+        block = blocks[index]
+        key = direct.get(label, "")
+        if type_id == "M39" and not period:
+            key = ""
+        if type_id == "M31" and label in {"期限", "利率", "用途", "申请金额"}:
+            if any("审批" in b["text"] and "申请" not in b["text"] for b in blocks):
+                key = ""
+        if type_id == "M21" and any("授权书" in b["text"] for b in blocks):
+            key = ""
+        quality = block.get("quality", "")
+        if "\ufffd" in quote or len(subject_names) > 1 or quality == "partial":
+            key = ""
+        identifier = str(uuid5(NAMESPACE_URL, f"{material_id}/{type_id}/{index}/{label}/{quote}"))
+        result.append(
+            {
+                "id": identifier,
+                "material_id": str(material_id),
+                "locator": block["locator"],
+                "text": quote,
+                "type_id": type_id,
+                "field_key": key,
+                "value": value,
+                "source_field": label,
+                "subject": subject,
+                "period": period,
+                "quality": quality,
+                "mixed_subjects": len(subject_names) > 1,
+            }
+        )
+    return result
+
+
+def _base_key(key):
+    return re.sub(r"（(?:本期|上期|上两期)）$", "", key)
+
+
+def validate_review_value(field_key, value, evidence_ids, evidence):
+    key = _base_key(field_key)
+    if not _value_ok(key, value) or not evidence_ids:
+        return False
+    sources = {e["id"]: e for e in evidence}
+    items = [sources.get(eid) for eid in evidence_ids]
+    if key in FINANCIAL:
+        suffix = field_key[len(key) :]
+        offset = {"": 0, "（本期）": 0, "（上期）": 1, "（上两期）": 2}.get(suffix)
+        periods = _periods(evidence)
+        if (
+            offset is None
+            or offset >= len(periods)
+            or any(not item or item.get("period") != periods[offset] for item in items)
+        ):
+            return False
+    return all(e and e.get("field_key") == key for e in items) and any(
+        e["value"] == value for e in items
+    )
+
+
+def _periods(evidence):
+    def order(label):
+        parts = re.findall(r"[0-9]+", label)
+        return tuple(int(n) for n in parts)
+
+    return sorted(
+        {e["period"] for e in evidence if e.get("field_key") in FINANCIAL and e.get("period")},
+        key=order,
+        reverse=True,
+    )
+
+
+def scoped_sources(evidence, company_name):
+    company = normalize_name(company_name)
+    controllers = {
+        normalize_name(e["value"])
+        for e in evidence
+        if e["field_key"] == "实际控制人" and normalize_name(e.get("subject", "")) == company
+    }
+    return [
+        e
+        for e in evidence
+        if not e.get("mixed_subjects")
+        and normalize_name(e.get("subject", ""))
+        in (controllers if e.get("type_id") in PERSONAL else {company})
+    ]
+
+
+def field_candidates(evidence, *, template_code="template2", company_name=None):
+    if company_name is not None:
+        evidence = scoped_sources(evidence, company_name)
+    periods = _periods(evidence)
+    groups = defaultdict(list)
+    for item in evidence:
+        key = item["field_key"]
+        if not key:
+            continue
+        if key in FINANCIAL:
+            if not item.get("period") or item["period"] not in periods:
+                continue
+            year_index = periods.index(item["period"])
+            if year_index >= {"template2": 1, "puhui": 2, "template3": 3}[template_code]:
+                continue
+            if template_code != "template2":
+                key += ("（本期）", "（上期）", "（上两期）")[year_index]
+        groups[key].append(item)
+    result = []
+    for key, sources in groups.items():
+        values = list(dict.fromkeys(row["value"] for row in sources))
+        value = values[0] if len(values) == 1 else ""
+        result.append(
+            {
+                "field_key": key,
+                "value": value,
+                "original_value": value,
+                "alternatives": values,
+                "evidence_ids": list(dict.fromkeys(e["id"] for e in sources)),
+                "confirmed": False,
+                "source": "evidence" if len(values) == 1 else "conflict",
+            }
+        )
+    return result
+
+
+def normalize_name(value):
+    return "".join(unicodedata.normalize("NFKC", str(value)).split()).casefold()
+
+
+def assess_case(case, materials, fields):
+    from app.agents.due_diligence.nodes.credit_review import evaluate
+
+    return evaluate(case, materials, fields)

@@ -17,7 +17,7 @@ def test_catalog_and_files_have_metadata_only(postgres_target):
         )
         conn = await manager.__aenter__()
         try:
-            assert await conn.fetchval("SELECT version FROM chat_schema_version") == 5
+            assert await conn.fetchval("SELECT version FROM chat_schema_version") == 6
             assert set(await conn.fetch("SELECT agent_id FROM agents")) == {
                 ("anti_money_laundering",), ("conversation_assistant",), ("due_diligence",),
                 ("institution_review",),

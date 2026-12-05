@@ -8,7 +8,7 @@ from conftest import finish_success
 
 from app.infrastructure.database import Database
 
-SCHEMA = Path(__file__).parents[2] / "database/schema_v5.sql"
+SCHEMA = Path(__file__).parents[2] / "database/schema_v6.sql"
 
 
 def test_history_only_returns_supported_child_results(actor, postgres_target):

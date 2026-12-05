@@ -110,3 +110,4 @@ class RunCompletion:
     assistant_sequence: int | None = None
     expected_checkpoint_id: str | None = None
     memory_checkpoint_id: str | None = None
+    diligence_result: dict | None = None

@@ -2,12 +2,10 @@
 
 import json
 from io import BytesIO
-from threading import Event
 
 import httpx2
 from fastapi.testclient import TestClient
 from langchain_openai import ChatOpenAI
-from openpyxl import Workbook
 from PIL import Image, ImageDraw, ImageFont
 
 from app.agents.institution_review.prompts import REVIEW_PROMPTS
@@ -133,32 +131,15 @@ def test_pdf_question_reports_gateway_quota_error(monkeypatch):
             client.portal.call(transport.aclose)
 
 
-def _due_diligence_upload(client, session_id):
-    workbook = Workbook()
-    worksheet = workbook.active
-    worksheet.append(["示例股份有限公司", "2026-03-31"])
-    worksheet.append(["人民币 千元 2025", "营业收入", 120])
-    buffer = BytesIO()
-    workbook.save(buffer)
-    workbook.close()
-    result = client.post(
-        f"/api/v1/sessions/{session_id}/files",
-        files={"file": ("annual.xlsx", buffer.getvalue())},
-    )
-    assert result.status_code == 201, result.text
-    return result.json()["file_id"]
+def _create_credit_case(client, name):
+    from uuid import uuid4
 
-
-def _due_diligence_initial_model_answer(schema):
-    if schema.__name__ == "DueDiligenceArguments":
-        return {
-            "entity": "示例股份有限公司", "jurisdiction": "中国", "purpose": "立项初筛",
-            "as_of": "2026-04-01", "timezone": "Asia/Shanghai",
-        }
-    return {
-        "entity": "示例股份有限公司", "available_on": "2026-03-31",
-        "date_quote": "2026-03-31", "role": "financial_statement",
-    }
+    reply = client.post("/api/v1/due-diligence/cases", json={
+        "company_name": name, "amount_wan": "12.50", "loan_type": "流动资金贷款",
+        "client_request_id": str(uuid4()),
+    })
+    assert reply.status_code == 201, reply.text
+    return reply.json()["id"]
 
 
 def test_conversation_workspaces_are_isolated():
@@ -166,18 +147,15 @@ def test_conversation_workspaces_are_isolated():
         ordinary = client.post('/api/v1/sessions').json()
         assert ordinary['agent_id'] == 'conversation_assistant'
         params = {'agent_id': 'due_diligence'}
-        first = client.post('/api/v1/sessions', params=params)
-        second = client.post('/api/v1/sessions', params=params)
-        assert first.status_code == second.status_code == 201
-        assert first.json()['agent_id'] == second.json()['agent_id'] == 'due_diligence'
-        sid = first.json()['session_id']
+        sid = _create_credit_case(client, '合成一公司')
+        second = _create_credit_case(client, '合成二公司')
 
         page = client.get("/api/v1/sessions", params={**params, "limit": 1}).json()
         following = client.get(
             "/api/v1/sessions", params={**params, "cursor": page["next_cursor"]},
         ).json()
         diligence_ids = [item["session_id"] for item in page["items"] + following["items"]]
-        assert diligence_ids == [second.json()["session_id"], sid]
+        assert diligence_ids == [second, sid]
         ordinary_list = client.get("/api/v1/sessions").json()["items"]
         assert [item["session_id"] for item in ordinary_list] == [ordinary["session_id"]]
         wrong_cursor = client.get('/api/v1/sessions', params={'cursor': page['next_cursor']})
@@ -217,9 +195,7 @@ def test_conversation_workspaces_are_isolated():
 def test_delete_retry_checks_workspace_when_the_session_row_is_gone(monkeypatch):
     with TestClient(app()) as client:
         params = {'agent_id': 'due_diligence'}
-        created = client.post('/api/v1/sessions', params=params).json()
-        assert created['agent_id'] == 'due_diligence'
-        sid = created['session_id']
+        sid = _create_credit_case(client, '待删除合成公司')
         path = f'/api/v1/sessions/{sid}'
         service = client.app.state.conversation_service
 
@@ -247,91 +223,6 @@ def test_ordinary_conversation_does_not_run_due_diligence(monkeypatch, fake_mode
     assert "受控模型回答" in run["message"]["content"]
     assert run["message"]["agent_call"] is None
     assert [schema.__name__ for schema, _ in model.calls if schema] == ["IntentDecision"]
-
-
-def test_due_diligence_archives_its_own_message(monkeypatch, fake_model_factory):
-    workspace_id = "due_diligence"
-
-    async def handler(schema, messages):
-        if schema.__name__ == "Findings":
-            segment, = json.loads(messages[-1][1])["segments"]
-            return {"facts": [{
-                "metric": "revenue", "segment_id": segment["id"], "locator": "C2",
-                "currency": "CNY", "period": "2025", "unit": 1000, "amount": 120,
-                "quote": '- A2 "人民币 千元 2025"\n- B2 "营业收入"\n- C2 120',
-            }]}
-        return _due_diligence_initial_model_answer(schema)
-
-    model = fake_model_factory(handler)
-    monkeypatch.setattr("app.main.create_llm_service", lambda _: model)
-    with TestClient(app()) as client:
-        created = client.post('/api/v1/sessions', params={'agent_id': workspace_id}).json()
-        assert created['agent_id'] == workspace_id
-        sid = created['session_id']
-        file_id = _due_diligence_upload(client, sid)
-        text = "发起尽调。标的为示例股份有限公司。材料类别：合成。"
-        run = send(client, sid, text, 1, [file_id])
-        assert run["message"]["agent_call"] is None
-        assert "120 千元" in run["message"]["content"]
-        assert "C2" in run["message"]["content"]
-        history = client.get(f"/api/v1/sessions/{sid}", params={"agent_id": workspace_id})
-        assert history.status_code == 200
-        assert history.json()["messages"][-1] == run["message"]
-        count = len(model.calls)
-        replay = send(client, sid, text, 1, [file_id])
-        assert replay["run_id"] == run["run_id"]
-        params = {"auth_session_id": client.headers["X-Auth-Session-ID"]}
-        url = f"/api/v1/sessions/{sid}/runs/{run['run_id']}/events"
-        with client.stream("GET", url, params=params) as events:
-            assert events.status_code == 200
-            assert any(line == "event: done" for line in events.iter_lines())
-        assert len(model.calls) == count
-        continued = send(client, sid, text, 2, [file_id])
-        assert continued["run_id"] != run["run_id"]
-        assert continued["message"]["agent_call"] is None
-        assert "尽职调查初筛底稿" in continued["message"]["content"]
-        saver = client.app.state.conversation_service._runs._checkpoints.saver
-        thread = {'configurable': {'thread_id': f'{workspace_id}:{sid}'}}
-        assert client.portal.call(saver.aget_tuple, thread) is not None
-        deleted = client.delete(f"/api/v1/sessions/{sid}", params={"agent_id": workspace_id})
-        assert deleted.status_code == 204
-        assert client.portal.call(saver.aget_tuple, thread) is None
-
-
-def test_due_diligence_cancel_never_archives_report(monkeypatch, fake_model_factory):
-    import asyncio
-
-    checking, closed = Event(), Event()
-
-    async def handler(schema, _messages):
-        if schema.__name__ == "Findings":
-            checking.set()
-            try:
-                await asyncio.Future()
-            finally:
-                closed.set()
-        return _due_diligence_initial_model_answer(schema)
-
-    model = fake_model_factory(handler)
-    monkeypatch.setattr("app.main.create_llm_service", lambda _: model)
-    with TestClient(app()) as client:
-        created = client.post("/api/v1/sessions", params={"agent_id": "due_diligence"})
-        sid = created.json()["session_id"]
-        file_id = _due_diligence_upload(client, sid)
-        response = client.post(
-            f"/api/v1/sessions/{sid}/messages", json={
-                "content": "发起尽调。标的为示例股份有限公司。材料类别：合成。",
-                "file_ids": [file_id], "client_message_id": "due",
-            },
-        )
-        assert response.status_code == 202
-        rid = response.json()["run_id"]
-        assert checking.wait(5)
-        run = client.post(f"/api/v1/sessions/{sid}/runs/{rid}/cancel").json()
-        assert run["status"] == "cancelled"
-        assert not run["message"].get("agent_call")
-        assert "尽职调查初筛底稿" not in run["message"]["content"]
-        assert closed.wait(2)
 
 
 def test_chat_then_standard_review_through_registered_agents(

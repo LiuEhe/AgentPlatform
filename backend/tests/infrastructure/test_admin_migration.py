@@ -13,8 +13,8 @@ _ADMIN = "SELECT user_id,password_hash FROM users WHERE username='admin'"
 
 
 def test_current_initializer_declares_admin_schema():
-    initialization = (SQL_ROOT / "schema_v5.sql").read_text(encoding="utf-8")
-    assert "INSERT INTO chat_schema_version VALUES (true, 5)" in initialization
+    initialization = (SQL_ROOT / "schema_v6.sql").read_text(encoding="utf-8")
+    assert "INSERT INTO chat_schema_version VALUES (true, 6)" in initialization
     assert "CREATE TABLE agent_invocations" in initialization
     assert "CREATE TABLE directory_sync_items" in initialization
 

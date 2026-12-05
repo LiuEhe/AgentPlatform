@@ -50,6 +50,8 @@ MaterialReader = Callable[[tuple[MaterialReference, ...]], Awaitable[tuple[TurnM
 class ConversationTurnResources:
     read_materials: MaterialReader
     read_completed_reply: Callable[[str], Awaitable[str]] | None = None
+    load_diligence: Callable[[], Awaitable[tuple]] | None = None
+    parse_diligence: Callable[[dict], Awaitable[list[dict]]] | None = None
 
 
 class ChildAgentResult(InternalModel):
@@ -100,3 +102,4 @@ class ConversationTurnResult(InternalModel):
     checkpoint_id: str = Field(min_length=1)
     assistant_message_id: str = Field(min_length=1)
     assistant_sequence: int = Field(gt=0)
+    diligence_result: dict | None = None

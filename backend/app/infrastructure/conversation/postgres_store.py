@@ -8,6 +8,7 @@ from uuid import UUID, uuid4
 from app.core.errors import AppError
 from app.infrastructure.agent_operations_store import require_enabled_agent
 from app.infrastructure.database import BaseDatabase
+from app.infrastructure.due_diligence_store import DueDiligenceStore, json_value
 from app.infrastructure.identity.postgres_store import LIVE, IdentityStore, auth_required
 from app.schemas.conversation_session import (
     ChatSessionListPage,
@@ -28,6 +29,7 @@ from app.schemas.conversation_turn import (
     MaterialReference,
     TurnMessage,
 )
+from app.schemas.due_diligence import AGENT_ID
 from app.schemas.identity import AuthContext
 
 TERMINAL = {"succeeded", "failed", "cancelled"}
@@ -50,16 +52,18 @@ class PostgresConversationStore(BaseDatabase):
     def __init__(self, database):
         super().__init__(database)
         self.identities = IdentityStore(database)
+        self.diligence = DueDiligenceStore(self)
 
     async def assert_schema(self):
         if not await self.fetchval(
-            """SELECT EXISTS (
+            """SELECT (SELECT version FROM chat_schema_version WHERE singleton) = 6
+            AND to_regclass('due_diligence_cases') IS NOT NULL AND EXISTS (
                 SELECT 1 FROM pg_attribute WHERE attrelid=to_regclass('runs')
                 AND attname='model_id' AND NOT attisdropped
             )"""
         ):
             raise AppError(
-                "STORAGE_SCHEMA_INVALID", "会话数据库缺少模型记录字段，请先执行数据库升级", 503,
+                "STORAGE_SCHEMA_INVALID", "会话数据库需要 v6，请先执行数据库升级", 503,
             )
 
     @staticmethod
@@ -445,10 +449,15 @@ class PostgresConversationStore(BaseDatabase):
             len(m.content) + (len(m.agent_call.output) if m.agent_call else 0) for m in messages
         )
 
-    async def submit(self, actor, session_id, request, *, allow_create=True, resolve_model_id=None):
+    async def submit(
+        self, actor, session_id, request, *,
+        allow_create=True, resolve_model_id=None, diligence=None,
+    ):
         validate_text(request.content, request.client_message_id)
         async with self.transaction(write=True) as conn:
             row = await self._session(conn, actor, session_id, lock=True)
+            if (row["agent_id"] == AGENT_ID) != (diligence is not None):
+                raise AppError("INVALID_CONVERSATION_INPUT", "请使用尽调工作台提交案件操作", 422)
             existing = await conn.fetchval(
                 (
                     "SELECT run_id FROM runs WHERE session_id=$1 AND "
@@ -458,6 +467,14 @@ class PostgresConversationStore(BaseDatabase):
                 request.client_message_id,
             )
             if existing:
+                if diligence is not None:
+                    saved = await conn.fetchrow(
+                        "SELECT request FROM due_diligence_runs WHERE run_id=$1", existing,
+                    )
+                    if not saved or json_value(saved, "request") != diligence.model_dump(
+                        mode="json",
+                    ):
+                        raise AppError("MESSAGE_CONFLICT", "请求标识已用于其他案件操作", 409)
                 run = await self._run(conn, session_id, str(existing))
                 previous = run.request
                 if (
@@ -488,6 +505,10 @@ class PostgresConversationStore(BaseDatabase):
                 raise AppError("MATERIAL_NOT_FOUND", "会话材料不存在", 404)
             run_id, message_id = uuid4(), uuid4()
             model_id = resolve_model_id(request.model_id) if resolve_model_id else request.model_id
+            case, chosen = (
+                await self.diligence.begin_run(conn, row["session_id"], diligence)
+                if diligence is not None else (None, [])
+            )
             await conn.execute(
                 (
                     "INSERT INTO "
@@ -499,6 +520,8 @@ class PostgresConversationStore(BaseDatabase):
                 request.client_message_id,
                 model_id,
             )
+            if case is not None:
+                await self.diligence.bind_run(conn, case, chosen, run_id, diligence)
             await conn.execute(
                 (
                     "INSERT INTO "
@@ -521,7 +544,7 @@ class PostgresConversationStore(BaseDatabase):
                 )
             title = (
                 " ".join(request.content.split())[:24]
-                if row["last_sequence"] == 0
+                if row["last_sequence"] == 0 and diligence is None
                 else row["title"]
             )
             await conn.execute(
@@ -578,6 +601,11 @@ class PostgresConversationStore(BaseDatabase):
                 if completion.status != "succeeded" and completion.memory_checkpoint_id:
                     raise ValueError("Only successful runs can publish memory")
                 message_id = uuid4()
+            if row["agent_id"] == AGENT_ID:
+                await self.diligence.finish_run(
+                    conn, row["session_id"], identifier(run_id), status,
+                    completion.diligence_result,
+                )
             await conn.execute(
                 (
                     "INSERT INTO "

@@ -13,7 +13,7 @@ const entries = [
   },
   {
     id: featuredAgentId, to: '/agents/due-diligence', icon: FileSearch,
-    kind: '任务型', tags: ['企业初筛', '财务核对', '证据定位'], action: '进入尽职调查助手',
+    kind: '任务型', tags: ['授信建档', '证据核验', '银行报告'], action: '进入尽职调查助手',
     artwork: { theme: 'diligence', caption: '初筛工作底稿', heading: '证据索引', items: ['核对主体', '复核披露'] },
   },
   {

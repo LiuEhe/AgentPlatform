@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { ChevronDown } from '@lucide/vue'
 import { getModelDirectory, type ModelDirectory } from '../../api/models'
 
-const props = defineProps<{ modelValue?: string; review?: boolean; disabled?: boolean; custom?: boolean }>()
+const props = defineProps<{ modelValue?: string; review?: boolean; disabled?: boolean }>()
 const emit = defineEmits<{ 'update:modelValue': [value: string] }>()
 const directory = ref<ModelDirectory>()
 const loading = ref(false)
@@ -47,26 +48,22 @@ onBeforeUnmount(() => request?.abort())
 </script>
 
 <template>
-  <details v-if="custom && models.length && !disabled" ref="picker" class="model-picker" @focusout="onBlur" @keydown.esc.stop.prevent="close(true)">
-    <summary class="button" :aria-label="`执行模型：${label}`">{{ label }} <span aria-hidden="true">⌄</span></summary>
+  <details v-if="models.length && !disabled" ref="picker" class="model-picker" @focusout="onBlur" @keydown.esc.stop.prevent="close(true)">
+    <summary class="button" :aria-label="`执行模型：${label}`"><span>{{ label }}</span><ChevronDown :size="15" aria-hidden="true" /></summary>
     <fieldset><legend class="visually-hidden">执行模型</legend>
       <button v-for="model in models" :key="model.id" type="button" :aria-pressed="model.id === modelValue" @click="choose(model.id)">{{ model.label }}</button>
     </fieldset>
   </details>
-  <span v-else-if="custom && models.length" class="muted small">{{ label }}</span>
-  <select v-else-if="models.length" class="model-select" aria-label="执行模型"
-    :value="modelValue" :disabled="disabled"
-    @change="emit('update:modelValue', ($event.target as HTMLSelectElement).value)">
-    <option v-for="model in models" :key="model.id" :value="model.id">{{ model.label }}</option>
-  </select>
+  <button v-else-if="models.length" class="button model-disabled" type="button" :aria-label="`执行模型：${label}`" disabled>{{ label }}</button>
   <button v-else-if="failed" class="text-button small" type="button" :disabled="disabled" @click="load">重试加载模型</button>
   <span v-else class="small muted" role="status">{{ loading ? '正在加载模型…' : '暂无可用模型' }}</span>
 </template>
 
 <style scoped>
-.model-select { max-width: min(230px, 44vw); min-height: 38px; padding: 6px 10px; border: 1px solid var(--border); border-radius: 7px; background: var(--canvas); color: var(--ink); font-size: 13px; text-overflow: ellipsis; }
 .model-picker { position: relative; min-width: 0; }
-.model-picker summary { cursor: pointer; max-width: min(240px, 72vw); white-space: normal; overflow-wrap: anywhere; }
+.model-picker summary, .model-disabled { cursor: pointer; max-width: min(240px, 72vw); white-space: normal; overflow-wrap: anywhere; }
+.model-disabled { cursor: not-allowed; }
+.model-picker[open] summary svg { transform: rotate(180deg); }
 .model-picker summary::marker { content: ''; }
 .model-picker summary::-webkit-details-marker { display: none; }
 .model-picker summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }

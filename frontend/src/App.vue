@@ -38,7 +38,7 @@ const isPublic = computed(() => ['agent-home', 'agent-plaza'].includes(String(ro
     <main class="main-content">
       <RouterView v-slot="{ Component }">
         <div v-if="auth.user.value" :key="auth.epoch.value" v-show="route.meta.private && privateAllowed" :inert="!route.meta.private || !privateAllowed" class="route-content private-content">
-          <KeepAlive include="AgentConversationView"><component :is="Component" v-if="route.meta.private && !isAdmin" :key="route.meta.conversationWorkspace" /></KeepAlive>
+          <KeepAlive include="AgentConversationView,DueDiligenceWorkbench"><component :is="Component" v-if="route.meta.private && !isAdmin" :key="route.meta.conversationWorkspace" /></KeepAlive>
           <component :is="Component" v-if="isAdmin && privateAllowed" />
         </div>
         <component :is="Component" v-if="!route.meta.private" />

@@ -4,7 +4,7 @@ import asyncio
 import logging
 from collections.abc import AsyncIterator
 from time import monotonic
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from app.core.errors import AppError
 from app.core.observability import (
@@ -21,6 +21,7 @@ from app.schemas.conversation_turn import (
     TurnMaterial,
     conversation_thread_id,
 )
+from app.schemas.due_diligence import AGENT_ID
 
 logger = logging.getLogger(__name__)
 
@@ -45,6 +46,7 @@ class ConversationRunService:
         self._submissions: set[asyncio.Task] = set()
         self._run_sessions: dict[str, str] = {}
         self._run_owners = {}
+        self.diligence_materials = None
 
     def in_progress(self, run_id: str) -> bool:
         task = self._tasks.get(run_id)
@@ -60,7 +62,7 @@ class ConversationRunService:
                 RunCompletion("cancelled", "服务已关闭。"),
             )
 
-    async def submit(self, actor, session_id: str, payload: MessageCreate):
+    async def submit(self, actor, session_id: str, payload: MessageCreate, *, diligence=None):
         await self._store.authorize(actor, session_id)
         self._check_open()
         if self.runtime is None:
@@ -82,6 +84,7 @@ class ConversationRunService:
                 result = await self._store.submit(
                     actor, session_id, request, allow_create=reserved,
                     resolve_model_id=self.settings.resolve_model_id,
+                    **({"diligence": diligence} if diligence is not None else {}),
                 )
                 self._check_open()
                 created = result.created
@@ -109,7 +112,9 @@ class ConversationRunService:
                     self._active.attach(session_id, run)
                     self._run_sessions[run.run_id] = session_id
                     self._run_owners[run.run_id] = actor.user.user_id
-                    task = asyncio.create_task(self._execute(actor.user.user_id, session_id, run))
+                    task = asyncio.create_task(self._execute(
+                        actor.user.user_id, session_id, run, case_run=diligence is not None,
+                    ))
                     self._tasks[run.run_id] = task
                     task.add_done_callback(lambda done, key=run.run_id: self._task_done(key, done))
                     logger.info(
@@ -263,7 +268,25 @@ class ConversationRunService:
             return run.message.content
         return read
 
-    async def _execute(self, owner, session_id, run):
+    def _run_resources(self, owner, session_id, turn):
+        if turn.agent_id != AGENT_ID:
+            return ConversationTurnResources(
+                self._material_reader(owner, session_id),
+                self._completed_reply_reader(owner, session_id),
+            )
+        case_id = UUID(session_id)
+
+        async def load():
+            return await self._store.diligence.load_run_input(owner, case_id, UUID(turn.run_id))
+
+        async def parse(material):
+            return await self.diligence_materials.parse(case_id, material)
+
+        return ConversationTurnResources(
+            self._material_reader(owner, session_id), load_diligence=load, parse_diligence=parse,
+        )
+
+    async def _execute(self, owner, session_id, run, *, case_run=False):
         started_at = monotonic()
         acquired = False
         attrs = {"session_id": session_id, "run_id": run.run_id, "request_id": run.request_id or ""}
@@ -274,7 +297,8 @@ class ConversationRunService:
                     async with asyncio.timeout(self.settings.conversation_queue_timeout_seconds):
                         await self._slots.acquire()
                         acquired = True
-                    async with asyncio.timeout(self.settings.conversation_run_timeout_seconds):
+                    timeout = 5400 if case_run else self.settings.conversation_run_timeout_seconds
+                    async with asyncio.timeout(timeout):
                         started = await self._store.start(owner, session_id, run.run_id)
                         self._active.update_run(started)
                         logger.info(
@@ -293,10 +317,7 @@ class ConversationRunService:
                             turn.agent_id,
                             turn.model_dump(),
                             on_event=lambda event: self._receive_event(run.run_id, event),
-                            resources=ConversationTurnResources(
-                                self._material_reader(owner, session_id),
-                                self._completed_reply_reader(owner, session_id),
-                            ),
+                            resources=self._run_resources(owner, session_id, turn),
                             model_id=run.request.model_id,
                         )
                         if asyncio.current_task().cancelling():
@@ -316,6 +337,7 @@ class ConversationRunService:
                                 assistant_sequence=result.assistant_sequence,
                                 expected_checkpoint_id=turn.checkpoint_id,
                                 memory_checkpoint_id=result.checkpoint_id,
+                                diligence_result=result.diligence_result,
                             ),
                         )
                         if final:

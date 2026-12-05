@@ -136,6 +136,8 @@ class ConversationService:
         self, actor, agent_id: ConversationWorkspaceId = DEFAULT_CONVERSATION_WORKSPACE,
     ):
         self._check_open()
+        if agent_id == "due_diligence":
+            raise AppError("INVALID_CONVERSATION_INPUT", "请通过尽调工作台建档", 422)
         page = await self._store.create(actor, agent_id)
         return await self._page_view(page)
 
@@ -176,6 +178,9 @@ class ConversationService:
         )
 
     async def upload(self, actor, session_id: str, filename: str, content: bytes):
+        session = await self._store.authorize(actor, session_id)
+        if session["agent_id"] == "due_diligence":
+            raise AppError("INVALID_CONVERSATION_INPUT", "请通过尽调工作台上传案件材料", 422)
         saved = await self._upload_service.upload(actor, session_id, filename, content)
         return await self._file_view(saved)
 
@@ -193,6 +198,19 @@ class ConversationService:
 
     async def submit(self, actor, session_id: str, payload: MessageCreate):
         return await self._runs.submit(actor, session_id, payload)
+
+    def attach_diligence_materials(self, service):
+        self._runs.diligence_materials = service
+
+    def operation(self, session_id):
+        return self._active.operation(session_id)
+
+    async def submit_diligence(self, actor, session_id: str, payload):
+        message = MessageCreate(
+            client_message_id=str(payload.client_request_id), content="处理授信尽调案件",
+            model_id=payload.model_id,
+        )
+        return await self._runs.submit(actor, session_id, message, diligence=payload)
 
     async def read_run(self, actor, session_id, run_id):
         return await self._runs.read_run(actor, session_id, run_id)

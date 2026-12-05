@@ -5,6 +5,7 @@ import re
 from fastapi import FastAPI, HTTPException, Request
 
 from app.core.errors import AppError, app_error_response
+from app.schemas.due_diligence import MAX_MATERIAL_BYTES
 
 MULTIPART_OVERHEAD_BYTES = 65_536
 
@@ -19,6 +20,9 @@ class DocumentUploadMiddleware:
         self.app = app
         self.review_path = f"{api_prefix}/reviews"
         self.session_path = re.compile(rf"{re.escape(api_prefix)}/sessions/[^/]+/files")
+        self.diligence_path = re.compile(
+            rf"{re.escape(api_prefix)}/due-diligence/cases/[^/]+/materials"
+        )
         self.max_file_bytes = max_file_bytes
 
     async def __call__(self, scope, receive, send):
@@ -31,6 +35,8 @@ class DocumentUploadMiddleware:
             limit = 2 * self.max_file_bytes + MULTIPART_OVERHEAD_BYTES
         elif any(self.session_path.fullmatch(route) for route in paths):
             limit = self.max_file_bytes + MULTIPART_OVERHEAD_BYTES
+        elif any(self.diligence_path.fullmatch(route) for route in paths):
+            limit = MAX_MATERIAL_BYTES + MULTIPART_OVERHEAD_BYTES
         else:
             return await self.app(scope, receive, send)
 

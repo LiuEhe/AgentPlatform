@@ -8,6 +8,15 @@ from app.core.config import Settings
 from app.schemas.document_export import DOCX_MEDIA_TYPE
 
 BUSINESS_ROUTES = {
+    "/due-diligence/cases": "GET POST",
+    "/due-diligence/cases/{case_id}": "GET PATCH",
+    "/due-diligence/cases/{case_id}/materials": "POST",
+    "/due-diligence/cases/{case_id}/materials/{material_id}": "PATCH",
+    "/due-diligence/cases/{case_id}/materials/{material_id}/{variant}": "GET",
+    "/due-diligence/cases/{case_id}/runs": "POST",
+    "/due-diligence/cases/{case_id}/review": "PATCH",
+    "/due-diligence/cases/{case_id}/reports": "POST",
+    "/due-diligence/cases/{case_id}/reports/{version}/{variant}": "GET",
     "/agents": "GET",
     "/agents/{agent_id}/graph": "GET",
     "/models": "GET",
@@ -59,7 +68,7 @@ def route_contract(request, monkeypatch):
         for path, methods in BUSINESS_ROUTES.items()
         for method in methods.split()
     } | {("GET", "/health/live"), ("GET", "/health/ready")}
-    assert len(expected) == 49
+    assert len(expected) == 60
     return app, expected, prefix
 
 

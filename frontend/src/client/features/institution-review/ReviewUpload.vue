@@ -59,7 +59,7 @@ function submit() {
         <p v-if="!ready && !errors.draft && !errors.standard" class="inline-note"><CircleAlert :size="17" aria-hidden="true" />{{ !selectedFiles.draft ? '先添加待审草稿，再开始审核。' : '还差一份标准文档，上传后即可开始。' }}</p>
       </fieldset>
       <div class="form-actions">
-        <label class="row small">执行模型 <ModelSelector v-model="modelId" review :disabled="disabled" /></label>
+        <div class="row small"><span>执行模型</span><ModelSelector v-model="modelId" review :disabled="disabled" /></div>
         <button class="button button-primary" type="button" :disabled="!ready || disabled || unavailable" @click="submit">{{ unavailable ? '已停用' : disabled ? '正在审核…' : ready ? '开始审核' : missing }}</button>
       </div>
     </div>

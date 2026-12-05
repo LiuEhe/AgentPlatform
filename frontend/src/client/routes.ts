@@ -4,6 +4,7 @@ import AgentPlazaView from './views/AgentPlazaView.vue'
 import AgentWorkbenchView from './views/AgentWorkbenchView.vue'
 import AgentFlowView from './views/AgentFlowView.vue'
 import AgentConversationView from './views/AgentConversationView.vue'
+import DueDiligenceWorkbench from './features/due-diligence/DueDiligenceWorkbench.vue'
 import LoginView from './views/LoginView.vue'
 import RegisterView from './views/RegisterView.vue'
 import AccountView from './views/AccountView.vue'
@@ -36,8 +37,7 @@ export const clientRoutes: RouteRecordRaw[] = [
     path: '/agents/due-diligence',
     name: 'agent-due-diligence',
     meta: { private: true, conversationWorkspace: 'due_diligence' },
-    props: { workspaceId: 'due_diligence' },
-    component: AgentConversationView,
+    component: DueDiligenceWorkbench,
   },
   {
     path: '/agents/anti-money-laundering',

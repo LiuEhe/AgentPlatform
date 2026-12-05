@@ -30,7 +30,7 @@ CONSTRAINTS = {
 
 
 def initializer():
-    return (SQL_ROOT / "schema_v5.sql").read_text(encoding="utf-8")
+    return (SQL_ROOT / "schema_v6.sql").read_text(encoding="utf-8")
 
 
 def without_comments(sql):

@@ -82,6 +82,14 @@ class LocalFileStore:
             raise self._error() from None
         return self._safe(relative)
 
+    def diligence_directory(self, session_id: UUID, object_id: UUID) -> Path:
+        return self._published_dir(f"due_diligence/{session_id}/{object_id}")
+
+    def staging_root(self) -> Path:
+        path = self._safe(".staging")
+        path.mkdir(parents=True, exist_ok=True)
+        return path
+
     def _staging_dir(self, staged: StagedFile) -> Path:
         try:
             prefix, upload_id = staged.staging_path.split("/")
