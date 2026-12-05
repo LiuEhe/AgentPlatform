@@ -81,6 +81,15 @@
 | `INVALID_REVIEW_INPUT` | 422 | 审核模式或材料组合无效 |
 | `STANDARD_DOCUMENT_REQUIRED` | 422 | 标准文档模式缺少标准材料 |
 
+## 授信尽调
+
+| 错误码 | HTTP | 恢复方式 |
+| --- | --- | --- |
+| `DUE_DILIGENCE_STALE` | 409 | 重新读取案件修订并核对当前证据后提交 |
+| `DUE_DILIGENCE_ARCHIVED` | 409 | 旧尽调档案供查阅，新的识别和报告在新案件执行 |
+| `DUE_DILIGENCE_NOT_READY` | 409 | 查看待核事项，处理缺件、证据冲突或未确认字段后继续 |
+| `DUE_DILIGENCE_TEMPLATE_UNAVAILABLE` | 503 | 核对模板目录，运行模板脚本校验固定版本后重试 |
+
 ## Word 导出
 
 | 错误码 | HTTP | 含义与处理 |

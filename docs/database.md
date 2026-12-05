@@ -2,7 +2,7 @@
 
 项目使用 PostgreSQL 18。数据库保存账号、登录和完整会话历史；附件与头像保存在本地目录。应用启动只检查，不自动建表或迁移。
 
-首次部署读“连接与配置”和“初始化”。日常运维读“存储与维护”，查字段时跳到[表结构](#表结构)。业务结构以 [schema_v5.sql](../backend/database/schema_v5.sql) 为准，官方记忆表由 LangGraph 库维护。
+首次部署读“连接与配置”和“初始化”。日常运维读“存储与维护”，查字段时跳到[表结构](#表结构)。业务结构以 [schema_v6.sql](../backend/database/schema_v6.sql) 为准，官方记忆表由 LangGraph 库维护。
 
 ## 连接与配置
 
@@ -21,7 +21,7 @@
 
 ## 初始化
 
-**仅用于新环境。** 当前初始化结构为 v5。已有 v4 库走下方显式升级流程。
+**仅用于新环境。** 当前初始化结构为 v6。已有数据库走下方显式升级流程。
 
 1. 在 PostgreSQL 的 `postgres` 管理库执行 [create_databases.sql](../backend/database/create_databases.sql)，创建应用库和测试库。
 2. 配置 `backend/.env`，确认 `DATABASE_URL` 指向目标应用库。
@@ -33,7 +33,7 @@ uv run python -m scripts.manage_users initialize
 
 按隐藏输入提示设置并确认管理员密码，长度 6–20 字符。完成后按[后端说明](../backend/README.md#安装与启动)启动；Windows 须保留 Selector loop 参数。
 
-推荐用管理命令完成初始化。直接执行 `schema_v5.sql` 会写入开发/测试默认管理员账号。管理命令会将其替换为现场输入的密码，且一并创建官方检查点表。
+推荐用管理命令完成初始化。直接执行 `schema_v6.sql` 会写入开发/测试默认管理员账号。管理命令会将其替换为现场输入的密码，且一并创建官方检查点表。
 
 初始化先执行官方 `setup()`，再用业务事务建表并设置密码。两步并非一个原子事务：若失败后只残留官方表，可重试；已有业务表或未知表时拒绝初始化。旧环境需另建空库，或经明确批准后重建，不能直接覆盖原数据。
 
@@ -51,9 +51,21 @@ uv run python -m scripts.manage_users upgrade-admin-v5
 
 回退使用原部署版本的前后端和同一备份点的库及文件。先在隔离环境恢复并验证登录、历史、附件、头像和离线密码恢复。升级失败先检查数据库仍为 v4。若新版已接收业务写入，回退前先额外保存 v5 数据及文件，并确认备份点之后的业务写入如何处置。原始 [v4 结构](../backend/database/schema_v4.sql) 保留用于隔离演练。
 
+### 已有库升级到 v6
+
+停服务并确认数据库目标。保留旧版发布物，备份数据库、附件目录和头像目录到同一恢复点。v4 库先完成上一节的 v4 → v5 升级，然后在 `backend/` 执行：
+
+```powershell
+uv run python -m scripts.manage_users upgrade-due-diligence-v6
+```
+
+升级为同一事务，新增尽调案件、材料、运行输入和报告版本记录，将既有尽调会话登记为只读案件。原消息、文件和检查点保留。发生回退时使用旧发布物及一致备份。应用启动只校验 v6。
+
+已在 v6 录入过旧贷款类型的数据库，先停后端并按上述要求备份，再用 PostgreSQL 客户端在核对过的 v6 数据库及应用 schema 执行 [尽调贷款名称迁移](../backend/database/normalize_due_diligence_loan_type.sql)。脚本可重复执行，将在用案件和对应创建幂等记录统一为「流动资金贷款」，保留只读档案和已生成报告的快照。新环境直接使用 v6 初始化。
+
 ### 补建官方检查点表
 
-已直接执行 `schema_v5.sql`、启动提示“检查点结构尚未初始化”时，先停后端，再在 `backend/` 执行：
+已直接执行 `schema_v6.sql`、启动提示“检查点结构尚未初始化”时，先停后端，再在 `backend/` 执行：
 
 ```powershell
 uv run python -m scripts.manage_users setup-checkpoints
@@ -258,7 +270,7 @@ SELECT user_id, 'system_admin' FROM restored_admin;
 
 ### agent_calls：成功子调用结果
 
-会话历史和运行详情从此表读取制度审核结果。尽调底稿保存在尽调会话的 `messages.content`。需要补参的会话轮只保存追问，失败由会话运行记录表示。
+会话历史和运行详情从此表读取制度审核结果。授信尽调报告的确认快照和输出位置保存在 `due_diligence_reports`，原尽调底稿保留在只读会话历史。
 
 | 字段 | 类型 | 可空 | 含义与约束 |
 | --- | --- | --- | --- |
@@ -287,4 +299,4 @@ SELECT user_id, 'system_admin' FROM restored_admin;
 | 字段 | 类型 | 可空 | 含义与约束 |
 | --- | --- | --- | --- |
 | `singleton` | boolean | 否 | 主键且只能为 true，保证最多一条记录 |
-| `version` | integer | 否 | 当前结构版本为 5，显式维护命令检查升级的来源版本 |
+| `version` | integer | 否 | 当前结构版本为 6，显式维护命令检查升级的来源版本 |

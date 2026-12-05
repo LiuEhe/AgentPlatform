@@ -83,7 +83,9 @@ uv run uvicorn app.main:create_app --factory --reload --no-access-log --loop app
 
 支持聊天、粘贴正文和 DOCX、PDF、XLSX、PPTX 附件。明确审核意图且参数齐全才调用制度审核，缺少材料或方式时先追问，转移话题时清除待补任务。父子 Agent 共用运行时，审核图在启动时构建并复用，子审核沿用会话本轮模型。
 
-尽调助手从专属工作区直接执行自己的会话图，共用会话服务、附件存储和归档接口。上传 PDF 或 XLSX 后，以“发起尽调”开头说明法定名称、辖区、目的、截止日和时区。选中文件或在正文列出本会话内唯一的文件名。用“材料类别：公开”“材料类别：合成”或“材料类别：公开及合成”确认本轮资料。按提示用“补充尽调”补参。材料缺少签发或披露日期时，可明确给出对应文件名及已知可用日期。尽调助手确认材料符合声明要求后读取附件。新底稿保存为尽调助手的 Markdown 消息，原件凭同一会话权限预览。已有 v4 库部署前须登记 [尽调 Agent 元数据](../docs/database.md#已有-v4-库登记尽调助手)。
+授信尽调使用专用案件接口 `/api/v1/due-diligence/cases`，依次执行建档、材料识别、证据复核及报告确认。案件支持每案 64 件、每件 32 MiB、原件合计 128 MiB。JPG、PDF、DOCX 和 XLSX 均在本机解析。模型只收到通过本地校验的脱敏证据数值和临时编号。
+
+报告使用三套固定版本的银行模板。后端目录执行 `uv run python -m scripts.fetch_due_diligence_templates` 下载并校验模板；默认目录为 `data/due-diligence/templates`，自定义路径用 `DUE_DILIGENCE_TEMPLATE_DIR`。草稿、正式报告均可下载业务版、溯源版、证据 JSON 和原件资料包。已有数据库需要[显式升级到 v6](../docs/database.md#已有库升级到-v6)。
 
 以下业务路径默认带 `/api/v1`，可由 `API_PREFIX` 修改。认证要求见下文。
 
@@ -102,7 +104,7 @@ uv run uvicorn app.main:create_app --factory --reload --no-access-log --loop app
 
 相同 `client_message_id` 与内容复用原运行。改变正文、附件或显式指定另一个模型会返回 409。每次新任务在入队时锁定实际模型。202 表示已接收，查询 HTTP 200 表示查询成功，执行结果见 `status` 和 `error`。
 
-会话创建和列表支持 `conversation_assistant`、`due_diligence` 和 `anti_money_laundering`，省略 `agent_id` 时使用 `conversation_assistant`。详情或删除传入 `agent_id` 后，服务端同时校验用户和工作区。升级前使用旧状态暂存调查范围的会话需重新发送“发起尽调”。
+普通会话创建支持 `conversation_assistant` 和 `anti_money_laundering`，省略 `agent_id` 时使用 `conversation_assistant`。尽调从案件接口创建并受理运行，沿用会话运行状态、取消、SSE 和删除接口。原尽调会话在新工作台作为只读档案展示。
 
 ### 反洗钱报告助手后端试点
 
