@@ -1,6 +1,6 @@
 # 项目架构目录
 
-更新日期：2026-12-04。本文集中维护当前目录，省略缓存、依赖、运行数据和任务过程材料；其他文档只链接，不重复维护目录树。
+本文集中维护当前目录，省略缓存、依赖、运行数据和任务过程材料。其他文档直接链接本文。
 
 ## 当前目录
 
@@ -42,11 +42,7 @@ AgentPlatform/
 │   │   └── main.py                   # 资源装配与生命周期
 │   ├── database/
 │   │   ├── create_databases.sql      # 创建应用库与专用测试库
-│   │   ├── schema_v4.sql             # 原始结构，供恢复和升级演练
-│   │   ├── schema_v5.sql             # v5 结构，供升级演练
-│   │   ├── schema_v6.sql             # 当前新环境初始化结构
-│   │   ├── upgrade_v5_to_v6.sql      # 授信尽调升级与旧档案登记
-│   │   └── upgrade_v4_to_v5.sql      # 显式升级事务内使用
+│   │   └── schema_v7.sql             # 新环境完整业务结构与初始数据
 │   ├── scripts/                      # 初始化、密码恢复、Prompt 与实验
 │   ├── tests/                        # pytest、受控模型、隔离数据库
 │   ├── documents/                    # 运行时附件，不纳入 Git
@@ -88,7 +84,7 @@ AgentPlatform/
 | 头像处理 | `services/identity/avatar_service.py` 协调文件工作、处理额度与提交；`infrastructure/identity/avatar_store.py` 输出相对路径或图片字节，API 约束请求量 |
 | 会话应用用例 | `services/client/conversation_service.py` 协调用例，同目录子服务负责上传、删除恢复和运行。HTTP 入口及 SSE 身份复核归 `api/client/` |
 | 附件接收、解析与预览 | `api/client/document_uploads.py` 按入口限制实际请求体。独立审核和会话共用 DOCX 解析，会话使用 `nodes/document/` 的其他格式解析器，经归属校验读取已保存正文和 PDF 页状态 |
-| 模型目录与执行 | `core/config.py` 定义公开标识的名单和默认项，`api/client/models.py` 提供选择列表，`main.py` 创建共用网关的模型客户端，运行时通过图上下文传递模型 |
+| 模型目录与执行 | `core/config.py` 定义公开标识的名单和默认项，`api/client/models.py` 提供选择列表，`main.py` 为网关和本地 Ollama 创建模型客户端，运行时通过图上下文传递模型 |
 | 完整会话历史 | `conversation/postgres_store.py` 保存业务历史与归属；`conversation_service.py` 协调用例，`active_runs.py` 只管进程内活动资源 |
 | 短期记忆资源 | `conversation/checkpoints.py` 接收配置/schema，提供官方 saver；应用、初始化脚本和删除用例使用，独立 Psycopg 池仅供官方 API |
 | 记忆输入输出 | `schemas/conversation_turn.py` 定义当前轮、材料 reader、成功位置和 thread_id；服务与 Agent 适配器共用 |
@@ -96,18 +92,18 @@ AgentPlatform/
 | 前端账号 | `client/features/auth/` 管表单，`shared/identity/` 管共享认证及本人头像读取，`shared/http/client.ts` 管通用请求，`router/access.ts` 管访问判断 |
 | 前端会话状态 | `client/features/conversation-assistant/useConversation.ts` 协调历史、消息和流式运行；`conversationSnapshots.ts` 保存/恢复快照并失效引用，`conversationDeletions.ts` 维护删除待重试项与请求生命周期 |
 | 前端会话模板 | `ConversationWorkspace.vue` 组合会话部件，按 `workspaceProfiles.ts` 展示不同助手文案与附件类型。`AgentConversationView.vue` 接收路由工作区配置，按工作区创建独立缓存实例 |
-| 授信尽调工作台 | `client/features/due-diligence/DueDiligenceWorkbench.vue` 调用专用案件接口，组织建档、证据审稿和报告。后端 `due_diligence_store.py` 保存案件，报告服务管理确认版本和资料包 |
+| 授信尽调工作台 | `client/features/due-diligence/DueDiligenceWorkbench.vue` 调用专用案件接口，组织建档、企业分析、调查复核和报告。后端 `due_diligence_store.py` 保存案件，报告服务管理确认版本和资料包 |
 | 智能体目录 | `client/views/AgentPlazaView.vue` 加载目录接口；`client/features/agent-directory/` 将已登记智能体映射到工作入口，展示同一组卡片并管理轮播与网格切换 |
 | 前端样式 | `style.css` 管公共规则；账号的 `auth.css/account.css`、会话的 `conversation.css`、审核的 `review.css`、目录的 `agent-directory.css`、首页的 `public-pages.css` 管各自样式，全部从 `main.ts` 按固定顺序加载 |
 | 通用确认框 | `shared/components/ConfirmDialog.vue` 接收打开状态、标题、说明、目标标签、按钮语气及禁用状态，输出关闭和确认事件；两端共用，业务操作留在调用方 |
 | 资料选择与离开 | `client/features/auth/ProfileGenderField.vue` 与 `ProfileBirthdayField.vue` 接收资料值、禁用状态与日期上限，输出值变化；`profileDates.ts` 只管日期校验和 UTC 日期运算。三者由 `ProfileForm.vue` 使用，表单负责保存与异步离开确认 |
 | 头像裁剪 | `AvatarCropper.vue` 用 dialog、Canvas、Pointer Events 将 File 转成确认 PNG 或取消事件，仅供 `ProfileForm.vue` 调用；`UserAvatar.vue` 读取受保护图片 |
-| 数据库维护 | `scripts/manage_users.py` 负责当前结构初始化、检查点建表和 admin 密码恢复，不是旧版数据迁移器 |
+| 数据库维护 | `scripts/manage_users.py` 负责初始化、检查点建表和 admin 密码恢复 |
 
 表内后端路径相对 `backend/app/`（脚本相对 `backend/`），前端路径相对 `frontend/src/`。
 
-当前已使用 PostgreSQL、官方会话 checkpointer 和本地文件；没有 ORM、Redis、消息队列或长期 Store。活动执行仍在单进程内，应用启动不按结构版本号迁移，旧版升级入口已移除。备份、初始化与恢复限制见[数据库说明](../database.md)。
+当前使用 PostgreSQL、官方会话 checkpointer 和本地文件，没有 ORM、Redis、消息队列或长期 Store。活动执行限单进程。应用启动时校验 v7 结构。备份、初始化和恢复要求见[数据库说明](../database.md)。
 
 ## 维护方式
 
-实施后更新当前目录与关键调用关系。变更确认和文档维护按[治理流程](governance.md)执行。
+目录、职责或关键调用关系变化时更新对应条目。变更确认和文档维护按[治理流程](governance.md)执行。

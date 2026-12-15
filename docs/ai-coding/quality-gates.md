@@ -37,7 +37,7 @@
 
 发布验收必须实际运行 `tests/test_document_export_integration.py`，不能把缺依赖跳过算作通过。受控浏览器响应不代表后端、模型、知识库或 Word 转换已联调；原型截图与正式页面截图也须分开说明。
 
-`tests/test_user_profile_sql.py` 静态检查新环境初始化 SQL 的资料字段。后台回归包含 v4 升级的保留数据与失败回滚、授权及审计原子性、调用监控和启停、受控来源同步。部署前在隔离库演练 [v4 升级和恢复](../database.md#已有-v4-库升级到-v5)。
+`tests/test_user_profile_sql.py` 静态检查新环境初始化 SQL 的资料字段。后台回归包含 v7 空库初始化与结构校验、授权及审计原子性、调用监控和启停、受控来源同步。部署前在隔离库验证[初始化](../database.md#初始化)。
 
 反洗钱报告助手的后端回归覆盖流水复算、证据约束、真实会话复核与过期草稿拒绝。持有本地五套合成案例时，在 `backend/` 设置 `RUN_AML_SAMPLE_CHECKS=1` 并运行 `uv run pytest tests/agents/anti_money_laundering/test_sample_acceptance.py`。该套件走真实附件解析、OCR、应用路由及测试库，研判模型使用可控替身。
 
@@ -46,3 +46,11 @@
 新功能检查用户场景，修复问题尽可能先建立失败复现；验证可观察行为、边界和错误路径，不用测试数量替代覆盖质量。失败应调查，不删有效测试、不降断言、不改数据来凑通过。前端表单检查空值与无效输入的组件提示、焦点、内容保留及更正后的状态。
 
 完成前检查 diff：只保留本任务必要改动，核对密钥、配置、锁文件、数据库资产和生成物，不能覆盖用户已有工作。汇报分清已实现、已运行及结果、未运行和未验收，不能将替身通过或未执行写成真实环境验收通过。
+
+## 授信尽调验收
+
+在 backend 目录使用专用 PostgreSQL 测试库，运行 `uv run pytest tests/agents/due_diligence tests/test_due_diligence_api.py tests/test_due_diligence_contracts.py tests/test_due_diligence_local_readers.py tests/test_due_diligence_reports.py tests/test_app_route_contract.py`。本机需有固定银行模板才能验证三套正式 Word 输出。前端使用 `pnpm test tests/features/due-diligence`。
+
+- 合成回归包含三十组不同收入规模的年度财务数据、跨期可比性、证据失效、重复发票、退款与互转、流水余额、疑点披露、图像原件确认、模型数值越界、明细分页与并发修订。
+- 图像调用使用替身，真实 OCR、混合 PDF 页路由和实际模型准确率分开验收。银行使用前需用获准的脱敏样本核对识别召回率、金额准确率、分析段落及原件定位，还要核验模型网关的图像接收与保留策略。
+- 核对全量范围、金额单位、期间和主体。缺行、币种不明、口径冲突、未分类记录、无法唯一配对的冲正和人工覆盖均需调查人复核，不能将已提供材料等同于企业全部数据。
