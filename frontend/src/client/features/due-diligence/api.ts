@@ -1,6 +1,6 @@
 import { apiRequest } from '../../../shared/http/client'
 import type { RunView } from '../conversation-assistant/types'
-import type { CaseView, FieldEdit, Intake, Material, Preview, Report, ReportKind, Variant } from './types'
+import type { AnalysisEdit, Detail, DetailKind, CaseView, FieldEdit, Intake, Material, Preview, Report, ReportKind, Variant } from './types'
 
 const root = '/api/v1/due-diligence/cases'
 const item = (id: string) => root + '/' + encodeURIComponent(id)
@@ -31,6 +31,10 @@ export const runCase = (c: CaseView, action: Action, material_ids: string[], cli
   json<RunView>(item(c.id) + '/runs', 'POST', { revision: c.revision, action, client_request_id, model_id, ...(action === 'retry' ? { material_ids } : {}) }, signal)
 export const reviewCase = (c: CaseView, fields: FieldEdit[], signal: AbortSignal) =>
   json<CaseView>(item(c.id) + '/review', 'PATCH', { revision: c.revision, fields }, signal)
+export const editAnalysis = (c: CaseView, change: AnalysisEdit, signal: AbortSignal) =>
+  json<CaseView>(item(c.id) + '/analysis', 'PATCH', { revision: c.revision, ...change }, signal)
+export const details = (c: CaseView, kind: DetailKind, offset: number, signal: AbortSignal) =>
+  apiRequest<{ items: Detail[]; more: boolean; revision: number }>(item(c.id) + '/details/' + kind + '?' + new URLSearchParams({ revision: String(c.revision), offset: String(offset) }), { signal })
 export const confirmReport = (c: CaseView, kind: ReportKind, client_request_id: string, signal: AbortSignal) =>
   json<Report>(item(c.id) + '/reports', 'POST', { revision: c.revision, client_request_id, kind, reviewed: true }, signal)
 export const downloadReport = (id: string, version: number, variant: Variant, signal: AbortSignal) =>

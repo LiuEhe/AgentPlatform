@@ -1,16 +1,19 @@
 import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref } from 'vue'
 import { ApiError, apiRequest } from '../../../shared/http/client'
 import { useAuth, waitForVerifiedOwner } from '../../../shared/identity/useAuth'
-import { cancelSessionRun } from '../../api/conversations'
+import { cancelSessionRun, getSessionRun } from '../../api/conversations'
 import { createConversationStream } from '../conversation-assistant/conversationStream'
 import { createConversationDeletions } from '../conversation-assistant/conversationDeletions'
 import { isTerminal, type RunView } from '../conversation-assistant/types'
 import * as api from './api'
-import { errorMessage, materialError, type CaseView, type FailedUpload, type Intake, type ReportKind } from './types'
+import { errorMessage, materialError, type CaseView, type FailedUpload, type Intake, type Report, type ReportKind } from './types'
+
+const STATUS_CHECK_DELAY = 3000
 
 export function useCases(agentDisabled: () => boolean) {
   const auth = useAuth()
-  const owner = auth.capture()
+  const workspaceEpoch = auth.epoch.value
+  let owner = auth.capture()
   const cases = ref<CaseView[]>([])
   const current = ref<CaseView | null>(null)
   const next = ref<string | null>(null)
@@ -23,9 +26,14 @@ export function useCases(agentDisabled: () => boolean) {
   const disconnected = ref(false)
   const failed = ref<FailedUpload[]>([])
   const idempotency = new Map<string, string>()
-  const verifyOwner = (signal: AbortSignal) => waitForVerifiedOwner(auth, owner, signal)
+  function captureOwner() {
+    if (auth.epoch.value !== workspaceEpoch) return null
+    return owner ??= auth.capture()
+  }
+  const verifyOwner = (signal: AbortSignal) => waitForVerifiedOwner(auth, captureOwner(), signal)
   const stream = createConversationStream(verifyOwner)
   let controller = new AbortController()
+  let stopStatusCheck: (() => void) | undefined
   let completingRun: string | undefined
   let started = false
   let active = false
@@ -33,7 +41,9 @@ export function useCases(agentDisabled: () => boolean) {
     !loading.value && !stale.value && !current.value?.active_run_id && current.value?.phase !== 'archived' && !deletions.deleting.value)
 
   function stored(key: string, value?: string | null) {
-    const full = key + ':' + owner?.userId + ':due_diligence'
+    const authenticated = captureOwner()
+    if (!authenticated) return null
+    const full = key + ':' + authenticated.userId + ':due_diligence'
     try {
       if (value === undefined) return sessionStorage.getItem(full)
       if (value === null) sessionStorage.removeItem(full)
@@ -56,10 +66,15 @@ export function useCases(agentDisabled: () => boolean) {
       }
     },
   })
+  function stopObservation() {
+    stream.close()
+    stopStatusCheck?.()
+    stopStatusCheck = undefined
+  }
   function resetView() {
     controller.abort()
     controller = new AbortController()
-    stream.close()
+    stopObservation()
     completingRun = undefined
     error.value = ''
     progress.value = ''
@@ -104,20 +119,63 @@ export function useCases(agentDisabled: () => boolean) {
   }
   function observe(id: string, runId: string) {
     const signal = controller.signal
+    stopObservation()
     disconnected.value = false
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let checking = false
+    let eventVersion = 0
+    const isCurrent = () => stopStatusCheck === stop && active && !signal.aborted &&
+      current.value?.id === id && current.value?.active_run_id === runId
+    function stop() { clearTimeout(timer) }
+    stopStatusCheck = stop
+    function scheduleCheck() {
+      clearTimeout(timer)
+      if (isCurrent() && !checking) timer = setTimeout(checkStatus, STATUS_CHECK_DELAY)
+    }
+    async function checkStatus() {
+      if (!isCurrent()) return
+      checking = true
+      const version = eventVersion
+      try {
+        if (auth.phase.value !== 'authenticated' || !await verifyOwner(signal) || !isCurrent()) return
+        const run = await getSessionRun(id, runId, signal)
+        if (isCurrent() && (version === eventVersion || isTerminal(run.status))) await handleRun(id, run, signal)
+      } catch (reason) {
+        if (isCurrent() && version === eventVersion) {
+          disconnected.value = true
+          error.value = errorMessage(reason)
+        }
+      } finally {
+        checking = false
+        scheduleCheck()
+      }
+    }
+    scheduleCheck()
     stream.open(id, runId, {
-      signal, isCurrent: () => active && !signal.aborted && current.value?.id === id && current.value?.active_run_id === runId,
-      onReconnecting: reconnecting => { if (reconnecting) progress.value = '正在重连任务…' },
+      signal, isCurrent,
+      onReconnecting: reconnecting => {
+        if (reconnecting && !progress.value.startsWith('已处理 ')) progress.value = '正在重连识别任务…'
+      },
       onDisconnected: reason => { disconnected.value = true; error.value = errorMessage(reason) },
-      onEvent: event => { if (event.event !== 'delta') void handleRun(id, event.run, signal) },
+      onEvent: event => {
+        if (event.event === 'delta') return
+        eventVersion += 1
+        if (disconnected.value) { disconnected.value = false; error.value = '' }
+        scheduleCheck()
+        void handleRun(id, event.run, signal)
+      },
     })
   }
   async function handleRun(id: string, run: RunView, signal: AbortSignal) {
     if (signal.aborted || current.value?.id !== id || current.value.active_run_id !== run.run_id || completingRun === run.run_id) return
-    if (!isTerminal(run.status)) { progress.value = run.stage || '等待处理'; return }
+    if (!isTerminal(run.status)) {
+      progress.value = run.status === 'queued' ? '已提交，等待开始识别…' :
+        run.stage && run.stage !== '等待处理' ? run.stage : '正在准备识别材料…'
+      return
+    }
 
     completingRun = run.run_id
-    stream.close()
+    stopObservation()
     disconnected.value = false
     loading.value = true
     progress.value = '正在读取识别结果…'
@@ -227,8 +285,8 @@ export function useCases(agentDisabled: () => boolean) {
       if (signal.aborted) return
       idempotency.delete(key)
       accept({ ...c, phase: 'processing', active_run_id: result.run_id })
-      if (isTerminal(result.status)) await handleRun(c.id, result, signal)
-      else { progress.value = result.stage; observe(c.id, result.run_id) }
+      await handleRun(c.id, result, signal)
+      if (!isTerminal(result.status) && !signal.aborted) observe(c.id, result.run_id)
     })
   }
   async function cancel() {
@@ -240,12 +298,19 @@ export function useCases(agentDisabled: () => boolean) {
     catch (reason) { if (!signal.aborted) handleError(reason) }
     finally { if (!signal.aborted) busy.value = false }
   }
-  function report(kind: ReportKind) {
-    return update(async (c, signal) => {
+  async function report(kind: ReportKind): Promise<Report | undefined> {
+    const c = current.value
+    if (!c) return
+    let created: Report | undefined
+    await write(async signal => {
       const key = JSON.stringify([c.id, c.revision, 'report', kind])
-      await api.confirmReport(c, kind, requestId(key), signal)
+      const result = await api.confirmReport(c, kind, requestId(key), signal)
+      if (signal.aborted) return
       idempotency.delete(key)
+      await reload(c.id, signal)
+      if (!signal.aborted) created = result
     })
+    return created
   }
   function resume() {
     if (active) return
