@@ -174,7 +174,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 conversation_store.diligence, conversation_service,
             )
             template_root = app_settings.due_diligence_template_dir or (
-                Path(__file__).resolve().parents[1] / "data/due-diligence/templates"
+                Path(__file__).resolve().parents[1] / "data/due-diligence/bank-forms"
             )
             app.state.due_diligence_reports = DueDiligenceReportService(
                 conversation_store.diligence, files, template_root=template_root,

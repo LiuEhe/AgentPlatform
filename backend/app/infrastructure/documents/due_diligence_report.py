@@ -22,8 +22,8 @@ from app.schemas.due_diligence import LOAN_TYPE
 
 _ASSETS = json.loads(Path(__file__).with_name("due_diligence_template_manifest.json").read_bytes())
 REFERENCE_COMMIT = _ASSETS["commit"]
-CONTRACT_SHA256 = _ASSETS["files"]["template_contract.json"]
-TEMPLATE_CODES = ("template2", "puhui", "template3")
+CONTRACT_SHA256 = _ASSETS["installed_contract_sha256"]
+TEMPLATE_CODES = ("template1", "template2", "template3")
 TOKEN = re.compile(r"\{\{([^{}]+)\}\}")
 TEMPLATE_LOAN_TITLE = re.compile(r"普惠小微流动资金类?贷款(?=调查报告)")
 CASE_BINDINGS = {
@@ -44,9 +44,9 @@ class ReportDocuments:
     business: bytes
     provenance: bytes
     evidence: bytes
-    template_sha256: str
-    mapping_sha256: str
-    contract_sha256: str
+    template_sha256: str | None = None
+    mapping_sha256: str | None = None
+    contract_sha256: str | None = None
 
 
 def _verified(path: Path, digest: str) -> bytes:
@@ -220,6 +220,8 @@ def _add_appendix(doc, snapshot, fields, numbers):
         source = {"manual": "人工核验", "local": "本地抽取", "model": "模型候选"}.get(
             field["source"], field["source"]
         )
+        if field["source"] == "manual" and not field["evidence_ids"]:
+            source = "手工填写，待补证据"
         doc.add_paragraph(f"确认来源　{source}")
         if field["evidence_ids"]:
             doc.add_paragraph("证据编号　" + "、".join(field["evidence_ids"]))
@@ -237,7 +239,55 @@ def _add_appendix(doc, snapshot, fields, numbers):
             doc.add_paragraph(issue["message"])
 
 
+def _document_bytes(doc):
+    stream = BytesIO()
+    doc.save(stream)
+    return stream.getvalue()
+
+
+def _render_draft(snapshot, fields):
+    numbers = {key: number for number, key in enumerate(fields, 1)}
+
+    def render(provenance):
+        doc = Document()
+        doc.add_heading("授信尽调报告（草稿）", 0)
+        doc.add_heading("申请概况", 1)
+        doc.add_paragraph(f"客户名称　{snapshot['company_name']}")
+        doc.add_paragraph(f"建档申请金额　{snapshot['amount_wan']} 万元")
+        doc.add_paragraph(f"贷款类型　{snapshot['loan_type']}")
+        if fields:
+            doc.add_heading("调查信息", 1)
+            for key, field in fields.items():
+                label = "申请金额" if key == "申请授信额度" else key.removesuffix("_借款人申请")
+                paragraph = doc.add_paragraph()
+                paragraph.add_run(label).bold = True
+                paragraph.add_run(f"　{field['value']}")
+                if field["source"] == "manual" and not field["evidence_ids"]:
+                    paragraph.add_run("（手工填写，待补证据）")
+                if provenance:
+                    _reference(paragraph, numbers[key])
+        if provenance:
+            _add_appendix(doc, snapshot, fields, numbers)
+        return _document_bytes(doc)
+
+    manifest = {**snapshot, "layout": "compact"}
+    return ReportDocuments(
+        business=render(False),
+        provenance=render(True),
+        evidence=json.dumps(manifest, ensure_ascii=False, indent=2).encode("utf-8"),
+    )
+
+
 def render_documents(snapshot: dict, template_root: Path) -> ReportDocuments:
+    fields = dict(snapshot["fields"])
+    evidence_ids = {e["evidence_id"] for e in snapshot["evidence"]}
+    for field in fields.values():
+        if not set(field["evidence_ids"]) <= evidence_ids:
+            raise ValueError("报告字段引用了快照之外的证据")
+    if snapshot["kind"] == "draft":
+        return _render_draft(snapshot, fields)
+    if snapshot["kind"] != "formal":
+        raise ValueError("未知的报告类型")
     code = snapshot["template_code"]
     if code not in TEMPLATE_CODES:
         raise TemplateError("未知的银行模板")
@@ -245,11 +295,6 @@ def render_documents(snapshot: dict, template_root: Path) -> ReportDocuments:
     entry = contract["templates"][code]
     template = _verified(template_root / "templates" / f"{code}.docx", entry["template_sha256"])
     mapping = json.loads(_verified(template_root / f"{code}.json", entry["mapping_sha256"]))
-    fields = dict(snapshot["fields"])
-    evidence_ids = {e["evidence_id"] for e in snapshot["evidence"]}
-    for field in fields.values():
-        if not set(field["evidence_ids"]) <= evidence_ids:
-            raise ValueError("报告字段引用了快照之外的证据")
     for key, case_key in CASE_BINDINGS.items():
         if case_key == "loan_type":
             if key in mapping or key in fields:
@@ -260,8 +305,6 @@ def render_documents(snapshot: dict, template_root: Path) -> ReportDocuments:
             if key == "授信额度":
                 value += "万元"
             fields[key] = {"value": value, "source": "已确认建档信息", "evidence_ids": []}
-    if snapshot["kind"] not in ("formal", "draft"):
-        raise ValueError("未知的报告类型")
     extra = [key for key, field in fields.items() if key not in mapping and field["value"]]
     ordered = [key for key in mapping if fields.get(key, {}).get("value")] + extra
     numbers = {key: n for n, key in enumerate(ordered, 1)}
@@ -275,13 +318,6 @@ def render_documents(snapshot: dict, template_root: Path) -> ReportDocuments:
             _clear_template3_examples(doc)
         _normalize_template_titles(doc)
         _fill(doc, mapping, entry["positions"], fields, numbers if provenance else {})
-        if snapshot["kind"] == "draft":
-            title = next((p for p in doc.paragraphs if "调查报告" in p.text), None)
-            if title is None:
-                raise TemplateError("银行模板缺少报告标题")
-            mark = title.add_run("（草稿）")
-            mark.bold = True
-            mark.font.size = Pt(14)
         if extra:
             doc.add_page_break()
             _heading(doc, "补充核验字段", 16)
@@ -296,9 +332,7 @@ def render_documents(snapshot: dict, template_root: Path) -> ReportDocuments:
                 text = "".join(node.text or "" for node in paragraph.xpath(".//w:t"))
                 if "{{" in text or "}}" in text:
                     raise TemplateError("生成报告含残余占位符")
-        stream = BytesIO()
-        doc.save(stream)
-        return stream.getvalue()
+        return _document_bytes(doc)
 
     manifest = dict(
         snapshot,

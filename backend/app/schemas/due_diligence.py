@@ -12,7 +12,7 @@ MAX_MATERIALS = 64
 MAX_MATERIAL_BYTES = 32 * MIB
 MAX_CASE_BYTES = 128 * MIB
 MATERIAL_SUFFIXES = frozenset({"docx", "jpg", "pdf", "xlsx"})
-TemplateCode = Literal["template2", "puhui", "template3"]
+TemplateCode = Literal["template1", "template2", "template3"]
 LOAN_TYPE = "流动资金贷款"
 LoanType = Literal["流动资金贷款"]
 MaterialType = Annotated[str, StringConstraints(pattern=r"^M[0-9]{2}$")]
@@ -23,8 +23,8 @@ def template_for(amount: Decimal) -> TemplateCode:
     if not amount.is_finite() or not 0 < amount <= 1000 or amount.as_tuple().exponent < -2:
         raise ValueError("申请金额须大于 0 且不超过 1,000 万元，最多两位小数")
     if amount <= 50:
-        return "template2"
-    return "puhui" if amount <= 200 else "template3"
+        return "template1"
+    return "template2" if amount <= 200 else "template3"
 
 
 class RequestModel(BaseModel):

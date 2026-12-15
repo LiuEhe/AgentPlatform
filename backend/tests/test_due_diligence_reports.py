@@ -12,13 +12,13 @@ from docx.oxml.ns import qn
 from app.infrastructure.documents import due_diligence_report as reports
 
 
-def snapshot(code="template2"):
+def snapshot(code="template1"):
     return {
         "template_code": code,
         "company_name": "合成测试有限公司",
         "amount_wan": "48.20",
         "loan_type": "流动资金贷款",
-        "kind": "draft",
+        "kind": "formal",
         "version": 2,
         "revision": 4,
         "fields": {
@@ -51,10 +51,10 @@ def install_fixture(root, monkeypatch, defect=None):
     if defect == "extra":
         doc.add_paragraph("{{unknown}}")
     (root / "templates").mkdir()
-    docfile = root / "templates/template2.docx"
+    docfile = root / "templates/template1.docx"
     doc.save(docfile)
     mapping = {"申请人名称": "Text1", "统一社会信用代码": "Text2", "申请产品": "Text3"}
-    mapfile = root / "template2.json"
+    mapfile = root / "template1.json"
     mapfile.write_text(json.dumps(mapping), encoding="utf8")
     positions = {}
     for part in (doc.part, doc.sections[0].footer.part):
@@ -74,7 +74,7 @@ def install_fixture(root, monkeypatch, defect=None):
     contract = {
         "version": "fixture",
         "templates": {
-            "template2": {
+            "template1": {
                 "template_sha256": sha256(docfile.read_bytes()).hexdigest(),
                 "mapping_sha256": sha256(mapfile.read_bytes()).hexdigest(),
                 "positions": positions,
@@ -98,10 +98,9 @@ def test_cross_run_bank_form_provenance_links_and_frozen_json(tmp_path, monkeypa
     assert business.paragraphs[1].runs[0].bold and business.paragraphs[1].runs[1].italic
     assert business.tables[0].cell(0, 0).text == "TEST-001"
     assert business.sections[0].footer.paragraphs[0].text == "页脚 流动资金贷款"
-    assert business.paragraphs[0].text == "流动资金贷款调查报告（草稿）"
-    assert "草稿" in business.paragraphs[0].text
+    assert business.paragraphs[0].text == "流动资金贷款调查报告"
     provenance = Document(BytesIO(output.provenance))
-    assert "草稿" in provenance.paragraphs[0].text
+    assert "草稿" not in provenance.paragraphs[0].text
     anchors = {node.get(qn("w:anchor")) for node in provenance.element.xpath(".//w:hyperlink")}
     bookmarks = {node.get(qn("w:name")) for node in provenance.element.xpath(".//w:bookmarkStart")}
     assert anchors and anchors <= bookmarks
@@ -140,9 +139,9 @@ def test_confirmed_fields_without_a_dedicated_slot_are_visible(tmp_path, monkeyp
         assert any("营业收入" in p.text and "45万元" in p.text for p in doc.paragraphs)
 
 
-@pytest.mark.parametrize("code", ["template2", "puhui", "template3"])
+@pytest.mark.parametrize("code", ["template1", "template2", "template3"])
 def test_real_bank_templates_match_all_contract_positions(code):
-    root = Path(__file__).resolve().parents[1] / "data/due-diligence/templates"
+    root = Path(__file__).resolve().parents[1] / "data/due-diligence/bank-forms"
     if not root.exists():
         pytest.skip("需配置固定版本的银行模板资产")
     data = snapshot(code)

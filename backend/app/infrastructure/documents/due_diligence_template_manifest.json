@@ -11,5 +11,11 @@
     "templates/puhui.docx": "f15b0bc0b1692dbcc0bdce07c3d3c66c73c3627d4bb33393c620ffa5d1271b97",
     "template3.json": "8edb009f3d26e7635c4233a6de9c7efda06a90ffdb73731897402f0c9ece85eb",
     "templates/template3.docx": "d4f7aded59ff80ddf49f66d4d3431e3e9b1b7758f8a1b4937914b604fcdce684"
-  }
+  },
+  "source_codes": {
+    "template1": "template2",
+    "template2": "puhui",
+    "template3": "template3"
+  },
+  "installed_contract_sha256": "eaf420a025ddf2532266be75a9f491d4dc757af95c63093cdd2fd1bb2f7fdfde"
 }

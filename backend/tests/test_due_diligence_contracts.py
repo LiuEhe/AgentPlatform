@@ -8,10 +8,10 @@ import pytest
 @pytest.mark.parametrize(
     ("amount", "expected"),
     [
-        ("0.01", "template2"),
-        ("50", "template2"),
-        ("50.01", "puhui"),
-        ("200", "puhui"),
+        ("0.01", "template1"),
+        ("50", "template1"),
+        ("50.01", "template2"),
+        ("200", "template2"),
         ("200.01", "template3"),
         ("1000", "template3"),
     ],
@@ -30,12 +30,10 @@ def test_credit_template_rejects_invalid_amounts(amount):
         due_diligence.template_for(Decimal(amount))
 
 
-def test_credit_schema_initialization_and_upgrade_have_same_case_tables():
-    database = Path(__file__).parents[1] / "database"
-    start = (database / "schema_v6.sql").read_text(encoding="utf-8")
-    upgrade = (database / "upgrade_v5_to_v6.sql").read_text(encoding="utf-8")
-    assert start.split("CREATE TABLE due_diligence_cases", 1)[1].strip() in upgrade
-    assert "'archived'" in upgrade and "agent_id = 'due_diligence'" in upgrade
+def test_v7_schema_declares_material_classification_and_template_codes():
+    sql = (Path(__file__).parents[1] / "database/schema_v7.sql").read_text(encoding="utf-8")
+    assert "type_manual boolean NOT NULL DEFAULT false" in sql
+    assert "template_code IN ('template1', 'template2', 'template3')" in sql
 
 
 def test_intake_accepts_only_the_current_loan_type():
