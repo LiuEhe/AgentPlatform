@@ -56,14 +56,18 @@ class PostgresConversationStore(BaseDatabase):
 
     async def assert_schema(self):
         if not await self.fetchval(
-            """SELECT (SELECT version FROM chat_schema_version WHERE singleton) = 6
+            """SELECT (SELECT version FROM chat_schema_version WHERE singleton) = 7
+            AND to_regclass('due_diligence_details') IS NOT NULL
             AND to_regclass('due_diligence_cases') IS NOT NULL AND EXISTS (
+                SELECT 1 FROM pg_attribute WHERE attrelid=to_regclass('due_diligence_materials')
+                AND attname='type_manual' AND NOT attisdropped
+            ) AND EXISTS (
                 SELECT 1 FROM pg_attribute WHERE attrelid=to_regclass('runs')
                 AND attname='model_id' AND NOT attisdropped
             )"""
         ):
             raise AppError(
-                "STORAGE_SCHEMA_INVALID", "会话数据库需要 v6，请先执行数据库升级", 503,
+                "STORAGE_SCHEMA_INVALID", "会话库结构不符合 v7，请检查连接和初始化状态", 503,
             )
 
     @staticmethod

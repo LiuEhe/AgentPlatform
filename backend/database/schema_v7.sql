@@ -132,9 +132,9 @@ CREATE TABLE agent_calls (
 
 CREATE TABLE chat_schema_version (
     singleton boolean PRIMARY KEY CHECK (singleton),
-    version integer NOT NULL CHECK (version = 6)
+    version integer NOT NULL CHECK (version = 7)
 );
-INSERT INTO chat_schema_version VALUES (true, 6);
+INSERT INTO chat_schema_version VALUES (true, 7);
 
 -- 开发/测试默认账号：admin / 123456，密码以 Argon2id 哈希保存。
 INSERT INTO users (
@@ -269,7 +269,7 @@ CREATE TABLE due_diligence_cases (
     company_name text NOT NULL,
     amount_wan numeric(6, 2),
     loan_type text,
-    template_code text CHECK (template_code IN ('template2', 'puhui', 'template3')),
+    template_code text CHECK (template_code IN ('template1', 'template2', 'template3')),
     revision bigint NOT NULL DEFAULT 0 CHECK (revision >= 0),
     phase text NOT NULL DEFAULT 'collecting' CHECK (
         phase IN ('collecting', 'processing', 'review', 'generated', 'archived')
@@ -297,6 +297,7 @@ CREATE TABLE due_diligence_materials (
     evidence jsonb NOT NULL DEFAULT '[]',
     blocks jsonb NOT NULL DEFAULT '[]',
     created_at timestamptz NOT NULL DEFAULT now(),
+    type_manual boolean NOT NULL DEFAULT false,
     PRIMARY KEY (session_id, id),
     UNIQUE (session_id, sha256),
     FOREIGN KEY (session_id, replaces_material_id)
@@ -322,4 +323,12 @@ CREATE TABLE due_diligence_reports (
     created_at timestamptz NOT NULL DEFAULT now(),
     PRIMARY KEY (session_id, version),
     UNIQUE (session_id, client_request_id)
+);
+
+CREATE TABLE due_diligence_details (
+    session_id uuid NOT NULL REFERENCES due_diligence_cases(session_id) ON DELETE CASCADE,
+    kind text NOT NULL CHECK (kind IN ('transactions','invoices')),
+    ordinal integer NOT NULL CHECK (ordinal >= 0),
+    detail jsonb NOT NULL CHECK (jsonb_typeof(detail) = 'object'),
+    PRIMARY KEY (session_id, kind, ordinal)
 );

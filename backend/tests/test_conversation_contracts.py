@@ -62,8 +62,8 @@ def test_internal_contracts_do_not_import_http_views():
         assert not any(module.startswith("app.services") for module in modules)
 
 
-def test_v4_has_checkpoint_pointer_without_continuation():
-    sql = Path(__file__).parents[1] / "database" / "schema_v6.sql"
+def test_current_schema_has_checkpoint_pointer_without_continuation():
+    sql = Path(__file__).parents[1] / "database" / "schema_v7.sql"
     assert sql.exists()
     text = sql.read_text(encoding="utf-8")
     assert "memory_checkpoint_id" in text and "continuation" not in text

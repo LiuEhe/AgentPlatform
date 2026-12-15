@@ -2,7 +2,6 @@ import asyncio
 import os
 import sys
 from io import BytesIO
-from pathlib import Path
 from types import SimpleNamespace
 from urllib.parse import urlsplit
 from uuid import uuid4
@@ -57,10 +56,11 @@ def isolate_external_settings(monkeypatch, tmp_path):
         monkeypatch.delenv(key, raising=False)
 
 
-def isolated_postgres_target(version):
+@pytest.fixture
+def postgres_target():
     from app.core.config import Settings
     from app.infrastructure.database import BaseDatabase
-    from scripts.manage_users import initialize_v6
+    from scripts.manage_users import initialize_v7
 
     dsn = os.environ.get("TEST_DATABASE_URL")
     if not dsn or urlsplit(dsn).path != "/agent_platform_test":
@@ -71,12 +71,7 @@ def isolated_postgres_target(version):
     async def prepare():
         async with BaseDatabase.maintenance(settings) as db:
             await db.execute(f'CREATE SCHEMA "{schema}"')
-        if version == 6:
-            await initialize_v6(settings, "test-pass123", schema=schema)
-        else:
-            async with BaseDatabase.maintenance(settings, schema=schema) as db:
-                sql = Path(__file__).resolve().parents[1] / "database/schema_v4.sql"
-                await db.execute(sql.read_text(encoding="utf-8"))
+        await initialize_v7(settings, "test-pass123", schema=schema)
         async with BaseDatabase.maintenance(settings, schema=schema) as db:
             uid = await db.fetchval("SELECT user_id FROM users WHERE username='admin'")
             await db.execute(
@@ -98,16 +93,6 @@ def isolated_postgres_target(version):
 
 
 @pytest.fixture
-def postgres_target():
-    yield from isolated_postgres_target(6)
-
-
-@pytest.fixture
-def v4_postgres_target():
-    yield from isolated_postgres_target(4)
-
-
-@pytest.fixture
 def fake_model_factory():
     class FakeModel:
         def __init__(self, handler=None):
@@ -121,7 +106,7 @@ def fake_model_factory():
             return schema() if schema else "未发现术语问题，无需基于本次检查修改。"
 
         def with_structured_output(self, schema):
-            async def invoke(messages):
+            async def invoke(messages, config=None):
                 return await self.call(schema, messages)
 
             return SimpleNamespace(ainvoke=invoke)
