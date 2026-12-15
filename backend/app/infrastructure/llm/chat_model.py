@@ -39,6 +39,7 @@ def build_chat_model(settings: Settings) -> BaseChatModel:
         }
         or host.endswith(".maas.aliyuncs.com")
     )
+    is_ollama = settings.llm_base_url == "http://127.0.0.1:11434/v1"
     model_type = _BailianOmniChatOpenAI if is_bailian_omni else ChatOpenAI
     return model_type(
         model=settings.llm_model,
@@ -46,6 +47,6 @@ def build_chat_model(settings: Settings) -> BaseChatModel:
         base_url=settings.llm_base_url,
         timeout=settings.llm_timeout_seconds,
         max_retries=1,
-        reasoning_effort="none" if is_bailian_omni else None,
-        extra_body=None if is_bailian_omni else {"enable_thinking": False},
+        reasoning_effort="none" if is_bailian_omni or is_ollama else None,
+        extra_body=None if is_bailian_omni or is_ollama else {"enable_thinking": False},
     )

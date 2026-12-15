@@ -3,6 +3,7 @@
 from decimal import Decimal
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 from urllib.parse import urlparse
 
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator
@@ -20,6 +21,8 @@ class ModelOption(BaseModel):
     model: str = Field(min_length=1, max_length=200)
     label: str = Field(min_length=1, max_length=80)
     review: bool = True
+    provider: Literal["gateway", "ollama"] = "gateway"
+    diligence_vision: bool = False
 
 
 class Settings(BaseSettings):
@@ -155,7 +158,8 @@ class Settings(BaseSettings):
         if not self.llm_model:
             return None
         return next(
-            (entry for entry in self.llm_models if entry.model == self.llm_model and entry.review),
+            (entry for entry in self.llm_models
+             if entry.provider == "gateway" and entry.model == self.llm_model and entry.review),
             ModelOption(id="default", model=self.llm_model, label=self.llm_model[:80]),
         )
 
@@ -164,6 +168,15 @@ class Settings(BaseSettings):
         if default is None:
             return []
         return [default, *(entry for entry in self.llm_models if entry.id != default.id)]
+
+    def model_settings(self, entry: ModelOption) -> "Settings":
+        if entry.provider == "ollama":
+            return self.model_copy(update={
+                "llm_model": entry.model,
+                "llm_base_url": "http://127.0.0.1:11434/v1",
+                "llm_api_key": "ollama",
+            })
+        return self.model_copy(update={"llm_model": entry.model})
 
     def resolve_model_id(self, model_id: str | None) -> str | None:
         if model_id is None:

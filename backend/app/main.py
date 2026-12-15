@@ -207,9 +207,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 options = app_settings.model_options()
                 models = {
                     entry.id: (
-                        model if entry.model == app_settings.llm_model else create_llm_service(
-                            app_settings.model_copy(update={"llm_model": entry.model})
-                        )
+                        model if entry.id == options[0].id
+                        else create_llm_service(app_settings.model_settings(entry))
                     )
                     for entry in options
                 }

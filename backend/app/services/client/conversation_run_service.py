@@ -268,13 +268,16 @@ class ConversationRunService:
             return run.message.content
         return read
 
-    def _run_resources(self, owner, session_id, turn):
+    def _run_resources(self, owner, session_id, turn, model_id=None):
         if turn.agent_id != AGENT_ID:
             return ConversationTurnResources(
                 self._material_reader(owner, session_id),
                 self._completed_reply_reader(owner, session_id),
             )
         case_id = UUID(session_id)
+
+        selected = self.settings.resolve_model_id(model_id)
+        option = next((m for m in self.settings.model_options() if m.id == selected), None)
 
         async def load():
             return await self._store.diligence.load_run_input(owner, case_id, UUID(turn.run_id))
@@ -284,6 +287,7 @@ class ConversationRunService:
 
         return ConversationTurnResources(
             self._material_reader(owner, session_id), load_diligence=load, parse_diligence=parse,
+            diligence_vision=bool(option and option.diligence_vision),
         )
 
     async def _execute(self, owner, session_id, run, *, case_run=False):
@@ -317,7 +321,9 @@ class ConversationRunService:
                             turn.agent_id,
                             turn.model_dump(),
                             on_event=lambda event: self._receive_event(run.run_id, event),
-                            resources=self._run_resources(owner, session_id, turn),
+                            resources=self._run_resources(
+                                owner, session_id, turn, run.request.model_id,
+                            ),
                             model_id=run.request.model_id,
                         )
                         if asyncio.current_task().cancelling():

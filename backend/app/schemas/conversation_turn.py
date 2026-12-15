@@ -51,6 +51,7 @@ class ConversationTurnResources:
     read_materials: MaterialReader
     read_completed_reply: Callable[[str], Awaitable[str]] | None = None
     load_diligence: Callable[[], Awaitable[tuple]] | None = None
+    diligence_vision: bool = False
     parse_diligence: Callable[[dict], Awaitable[list[dict]]] | None = None
 
 
