@@ -1,5 +1,6 @@
 """在有时限的独立进程中逐页读取 PDF，并对扫描页执行 OCR。"""
 
+import argparse
 import json
 import logging
 import math
@@ -9,21 +10,30 @@ import sys
 from contextlib import closing, redirect_stdout
 from functools import cache
 from pathlib import Path
+from time import monotonic
 
 from app.nodes.document.parse import DocumentParseError, bounded_markdown
 from app.schemas.document import ParsedPdf, PdfParseSummary
 
 logger = logging.getLogger(__name__)
 PDF_TIMEOUT_SECONDS = 90
+PARTIAL_PDF_BUDGET_SECONDS = 75
 MAX_PDF_PAGES = 100
 MAX_PAGE_PIXELS = 8_000_000
 
 
-def parse_pdf(content: bytes, *, max_chars: int) -> ParsedPdf:
+def parse_pdf(
+    content: bytes, *, max_chars: int, keep_partial: bool = False, ocr_threads: int | None = None,
+) -> ParsedPdf:
     options = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
+    command = [sys.executable, "-m", "app.nodes.document.pdf", str(max_chars)]
+    if keep_partial:
+        command.append("--keep-partial")
+    if ocr_threads is not None:
+        command.extend(["--ocr-threads", str(ocr_threads)])
     try:
         result = subprocess.run(
-            [sys.executable, "-m", "app.nodes.document.pdf", str(max_chars)],
+            command,
             input=content, capture_output=True, timeout=PDF_TIMEOUT_SECONDS, check=False, **options,
         )
     except subprocess.TimeoutExpired as exc:
@@ -44,7 +54,7 @@ def parse_pdf(content: bytes, *, max_chars: int) -> ParsedPdf:
 
 
 @cache
-def _ocr_engine():
+def _ocr_engine(threads: int | None = None):
     try:
         import rapidocr
 
@@ -60,6 +70,9 @@ def _ocr_engine():
         }
         if not all(Path(path).is_file() for path in params.values()):
             raise FileNotFoundError
+        if threads is not None:
+            params["EngineConfig.onnxruntime.intra_op_num_threads"] = threads
+            params["EngineConfig.onnxruntime.inter_op_num_threads"] = 1
         return rapidocr.RapidOCR(params=params)
     except Exception as exc:
         logger.warning("PDF 文字识别初始化失败 | 异常类型=%s",
@@ -67,7 +80,7 @@ def _ocr_engine():
         raise DocumentParseError("DOCUMENT_PARSER_UNAVAILABLE", "本地 PDF OCR 不可用") from exc
 
 
-def _read_page(page, image_type) -> tuple[str, bool, bool]:
+def _read_page(page, image_type, ocr_threads: int | None) -> tuple[str, bool, bool]:
     width, height = page.get_size()
     if not all(math.isfinite(value) and value > 0 for value in (width, height)):
         return "", False, True
@@ -85,7 +98,7 @@ def _read_page(page, image_type) -> tuple[str, bool, bool]:
         return text, False, False
     scale = min(3.0, math.sqrt(MAX_PAGE_PIXELS / width / height), 8192 / max(width, height))
     try:
-        engine = _ocr_engine()
+        engine = _ocr_engine(ocr_threads)
         with closing(page.render(scale=scale)) as bitmap:
             recognized = engine(bitmap.to_pil().convert("RGB"))
         lines = recognized.txts or ()
@@ -100,7 +113,13 @@ def _read_page(page, image_type) -> tuple[str, bool, bool]:
     return ocr, True, False
 
 
-def read_pages(content: bytes, *, max_chars: int) -> ParsedPdf:
+def read_pages(
+    content: bytes,
+    *,
+    max_chars: int,
+    deadline: float | None = None,
+    ocr_threads: int | None = None,
+) -> ParsedPdf:
     import pypdfium2 as pdfium
 
     try:
@@ -113,16 +132,20 @@ def read_pages(content: bytes, *, max_chars: int) -> ParsedPdf:
             raise DocumentParseError("UPLOAD_TOO_LARGE", f"PDF 最多支持 {MAX_PDF_PAGES} 页")
         ocr_pages, unreadable_pages, blocks = [], [], []
         chars = 0
-        found = False
+        found = budget_exhausted = False
         for index in range(page_count):
             number = index + 1
-            try:
-                with closing(document[index]) as page:
-                    text, used_ocr, unreadable = _read_page(
-                        page, pdfium.raw.FPDF_PAGEOBJ_IMAGE,
-                    )
-            except pdfium.PdfiumError:
+            if deadline is not None and (budget_exhausted or monotonic() >= deadline):
+                budget_exhausted = True
                 text, used_ocr, unreadable = "", False, True
+            else:
+                try:
+                    with closing(document[index]) as page:
+                        text, used_ocr, unreadable = _read_page(
+                            page, pdfium.raw.FPDF_PAGEOBJ_IMAGE, ocr_threads,
+                        )
+                except pdfium.PdfiumError:
+                    text, used_ocr, unreadable = "", False, True
             if used_ocr:
                 ocr_pages.append(number)
             if unreadable:
@@ -138,6 +161,8 @@ def read_pages(content: bytes, *, max_chars: int) -> ParsedPdf:
                 raise DocumentParseError("REVIEW_CONTENT_TOO_LONG", "PDF 正文超过限制")
             blocks.append(block)
     if not found:
+        if budget_exhausted:
+            raise DocumentParseError("DOCUMENT_PARSE_TIMEOUT", "PDF 未在时限内读出文字")
         raise DocumentParseError("PDF_NO_TEXT", "PDF 没有可读取的文字，请检查扫描质量后重试")
     return ParsedPdf(
         markdown=bounded_markdown("\n\n".join(blocks), max_chars),
@@ -148,9 +173,18 @@ def read_pages(content: bytes, *, max_chars: int) -> ParsedPdf:
 
 
 def _main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("max_chars", type=int)
+    parser.add_argument("--keep-partial", action="store_true")
+    parser.add_argument("--ocr-threads", type=int)
+    args = parser.parse_args()
     try:
+        deadline = monotonic() + PARTIAL_PDF_BUDGET_SECONDS if args.keep_partial else None
         with redirect_stdout(sys.stderr):
-            parsed = read_pages(sys.stdin.buffer.read(), max_chars=int(sys.argv[1]))
+            parsed = read_pages(
+                sys.stdin.buffer.read(), max_chars=args.max_chars, deadline=deadline,
+                ocr_threads=args.ocr_threads,
+            )
         sys.stdout.buffer.write(parsed.model_dump_json().encode("utf-8"))
         return 0
     except DocumentParseError as error:

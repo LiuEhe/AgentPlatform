@@ -4,6 +4,7 @@ import asyncio
 import hashlib
 import os
 import re
+from contextlib import ExitStack
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from uuid import uuid4
@@ -36,7 +37,9 @@ class DueDiligenceMaterialService:
     def __init__(self, store, files):
         self.store = store
         self.files = files
-        self.slots = asyncio.Semaphore(2)
+        self._upload_slots = asyncio.Semaphore(2)
+        self._parse_slots = asyncio.Semaphore(4)
+        self._scan_slots = asyncio.Semaphore(2)
 
     async def upload(self, actor, case_id, upload, *, type_id, replaces_material_id):
         # Authenticate before allocating disk space for the original.
@@ -48,7 +51,7 @@ class DueDiligenceMaterialService:
         material_id = uuid4()
         digest = hashlib.sha256()
         size = 0
-        async with self.slots:
+        async with self._upload_slots:
             with TemporaryDirectory(prefix="credit-", dir=self.files.staging_root()) as work:
                 directory = Path(work) / "material"
                 directory.mkdir()
@@ -66,9 +69,7 @@ class DueDiligenceMaterialService:
                     await asyncio.to_thread(validate_material_signature, path, suffix)
                 except DocumentParseError as error:
                     status = 413 if error.code == "UPLOAD_TOO_LARGE" else 415
-                    raise AppError(
-                        error.code, "不能接收这份材料，请检查格式和大小", status
-                    ) from None
+                    raise AppError(error.code, error.message, status) from None
                 destination = self.files.diligence_directory(case_id, material_id)
 
                 async def publish():
@@ -93,16 +94,32 @@ class DueDiligenceMaterialService:
     async def parse(self, case_id, material):
         from uuid import UUID
 
-        path = (
-            self.files.diligence_directory(case_id, UUID(material["id"]))
-            / f"source.{material['suffix']}"
-        )
+        suffix = material["suffix"]
+        path = self.files.diligence_directory(case_id, UUID(material["id"])) / f"source.{suffix}"
         if not path.is_file() or path.is_symlink():
             raise DocumentParseError("FILE_UNAVAILABLE", "原件不可用")
-        async with self.slots:
-            return await asyncio.to_thread(
-                parse_material, path, suffix=material["suffix"],
+
+        with ExitStack() as pending_slots:
+            if suffix in {"jpg", "pdf"}:
+                await self._scan_slots.acquire()
+                pending_slots.callback(self._scan_slots.release)
+            await self._parse_slots.acquire()
+            pending_slots.callback(self._parse_slots.release)
+            work = asyncio.create_task(
+                asyncio.to_thread(
+                    parse_material, path, suffix=suffix, vision=material.get("vision", False)
+                )
             )
+            allocated_slots = pending_slots.pop_all()
+
+        def finish(completed):
+            allocated_slots.close()
+            if not completed.cancelled():
+                completed.exception()
+
+        work.add_done_callback(finish)
+        # A cancelled case stops waiting, while its running parser still occupies a CPU slot.
+        return await asyncio.shield(work)
 
     async def original(self, actor, case_id, material_id):
         row = await self.store.material(actor, case_id, material_id)
