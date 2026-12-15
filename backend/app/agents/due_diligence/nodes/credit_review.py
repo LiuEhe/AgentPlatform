@@ -9,10 +9,27 @@ from app.agents.due_diligence.credit import (
     FINANCIAL,
     MONEY,
     normalize_name,
+    scoped_sources,
     validate_review_value,
 )
 
-OPERATING = {"M01", "M11", "M12", "M16", "M17", "M18", "M19", "M20", "M26", "M36", "M38"}
+OPERATING = {
+    "M01",
+    "M11",
+    "M12",
+    "M16",
+    "M17",
+    "M18",
+    "M19",
+    "M20",
+    "M26",
+    "M36",
+    "M38",
+    "M67",
+    "M68",
+    "M69",
+}
+OPERATING_GROUPS = {"M67": "M12", "M68": "M12", "M69": "M18"}
 CRITICAL = (
     "申请人名称",
     "统一社会信用代码",
@@ -23,6 +40,7 @@ CRITICAL = (
     "借款人征信情况及不良记录",
     "借款人涉诉情况",
 )
+MANUAL_FIELD_KEYS = (*CRITICAL, "实际控制人", "身份证号")
 REQUIRED = (
     ("BORROWER_IDENTITY", "借款主体与经营资格", {"M03", "M35"}),
     ("GOVERNANCE", "股权与实际控制人", {"M04", "M35"}),
@@ -58,16 +76,61 @@ def _amount(value):
 
 
 def _has_date(items, labels):
+    dates = set()
     for e in items:
         if e.get("source_field") in labels:
             value = e["value"].replace("年", "-").replace("月", "-").removesuffix("日")
             try:
                 year, month, day = [int(n) for n in value.split("-")]
-                date(year, month, day)
-                return True
+                parsed = date(year, month, day)
+                if parsed > date.today():
+                    return False
+                dates.add(parsed)
             except (TypeError, ValueError, OverflowError):
-                pass
-    return False
+                return False
+    return len(dates) == 1
+
+
+def risk_message(e):
+    value = re.sub(r"\s+", "", e["value"])
+    label = e.get("source_field", "")
+    if label in {"逾期金额", "逾期次数"}:
+        amount = re.fullmatch(r"([0-9]+(?:\.[0-9]+)?)(?:元|万元|次)?", value.replace(",", ""))
+        if amount and Decimal(amount[1]) == 0:
+            return None
+        return f"{label}：{value}，请核实发生期间及结清情况"
+    remaining = re.sub(
+        r"(?:不存在|未发现|未查询到|未查到|无|未有|没有|未被|未)(?:任何|当前|历史|被|列入|发生过|发生|发现)*"
+        r"(?:逾期|失信|执行记录|被执行|涉诉|诉讼|不良(?:贷款|记录)?)"
+        r"|逾期(?:金额|次数)?[：:为]?0(?:\.0+)?(?:元|次|天|笔)(?!\d)",
+        "",
+        value,
+    )
+    if not re.search(
+        r"逾期|失信|被执行|未履行|涉诉|诉讼|立案|执行中|不良|呆账|核销|次级|可疑|损失|仲裁|未结清贷款",
+        remaining,
+    ):
+        if e.get("type_id") != "M61":
+            return None
+    state = "历史记录" if re.search("历史|曾经|已结清|已履行|已结案|已撤诉", value) else "风险记录"
+    return f"{state} · {label}：{value}"
+
+
+def operating_periods(items):
+    periods = set()
+    for e in items:
+        label = e.get("source_field", "")
+        if not e.get("period") or not re.search(
+            r"金额|价税合计|用电量|用水量|收款|实缴|销售额|营业额|流入|流出|收入|in_amount|out_amount|^amount$",
+            label,
+        ):
+            continue
+        match = re.fullmatch(
+            r"([+-]?\d+(?:\.\d+)?)(?:元|万元|千瓦时|度|吨|立方米)?", e["value"].replace(",", "")
+        )
+        if match and Decimal(match[1]) != 0:
+            periods.add(tuple(map(int, re.findall(r"\d+", e["period"]))))
+    return periods
 
 
 def _proves(kind, items):
@@ -86,13 +149,7 @@ def _proves(kind, items):
     if kind == "M39":
         return bool(keys & FINANCIAL)
     if kind in OPERATING:
-        return any(
-            e.get("period")
-            and e.get("source_field")
-            and e["source_field"] not in {"企业名称", "统计期间", "报表期间", "单位", "币种"}
-            and re.search(r"[0-9]", e["value"])
-            for e in items
-        )
+        return bool(operating_periods(items))
     return any(e.get("source_field") for e in items)
 
 
@@ -139,7 +196,14 @@ def evaluate(case, materials, fields):
         fields = {row["field_key"]: row for row in fields}
     company = normalize_name(case.get("company_name", ""))
     active = [m for m in materials if m.get("included", True)]
-    evidence = [row for m in active for row in m.get("evidence", [])]
+    reviewed_materials = {"complete", "completed", "review"}
+    evidence = [
+        row
+        for m in active
+        if m.get("status") in reviewed_materials
+        for row in m.get("evidence", [])
+    ]
+    case_sources = scoped_sources(evidence, company)
     controllers = {
         normalize_name(e["value"])
         for e in evidence
@@ -147,30 +211,55 @@ def evaluate(case, materials, fields):
         and normalize_name(e.get("subject", "")) == company
         and company
     }
+    confirmed = {
+        key
+        for key, field in fields.items()
+        if field.get("confirmed")
+        and validate_review_value(
+            key,
+            field.get("value"),
+            field.get("evidence_ids", []),
+            case_sources,
+        )
+    }
+    pending_sources = {
+        evidence_id
+        for key, field in fields.items()
+        if key not in confirmed
+        for evidence_id in field.get("evidence_ids", [])
+    }
     issues = []
 
     def issue(code, message, **context):
         issues.append({"code": code, "message": message, "blocking": True, **context})
 
     matched = conflict = governance = False
+    operating = defaultdict(set)
     types = set()
     scoped = []
     for material in active:
         kind, mid = material.get("type_id"), str(material["id"])
         items = material.get("evidence", [])
         context = {"material_id": mid}
-        if material.get("status") not in {"complete", "completed", "review"} or not items:
+        if material.get("status") not in reviewed_materials or not items:
             issue(
                 "MATERIAL_INCOMPLETE", "打开原件检查内容。必要时请替换文件或重试识别。", **context
             )
             continue
         names = {normalize_name(e.get("subject", "")) for e in items} - {""}
         expected = controllers if kind in PERSONAL else {company}
-        if any(e.get("mixed_subjects") for e in items) or (names and not names <= expected):
+        if any(e.get("mixed_subjects") for e in items) or (expected and not names <= expected):
             conflict = True
             issue(
                 "SUBJECT_MISMATCH",
                 "核对材料登记主体。主体不一致时，请替换或移出这份材料。",
+                **context,
+            )
+            continue
+        if kind in PERSONAL and names and not expected:
+            issue(
+                "SUBJECT_UNVERIFIED",
+                "缺少能将该材料中的人员与本企业实际控制人对应的资料。",
                 **context,
             )
             continue
@@ -182,7 +271,15 @@ def evaluate(case, materials, fields):
                 e.get("field_key") == "申请人名称" and normalize_name(e["value"]) == company
                 for e in items
             )
-        if any(b.get("quality") == "partial" for b in material.get("blocks", [])):
+        if kind in {"M21", "M49", "M61"}:
+            for e in items:
+                if e["field_key"] not in {"借款人征信情况及不良记录", "借款人涉诉情况"}:
+                    continue
+                if message := risk_message(e):
+                    issue("CREDIT_RISK", message, blocking=False, evidence_id=e["id"], **context)
+        if any(b.get("quality") == "partial" for b in material.get("blocks", [])) or any(
+            e.get("incomplete") for e in items
+        ):
             issue("PARTIAL_MATERIAL", "材料中有无法读取的页面", **context)
             continue
         if kind == "M99" or not _proves(kind, items):
@@ -192,30 +289,20 @@ def evaluate(case, materials, fields):
             governance |= any(
                 e.get("source_field") in {"股东名称", "出资比例", "股东", "持股比例"} for e in items
             ) and bool(controllers)
+        if kind in OPERATING:
+            for period in operating_periods(items):
+                operating[period].add(OPERATING_GROUPS.get(kind, kind))
         types.add(kind)
         scoped.extend(items)
-        if any(
-            e.get("quality") == "ocr"
-            and e.get("field_key")
-            and not any(
-                f.get("confirmed") and e["id"] in f.get("evidence_ids", []) for f in fields.values()
-            )
-            for e in items
-        ):
+        if any(e.get("quality") == "ocr" and e["id"] in pending_sources for e in items):
             issue("OCR_REVIEW_REQUIRED", "图像文字尚待人工对照原件", **context)
-        if kind in {"M21", "M49", "M61"}:
-            for e in items:
-                if e["field_key"] not in {"借款人征信情况及不良记录", "借款人涉诉情况"}:
-                    continue
-                if re.search(r"当前逾期|存在逾期|列入失信|存在被执行|未履行生效", e["value"]):
-                    issue("CREDIT_RISK", "存在待处理的授信风险事项", **context)
     for code, label, accepted in REQUIRED:
         if not (types & accepted) or (code == "GOVERNANCE" and not governance):
             issue(f"MISSING_{code}", f"请补充或核对{label}材料。", label=label)
-    if "M39" not in types and len(types & OPERATING) < 2:
+    if "M39" not in types and not any(len(groups) >= 2 for groups in operating.values()):
         issue(
             "MISSING_FINANCIAL",
-            "请补充财务报表或至少两类可交叉验证的经营证据。",
+            "请补充财务报表或同一期间至少两类有金额或用量的经营证据。",
             label="财务或经营材料",
         )
     conditions = " ".join(
@@ -236,29 +323,28 @@ def evaluate(case, materials, fields):
             issue(f"MISSING_{code}", f"请补充{label}。", label=label)
     for key in CRITICAL:
         field = fields.get(key, {})
-        if not (
-            field.get("confirmed")
-            and validate_review_value(
-                key,
-                field.get("value"),
-                field.get("evidence_ids", []),
-                scoped,
-            )
-        ):
-            label = key.replace("_借款人申请", "")
+        label = key.replace("_借款人申请", "")
+        if key not in confirmed:
             issue("FIELD_UNVERIFIED", f"请对照原件核验{label}。", field_key=key)
-    for key, field in fields.items():
-        if len(field.get("alternatives", [])) > 1 and not (
-            field.get("confirmed")
-            and validate_review_value(
-                key, field.get("value"), field.get("evidence_ids", []), scoped
-            )
+        elif not validate_review_value(
+            key,
+            field["value"],
+            field["evidence_ids"],
+            scoped,
         ):
+            issue(
+                "FIELD_EVIDENCE_INCOMPLETE",
+                f"{label}已核对，正式报告仍需补齐该字段的引用材料。",
+                field_key=key,
+            )
+    for key, field in fields.items():
+        if len(field.get("alternatives", [])) > 1 and key not in confirmed:
             issue("FIELD_CONFLICT", "同一字段有不同候选值", field_key=key)
     issues.extend(_amount_checks(scoped, case))
-    draft_ready = bool(company and matched and not conflict)
     return {
         "issues": issues,
-        "draft_ready": draft_ready,
-        "formal_ready": draft_ready and not issues,
+        "draft_ready": bool(company),
+        "formal_ready": bool(
+            company and matched and not conflict and not any(i["blocking"] for i in issues)
+        ),
     }

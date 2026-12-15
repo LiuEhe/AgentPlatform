@@ -15,6 +15,8 @@ BUSINESS_ROUTES = {
     "/due-diligence/cases/{case_id}/materials/{material_id}/{variant}": "GET",
     "/due-diligence/cases/{case_id}/runs": "POST",
     "/due-diligence/cases/{case_id}/review": "PATCH",
+    "/due-diligence/cases/{case_id}/analysis": "PATCH",
+    "/due-diligence/cases/{case_id}/details/{kind}": "GET",
     "/due-diligence/cases/{case_id}/reports": "POST",
     "/due-diligence/cases/{case_id}/reports/{version}/{variant}": "GET",
     "/agents": "GET",
@@ -68,7 +70,7 @@ def route_contract(request, monkeypatch):
         for path, methods in BUSINESS_ROUTES.items()
         for method in methods.split()
     } | {("GET", "/health/live"), ("GET", "/health/ready")}
-    assert len(expected) == 60
+    assert len(expected) == 62
     return app, expected, prefix
 
 

@@ -1,5 +1,6 @@
 """Contracts for the credit due diligence workbench."""
 
+from datetime import date
 from decimal import Decimal
 from typing import Annotated, Literal
 from uuid import UUID
@@ -58,6 +59,32 @@ class CaseUpdate(CaseDetails):
     revision: Revision
 
 
+class MockCreditAccount(BaseModel):
+    institution: str
+    kind: str
+    status: Literal["正常", "逾期"]
+    balance_yuan: Decimal = Field(ge=0)
+    overdue_yuan: Decimal = Field(ge=0)
+
+
+class MockShareholder(BaseModel):
+    name: str
+    share_percent: Decimal = Field(ge=0, le=100)
+
+
+class MockOwnership(BaseModel):
+    actual_controller: str
+    shareholders: tuple[MockShareholder, ...]
+
+
+class MockCreditLookup(BaseModel):
+    source: Literal["mock"] = "mock"
+    subject_name: str
+    report_date: date
+    accounts: tuple[MockCreditAccount, ...]
+    ownership: MockOwnership
+
+
 class MaterialUpdate(RequestModel):
     revision: Revision
     type_id: MaterialType | None = None
@@ -74,14 +101,22 @@ class RunRequest(RequestModel):
 
 class ReviewField(RequestModel):
     field_key: str = Field(min_length=1, max_length=150)
-    value: str = Field(max_length=5000)
-    reason: str = Field(min_length=1, max_length=500)
-    evidence_ids: list[str] = Field(min_length=1, max_length=32)
+    value: str = Field(min_length=1, max_length=5000)
+    evidence_ids: list[str] = Field(max_length=32)
 
 
 class ReviewUpdate(RequestModel):
     revision: Revision
     fields: list[ReviewField] = Field(min_length=1, max_length=318)
+
+
+class AnalysisEdit(RequestModel):
+    revision: Revision
+    kind: Literal["question", "chapter", "transaction"]
+    key: str = Field(min_length=1, max_length=180)
+    text: str = Field(default="", max_length=3000)
+    status: Literal["待核实", "已说明", "已补件", "已解决"] = "待核实"
+    confirmed: bool = False
 
 
 class ReportConfirmation(RequestModel):

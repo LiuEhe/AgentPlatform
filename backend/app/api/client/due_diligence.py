@@ -6,11 +6,13 @@ from uuid import UUID
 from fastapi import APIRouter, File, Form, Query, Request, Response, UploadFile
 from fastapi.responses import FileResponse
 
-from app.agents.due_diligence.credit import MATERIAL_TYPES
+from app.agents.due_diligence.credit import MATERIAL_TYPES, SELECTABLE_MATERIAL_TYPES
+from app.agents.due_diligence.nodes.credit_review import MANUAL_FIELD_KEYS
 from app.api.identity.guard import actor
 from app.core.errors import AppError
 from app.schemas.conversation import RunView
 from app.schemas.due_diligence import (
+    AnalysisEdit,
     CaseCreate,
     CaseUpdate,
     MaterialType,
@@ -32,8 +34,8 @@ def service(request):
 
 
 def check_material_type(value):
-    if value is not None and value not in MATERIAL_TYPES:
-        raise AppError("INVALID_CONVERSATION_INPUT", "请选择已支持的材料类型", 422)
+    if value is not None and value not in SELECTABLE_MATERIAL_TYPES:
+        raise AppError("INVALID_CONVERSATION_INPUT", "请选择当前可选的材料分类", 422)
 
 
 @router.get("")
@@ -52,8 +54,13 @@ async def create_case(payload: CaseCreate, request: Request):
 
 @router.get("/{case_id}")
 async def read_case(case_id: UUID, request: Request):
-    result = await service(request).store.read(actor(request), case_id)
-    return {**result, "material_types": MATERIAL_TYPES}
+    result = await service(request).read_case(actor(request), case_id)
+    return {
+        **result,
+        "material_types": MATERIAL_TYPES,
+        "selectable_material_types": SELECTABLE_MATERIAL_TYPES,
+        "manual_field_keys": MANUAL_FIELD_KEYS,
+    }
 
 
 @router.patch("/{case_id}")
@@ -119,6 +126,25 @@ async def start_run(case_id: UUID, payload: RunRequest, request: Request):
 @router.patch("/{case_id}/review")
 async def review_case(case_id: UUID, payload: ReviewUpdate, request: Request):
     return await service(request).save_review(actor(request), case_id, payload)
+
+
+@router.get("/{case_id}/details/{kind}")
+async def details(
+    case_id: UUID,
+    kind: Literal["transactions", "invoices"],
+    revision: int,
+    request: Request,
+    offset: int = Query(0, ge=0, le=2147483647),
+    limit: int = Query(50, ge=1, le=100),
+):
+    return await service(request).store.detail_page(
+        actor(request), case_id, kind, revision, offset, limit
+    )
+
+
+@router.patch("/{case_id}/analysis")
+async def edit_analysis(case_id: UUID, payload: AnalysisEdit, request: Request):
+    return await service(request).edit_analysis(actor(request), case_id, payload)
 
 
 @router.post("/{case_id}/reports", status_code=201)

@@ -1,6 +1,7 @@
 """PostgreSQL records for the credit due diligence workbench."""
 
 import json
+from collections import Counter
 from collections.abc import Awaitable, Callable
 from decimal import Decimal
 from uuid import UUID, uuid4
@@ -28,10 +29,10 @@ def unavailable():
 
 def _invalidated(row):
     result = json_value(row, "result")
-    return {**result, "formal_ready": False, "draft_ready": False}
+    return {**result, "formal_ready": False}
 
 
-def material_view(row, *, include_evidence=False):
+def material_view(row, *, include_extraction=False):
     view = {
         key: row[key]
         for key in (
@@ -40,6 +41,7 @@ def material_view(row, *, include_evidence=False):
             "sha256",
             "suffix",
             "type_id",
+            "type_manual",
             "included",
             "status",
             "error",
@@ -52,8 +54,13 @@ def material_view(row, *, include_evidence=False):
             str(row["replaces_material_id"]) if row["replaces_material_id"] else None
         ),
     )
-    if include_evidence:
-        view["evidence"] = json_value(row, "evidence")
+    blocks = json_value(row, "blocks")
+    if row["status"] in {"complete", "review"}:
+        view["methods"] = dict(Counter(b.get("method", "local") for b in blocks))
+        view["unreadable"] = sum(b.get("quality") == "partial" for b in blocks)
+        view["extracted"] = len(json_value(row, "evidence"))
+    if include_extraction:
+        view.update(blocks=blocks, evidence=json_value(row, "evidence"))
     return view
 
 
@@ -95,11 +102,13 @@ class DueDiligenceStore:
             raise unavailable()
         return row
 
-    async def _view(self, conn, row, *, details=True):
+    async def _view(self, conn, row, *, details=True, review_result=None):
         case_id = row["session_id"]
         result = json_value(row, "result") if details else {}
+        has_assessment = "issues" in result
         files = []
         reports = []
+        evidence = []
         if details:
             files = await conn.fetch(
                 "SELECT *, jsonb_array_length(blocks) > 0 AS has_recognized_text "
@@ -110,6 +119,12 @@ class DueDiligenceStore:
                 "SELECT * FROM due_diligence_reports WHERE session_id=$1 ORDER BY version DESC",
                 case_id,
             )
+            if review_result is not None and row["phase"] in {"collecting", "review", "generated"}:
+                materials = [material_view(item, include_extraction=True) for item in files]
+                result = review_result(row, materials, result)
+                evidence = result["evidence"]
+            else:
+                evidence = [{**item, "reviewable": False} for item in result.get("evidence", [])]
         view = {
             "id": str(case_id),
             "phase": row["phase"],
@@ -125,10 +140,13 @@ class DueDiligenceStore:
             ],
             "reports": [report_view(report) for report in reports],
             "fields": result.get("fields", {}),
-            "evidence": result.get("evidence", []),
+            "evidence": [item for item in evidence if not item.get("detail")],
+            "analysis": result.get("analysis")
+            if details and row["phase"] in {"review", "generated"}
+            else None,
             "issues": result.get("issues", []),
-            "has_assessment": "issues" in result,
-            "draft_ready": result.get("draft_ready", False),
+            "has_assessment": has_assessment,
+            "draft_ready": row["phase"] in {"collecting", "review", "generated"},
             "formal_ready": result.get("formal_ready", False),
         }
         if details and row["phase"] == "archived":
@@ -209,9 +227,13 @@ class DueDiligenceStore:
             )
             return await self._view(conn, row)
 
-    async def read(self, actor, case_id):
+    async def read(self, actor, case_id, review_result):
         async with self.conversations.transaction() as conn:
-            return await self._view(conn, await self._case(conn, actor, case_id))
+            return await self._view(
+                conn,
+                await self._case(conn, actor, case_id),
+                review_result=review_result,
+            )
 
     async def update(self, actor, case_id, payload):
         async with self.conversations.transaction(write=True) as conn:
@@ -257,35 +279,49 @@ class DueDiligenceStore:
                 case_id,
                 record["sha256"],
             )
-            if duplicate:
+            if duplicate and duplicate["included"]:
                 return material_view(duplicate), False
             require_current(case, None)
             replaces = record.get("replaces_material_id")
             if replaces is not None:
                 await self._material(conn, case_id, replaces)
-            totals = await conn.fetchrow(
-                "SELECT count(*) AS items,coalesce(sum(size_bytes),0) AS total "
-                "FROM due_diligence_materials WHERE session_id=$1",
-                case_id,
-            )
-            if (
-                totals["items"] >= MAX_MATERIALS
-                or totals["total"] + record["size_bytes"] > MAX_CASE_BYTES
-            ):
-                raise AppError("UPLOAD_TOO_LARGE", "案件材料已达到容量上限", 413)
-            row = await conn.fetchrow(
-                """INSERT INTO due_diligence_materials
-                   (session_id,id,file_name,suffix,size_bytes,sha256,type_id,replaces_material_id)
-                   VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *""",
-                case_id,
-                record["id"],
-                record["file_name"],
-                record["suffix"],
-                record["size_bytes"],
-                record["sha256"],
-                record.get("type_id"),
-                replaces,
-            )
+                if duplicate and duplicate["id"] == replaces:
+                    raise unavailable()
+            if duplicate:
+                # Reuse the original so existing report references remain valid.
+                row = await conn.fetchrow(
+                    """UPDATE due_diligence_materials
+                       SET included=true, status='pending', error=NULL,
+                           type_id=$3, type_manual=($3::text IS NOT NULL)
+                       WHERE session_id=$1 AND id=$2 RETURNING *""",
+                    case_id,
+                    duplicate["id"],
+                    record.get("type_id"),
+                )
+            else:
+                totals = await conn.fetchrow(
+                    "SELECT count(*) AS items,coalesce(sum(size_bytes),0) AS total "
+                    "FROM due_diligence_materials WHERE session_id=$1",
+                    case_id,
+                )
+                if (
+                    totals["items"] >= MAX_MATERIALS
+                    or totals["total"] + record["size_bytes"] > MAX_CASE_BYTES
+                ):
+                    raise AppError("UPLOAD_TOO_LARGE", "案件材料已达到容量上限", 413)
+                row = await conn.fetchrow(
+                    """INSERT INTO due_diligence_materials
+                       (session_id,id,file_name,suffix,size_bytes,sha256,type_id,replaces_material_id,type_manual)
+                       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$7::text IS NOT NULL) RETURNING *""",
+                    case_id,
+                    record["id"],
+                    record["file_name"],
+                    record["suffix"],
+                    record["size_bytes"],
+                    record["sha256"],
+                    record.get("type_id"),
+                    replaces,
+                )
             if replaces is not None:
                 await conn.execute(
                     "UPDATE due_diligence_materials SET included=false "
@@ -294,8 +330,9 @@ class DueDiligenceStore:
                     replaces,
                 )
             await self._material_changed(conn, case_id, case)
-            await publish()
-            return material_view(row), True
+            if not duplicate:
+                await publish()
+            return material_view(row), duplicate is None
 
     async def change_material(self, actor, case_id, material_id, payload):
         async with self.conversations.transaction(write=True) as conn:
@@ -305,6 +342,7 @@ class DueDiligenceStore:
             change_type = "type_id" in payload.model_fields_set
             row = await conn.fetchrow(
                 """UPDATE due_diligence_materials SET type_id=$3,included=$4,
+                   type_manual=CASE WHEN $5 THEN $3::text IS NOT NULL ELSE type_manual END,
                    status=CASE WHEN $5 THEN 'pending' ELSE status END,
                    error=CASE WHEN $5 THEN NULL ELSE error END
                    WHERE session_id=$1 AND id=$2 RETURNING *""",
@@ -322,12 +360,48 @@ class DueDiligenceStore:
             await self._case(conn, actor, case_id)
             return await self._material(conn, case_id, material_id)
 
-    async def save_review(self, actor, case_id, payload, apply_edits):
+    async def detail_page(self, actor, case_id, kind, revision, offset, limit):
+        async with self.conversations.transaction() as conn:
+            case = await self._case(conn, actor, case_id)
+            require_current(case, revision)
+            if case["phase"] not in {"review", "generated"}:
+                raise AppError("DUE_DILIGENCE_NOT_READY", "请重新评估", 409)
+            rows = await conn.fetch(
+                """SELECT detail FROM due_diligence_details
+                  WHERE session_id=$1 AND kind=$2 AND ordinal>=$3 ORDER BY ordinal LIMIT $4""",
+                case_id,
+                kind,
+                offset,
+                limit + 1,
+            )
+            return {
+                "items": [json_value(row, "detail") for row in rows[:limit]],
+                "more": len(rows) > limit,
+                "revision": revision,
+            }
+
+    @staticmethod
+    async def _store_analysis(conn, case_id, result):
+        if "details" not in result:
+            return result
+        await conn.execute("DELETE FROM due_diligence_details WHERE session_id=$1", case_id)
+        for kind, rows in result["details"].items():
+            for offset in range(0, len(rows), 500):
+                await conn.execute(
+                    """INSERT INTO due_diligence_details(session_id,kind,ordinal,detail)
+                    SELECT $1,$2,($3::integer+n-1)::integer,value
+                    FROM jsonb_array_elements($4::jsonb) WITH ORDINALITY AS t(value,n)""",
+                    case_id,
+                    kind,
+                    offset,
+                    json.dumps(rows[offset : offset + 500]),
+                )
+        return {k: v for k, v in result.items() if k not in {"details", "evidence"}}
+
+    async def save_review(self, actor, case_id, payload, apply_edits, review_result):
         async with self.conversations.transaction(write=True) as conn:
             case = await self._case(conn, actor, case_id, write=True)
             require_current(case, payload.revision)
-            if case["phase"] not in {"review", "generated"}:
-                raise AppError("DUE_DILIGENCE_NOT_READY", "请先识别当前材料", 409)
             rows = await conn.fetch(
                 "SELECT * FROM due_diligence_materials WHERE session_id=$1 ORDER BY created_at,id",
                 case_id,
@@ -335,11 +409,13 @@ class DueDiligenceStore:
             result = apply_edits(
                 case,
                 json_value(case, "result"),
-                [material_view(item, include_evidence=True) for item in rows],
-                payload.fields,
+                [material_view(item, include_extraction=True) for item in rows],
+                payload,
             )
+            result = await self._store_analysis(conn, case_id, result)
             row = await conn.fetchrow(
-                """UPDATE due_diligence_cases SET result=$2,revision=revision+1,phase='review'
+                """UPDATE due_diligence_cases SET result=$2,revision=revision+1,
+                   phase=CASE WHEN phase='generated' THEN 'review' ELSE phase END
                    WHERE session_id=$1 RETURNING *""",
                 case_id,
                 json.dumps(result),
@@ -347,7 +423,7 @@ class DueDiligenceStore:
             await conn.execute(
                 "UPDATE chat_sessions SET updated_at=clock_timestamp() WHERE session_id=$1", case_id
             )
-            return await self._view(conn, row)
+            return await self._view(conn, row, review_result=review_result)
 
     async def begin_run(self, conn, case_id, request):
         case = await conn.fetchrow("SELECT * FROM due_diligence_cases WHERE session_id=$1", case_id)
@@ -419,7 +495,7 @@ class DueDiligenceStore:
             )
             return (
                 dict(case),
-                [material_view(row, include_evidence=True) for row in rows],
+                [material_view(row, include_extraction=True) for row in rows],
                 {str(value) for value in run["material_ids"]},
                 json_value(run, "request")["action"],
             )
@@ -427,6 +503,7 @@ class DueDiligenceStore:
     @staticmethod
     async def finish_run(conn, case_id, run_id, status, outcome):
         if status == "succeeded":
+            summary = await DueDiligenceStore._store_analysis(conn, case_id, outcome["result"])
             updated = await conn.fetchval(
                 """UPDATE due_diligence_cases c
                    SET phase='review',active_run_id=NULL,revision=c.revision+1,result=$3
@@ -434,7 +511,7 @@ class DueDiligenceStore:
                    AND r.run_id=$2 AND r.revision=c.revision RETURNING c.revision""",
                 case_id,
                 run_id,
-                json.dumps(outcome["result"]),
+                json.dumps(summary),
             )
             if updated is None:
                 raise AppError("DUE_DILIGENCE_STALE", "运行结果对应的材料版本已改变", 409)

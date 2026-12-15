@@ -8,10 +8,17 @@ from tempfile import TemporaryDirectory
 from uuid import UUID, uuid4
 from zipfile import ZIP_DEFLATED, ZipFile
 
+from app.agents.due_diligence.credit import (
+    reviewed_case_result,
+    scoped_sources,
+    validate_review_value,
+)
+from app.agents.due_diligence.nodes.analysis import report_analysis
 from app.core.errors import AppError
 from app.infrastructure.documents.due_diligence_report import TemplateError, render_documents
 from app.infrastructure.due_diligence_store import (
     json_value,
+    material_view,
     report_view,
     require_current,
     unavailable,
@@ -52,12 +59,10 @@ class DueDiligenceReportService:
         return existing
 
     @staticmethod
-    def _require_ready(case, request):
+    def _require_review_revision(case, request):
         require_current(case, request.revision)
-        result = json_value(case, "result")
-        if case["phase"] not in {"review", "generated"} or not result.get(f"{request.kind}_ready"):
+        if request.kind == "formal" and case["phase"] not in {"review", "generated"}:
             raise AppError("DUE_DILIGENCE_NOT_READY", "当前案件未达到所选报告的生成条件", 409)
-        return result
 
     def _render(self, snapshot, directory, case_id):
         try:
@@ -94,6 +99,8 @@ class DueDiligenceReportService:
                     raise AppError("FILE_UNAVAILABLE", "报告引用的原件不可用", 503) from None
                 if digest.hexdigest() != source["sha256"]:
                     raise AppError("FILE_UNAVAILABLE", "报告引用的原件无法通过版本校验", 503)
+        if report.template_sha256 is None:
+            return {"layout": "compact"}
         return {
             "template_sha256": report.template_sha256,
             "mapping_sha256": report.mapping_sha256,
@@ -107,12 +114,18 @@ class DueDiligenceReportService:
                 previous = await self._previous(conn, case_id, request)
                 if previous:
                     return report_view(previous), False
-                result = self._require_ready(case, request)
+                self._require_review_revision(case, request)
                 inputs = await conn.fetch(
-                    """SELECT id,file_name,suffix,sha256 FROM due_diligence_materials
+                    """SELECT * FROM due_diligence_materials
                        WHERE session_id=$1 AND included ORDER BY created_at,id""",
                     case_id,
                 )
+                materials = [material_view(row, include_extraction=True) for row in inputs]
+                result = reviewed_case_result(case, materials, json_value(case, "result"))
+                if not result[f"{request.kind}_ready"]:
+                    raise AppError(
+                        "DUE_DILIGENCE_NOT_READY", "当前案件未达到所选报告的生成条件", 409
+                    )
                 version = await conn.fetchval(
                     "SELECT coalesce(max(version),0)+1 FROM due_diligence_reports "
                     "WHERE session_id=$1",
@@ -129,19 +142,27 @@ class DueDiligenceReportService:
                 "kind": request.kind,
                 "confirmed_by": str(actor.user.user_id),
             }
+            scoped = scoped_sources(result["evidence"], case["company_name"])
             accepted = {
                 key: field
                 for key, field in result["fields"].items()
                 if field.get("confirmed")
                 and field.get("value")
                 and field.get("source") != "conflict"
+                and (
+                    validate_review_value(key, field["value"], field["evidence_ids"], scoped)
+                    if field["evidence_ids"]
+                    else request.kind == "draft" and field.get("source") == "manual"
+                )
             }
+            accepted.update(report_analysis(result, request.kind))
             evidence_ids = {item for field in accepted.values() for item in field["evidence_ids"]}
             issue_materials = {issue.get("material_id") for issue in result["issues"]}
             evidence = [
                 item
-                for item in result["evidence"]
-                if item["evidence_id"] in evidence_ids
+                for item in scoped
+                if result.get("analysis")
+                or item["evidence_id"] in evidence_ids
                 or item["material_id"] in issue_materials
                 or item.get("field_key") == "申请人名称"
             ]
@@ -151,7 +172,9 @@ class DueDiligenceReportService:
                 evidence=evidence,
                 materials=[
                     {
-                        **dict(row),
+                        "file_name": row["file_name"],
+                        "suffix": row["suffix"],
+                        "sha256": row["sha256"],
                         "id": str(row["id"]),
                         "bundle_path": f"originals/{row['id']}/{row['file_name']}",
                     }
@@ -167,7 +190,7 @@ class DueDiligenceReportService:
                 snapshot.update(metadata)
                 async with self.store.conversations.transaction(write=True) as conn:
                     case = await self.store._case(conn, actor, case_id, write=True)
-                    self._require_ready(case, request)
+                    self._require_review_revision(case, request)
                     row = await conn.fetchrow(
                         """INSERT INTO due_diligence_reports
                            (session_id,version,client_request_id,request,snapshot,storage_id)
@@ -180,7 +203,8 @@ class DueDiligenceReportService:
                         storage_id,
                     )
                     await conn.execute(
-                        "UPDATE due_diligence_cases SET phase='generated',revision=revision+1 "
+                        "UPDATE due_diligence_cases SET revision=revision+1, "
+                        "phase=CASE WHEN phase='collecting' THEN phase ELSE 'generated' END "
                         "WHERE session_id=$1",
                         case_id,
                     )

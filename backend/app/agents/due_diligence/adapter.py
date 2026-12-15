@@ -1,5 +1,6 @@
 """将平台的尽调调用适配到专属业务图。"""
 
+import asyncio
 from collections.abc import Mapping
 
 from langchain_core.language_models.chat_models import BaseChatModel
@@ -25,6 +26,7 @@ class DueDiligenceAgent:
     ):
         self._graph = graph
         self._model = model
+        self._model_slots = asyncio.Semaphore(2)
 
     async def invoke(
         self, payload: Mapping[str, object], context: AgentContext
@@ -65,7 +67,7 @@ class DueDiligenceAgent:
             {"completed_run_id": None},
             config=config,
             context=CreditContext(
-                resources, context.model or self._model, stage, turn.run_id,
+                resources, context.model or self._model, stage, turn.run_id, self._model_slots,
             ),
             durability="exit",
         )
