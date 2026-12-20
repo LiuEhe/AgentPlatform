@@ -48,7 +48,7 @@ CREATE TABLE agents (
 INSERT INTO agents(agent_id,name,description) VALUES
     ('conversation_assistant','会话助手','讨论问题、起草文字、整理材料。围绕上下文连续交流，让思路逐渐清楚。'),
     ('institution_review','制度审核','上传制度草稿，选择标准或知识库。查看条款问题、相关依据与完整报告。'),
-    ('due_diligence','尽职调查助手','通过会话核对公开或合成资料，生成带证据定位的尽调初筛底稿。'),
+    ('due_diligence','尽职调查助手','上传材料，复核授信尽调草稿并下载流动资金贷款调查报告。'),
     ('anti_money_laundering','反洗钱报告助手','核对交易流水及尽调材料，研判洗钱嫌疑并支持人工复核');
 
 CREATE TABLE chat_sessions (
@@ -132,9 +132,9 @@ CREATE TABLE agent_calls (
 
 CREATE TABLE chat_schema_version (
     singleton boolean PRIMARY KEY CHECK (singleton),
-    version integer NOT NULL CHECK (version = 7)
+    version integer NOT NULL CHECK (version = 8)
 );
-INSERT INTO chat_schema_version VALUES (true, 7);
+INSERT INTO chat_schema_version VALUES (true, 8);
 
 -- 开发/测试默认账号：admin / 123456，密码以 Argon2id 哈希保存。
 INSERT INTO users (
@@ -267,17 +267,16 @@ CREATE TABLE due_diligence_cases (
     client_request_id uuid NOT NULL,
     create_input jsonb NOT NULL,
     company_name text NOT NULL,
-    amount_wan numeric(6, 2),
-    loan_type text,
-    template_code text CHECK (template_code IN ('template1', 'template2', 'template3')),
+    amount_wan numeric(6, 2) NOT NULL CHECK (amount_wan > 0 AND amount_wan <= 1000),
+    loan_type text NOT NULL,
+    customer_manager text NOT NULL,
     revision bigint NOT NULL DEFAULT 0 CHECK (revision >= 0),
     phase text NOT NULL DEFAULT 'collecting' CHECK (
-        phase IN ('collecting', 'processing', 'review', 'generated', 'archived')
+        phase IN ('collecting', 'processing', 'review')
     ),
     active_run_id uuid REFERENCES runs(run_id) ON DELETE SET NULL,
     result jsonb NOT NULL DEFAULT '{}',
-    UNIQUE (user_id, client_request_id),
-    CHECK (phase = 'archived' OR (amount_wan > 0 AND amount_wan <= 1000 AND template_code IS NOT NULL))
+    UNIQUE (user_id, client_request_id)
 );
 
 CREATE TABLE due_diligence_materials (
@@ -311,18 +310,6 @@ CREATE TABLE due_diligence_runs (
     previous_phase text NOT NULL,
     request jsonb NOT NULL,
     material_ids uuid[] NOT NULL
-);
-
-CREATE TABLE due_diligence_reports (
-    session_id uuid NOT NULL REFERENCES due_diligence_cases(session_id) ON DELETE CASCADE,
-    version integer NOT NULL CHECK (version > 0),
-    client_request_id uuid NOT NULL,
-    request jsonb NOT NULL,
-    snapshot jsonb NOT NULL,
-    storage_id uuid NOT NULL,
-    created_at timestamptz NOT NULL DEFAULT now(),
-    PRIMARY KEY (session_id, version),
-    UNIQUE (session_id, client_request_id)
 );
 
 CREATE TABLE due_diligence_details (

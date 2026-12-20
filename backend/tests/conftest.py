@@ -60,7 +60,7 @@ def isolate_external_settings(monkeypatch, tmp_path):
 def postgres_target():
     from app.core.config import Settings
     from app.infrastructure.database import BaseDatabase
-    from scripts.manage_users import initialize_v7
+    from scripts.manage_users import initialize_v8
 
     dsn = os.environ.get("TEST_DATABASE_URL")
     if not dsn or urlsplit(dsn).path != "/agent_platform_test":
@@ -71,7 +71,7 @@ def postgres_target():
     async def prepare():
         async with BaseDatabase.maintenance(settings) as db:
             await db.execute(f'CREATE SCHEMA "{schema}"')
-        await initialize_v7(settings, "test-pass123", schema=schema)
+        await initialize_v8(settings, "test-pass123", schema=schema)
         async with BaseDatabase.maintenance(settings, schema=schema) as db:
             uid = await db.fetchval("SELECT user_id FROM users WHERE username='admin'")
             await db.execute(

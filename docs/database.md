@@ -21,7 +21,7 @@
 
 ## 初始化
 
-**仅用于空库。** 初始化命令使用 [schema_v7.sql](../backend/database/schema_v7.sql) 创建业务表和初始数据。已有数据库请先核对连接和结构，切勿重复初始化。
+**仅用于空库。** 初始化命令使用 [schema_v8.sql](../backend/database/schema_v8.sql) 创建业务表和初始数据。已有数据库请先核对连接和结构，切勿重复初始化。
 
 1. 在 PostgreSQL 的 `postgres` 管理库执行 [create_databases.sql](../backend/database/create_databases.sql)，创建应用库和测试库。
 2. 配置 `backend/.env`，确认 `DATABASE_URL` 指向目标应用库。
@@ -33,13 +33,13 @@ uv run python -m scripts.manage_users initialize
 
 按隐藏输入提示设置并确认管理员密码，长度 6–20 字符。完成后按[后端说明](../backend/README.md#安装与启动)启动；Windows 须保留 Selector loop 参数。
 
-推荐使用上述管理命令。单独执行 `schema_v7.sql` 只创建业务结构和初始数据，会保留开发/测试默认管理员密码，还需[补建官方检查点表](#补建官方检查点表)和[重置管理员密码](#admin密码恢复)。
+推荐使用上述管理命令。单独执行 `schema_v8.sql` 只创建业务结构和初始数据，会保留开发/测试默认管理员密码，还需[补建官方检查点表](#补建官方检查点表)和[重置管理员密码](#admin密码恢复)。
 
 初始化先执行官方 `setup()`，再用业务事务建表并设置密码。两步并非一个原子事务：若失败后只残留官方表，可重试；已有业务表或未知表时拒绝初始化。旧环境需另建空库，或经明确批准后重建，不能直接覆盖原数据。
 
 ### 补建官方检查点表
 
-已直接执行 `schema_v7.sql` 或启动提示“检查点结构尚未初始化”时，先停后端，再在 `backend/` 执行：
+已直接执行 `schema_v8.sql` 或启动提示“检查点结构尚未初始化”时，先停后端，再在 `backend/` 执行：
 
 ```powershell
 uv run python -m scripts.manage_users setup-checkpoints
@@ -75,7 +75,7 @@ SELECT user_id, 'system_admin' FROM restored_admin;
 
 ## 存储与维护
 
-材料的 `type_manual` 标记是否由用户指定分类。模板编号按金额从小到大依次为 `template1`、`template2`、`template3`。逐笔流水和发票保存在 `due_diligence_details`，按案件、类别、序号分页，随案件删除。案件 result 保存分析摘要、证据关联、用户说明及确认状态。
+材料的 `type_manual` 标记用户指定分类。`due_diligence_cases` 保存客户经理、修订号、识别结果及人工覆盖值。逐笔流水和发票保存在 `due_diligence_details`，随案件删除。Word 按当前修订即时生成。
 
 | 存在哪里 | 内容 | 实现 |
 | --- | --- | --- |
@@ -246,7 +246,7 @@ SELECT user_id, 'system_admin' FROM restored_admin;
 
 ### agent_calls：成功子调用结果
 
-会话历史和运行详情从此表读取制度审核结果。授信尽调报告的确认快照和输出位置保存在 `due_diligence_reports`，原尽调底稿保留在只读会话历史。
+会话历史和运行详情从此表读取制度审核结果。授信尽调使用独立案件表。
 
 | 字段 | 类型 | 可空 | 含义与约束 |
 | --- | --- | --- | --- |

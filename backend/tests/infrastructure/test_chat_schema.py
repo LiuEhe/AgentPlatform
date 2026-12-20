@@ -17,12 +17,12 @@ def test_catalog_and_files_have_metadata_only(postgres_target):
         )
         conn = await manager.__aenter__()
         try:
-            assert await conn.fetchval("SELECT version FROM chat_schema_version") == 7
+            assert await conn.fetchval("SELECT version FROM chat_schema_version") == 8
             tables = await conn.fetch(
                 "SELECT table_name FROM information_schema.tables WHERE table_schema=$1", schema
             )
             assert {"agent_invocations", "directory_sync_items", "due_diligence_cases",
-                    "due_diligence_materials", "due_diligence_reports", "due_diligence_runs",
+                    "due_diligence_materials", "due_diligence_runs",
                     "due_diligence_details"} <= {row[0] for row in tables}
             assert set(await conn.fetch("SELECT agent_id FROM agents")) == {
                 ("anti_money_laundering",), ("conversation_assistant",), ("due_diligence",),

@@ -168,21 +168,21 @@ def test_initialize_retries_after_business_rollback(empty_postgres_schema, monke
 
         monkeypatch.setattr(manage_users, "SQL_ROOT", BrokenSQL())
         with pytest.raises(AppError):
-            await manage_users.initialize_v7(settings, "test-pass123", schema=schema)
+            await manage_users.initialize_v8(settings, "test-pass123", schema=schema)
         async with BaseDatabase.maintenance(settings, schema=schema) as db:
             assert await db.fetchval("SELECT to_regclass('checkpoints')") is not None
             assert await db.fetchval("SELECT to_regclass('failed_business')") is None
         # 模拟仅提供当前建表脚本的新环境，防止初始化重新依赖升级脚本。
-        (tmp_path / "schema_v7.sql").write_bytes((original / "schema_v7.sql").read_bytes())
+        (tmp_path / "schema_v8.sql").write_bytes((original / "schema_v8.sql").read_bytes())
         monkeypatch.setattr(manage_users, "SQL_ROOT", tmp_path)
-        await manage_users.initialize_v7(settings, "test-pass123", schema=schema)
+        await manage_users.initialize_v8(settings, "test-pass123", schema=schema)
         async with BaseDatabase.maintenance(settings, schema=schema) as db:
-            assert await db.fetchval("SELECT version FROM chat_schema_version") == 7
+            assert await db.fetchval("SELECT version FROM chat_schema_version") == 8
             assert await db.fetchval("SELECT count(*) FROM users") == 1
             assert await db.fetchval("SELECT count(*) FROM due_diligence_details") == 0
             assert await db.fetch("SELECT type_manual FROM due_diligence_materials") == []
         with pytest.raises(ValueError):
-            await manage_users.initialize_v7(settings, "test-pass123", schema=schema)
+            await manage_users.initialize_v8(settings, "test-pass123", schema=schema)
 
     asyncio.run(scenario())
 

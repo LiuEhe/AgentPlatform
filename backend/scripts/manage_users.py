@@ -31,7 +31,7 @@ async def _password(password):
         await hasher.aclose()
 
 
-async def initialize_v7(settings, password, *, schema="public"):
+async def initialize_v8(settings, password, *, schema="public"):
     _scope(settings, schema)
     encoded = await _password(password)
     async with BaseDatabase.maintenance(settings, schema=schema) as db:
@@ -46,7 +46,7 @@ async def initialize_v7(settings, password, *, schema="public"):
         finally:
             await checkpoints.aclose()
         async with db.transaction(write=True) as tx:
-            await tx.execute((SQL_ROOT / "schema_v7.sql").read_text(encoding="utf-8"))
+            await tx.execute((SQL_ROOT / "schema_v8.sql").read_text(encoding="utf-8"))
             user_id = await tx.fetchval(
                 "UPDATE users SET password_hash=$1 WHERE username='admin' RETURNING user_id",
                 encoded,
@@ -95,7 +95,7 @@ def main():
         if password != getpass("确认新密码："):
             raise SystemExit("两次密码不一致")
         operation = (
-            initialize_v7(settings, password)
+            initialize_v8(settings, password)
             if args.operation == "initialize"
             else reset_admin_password(settings, password)
         )
