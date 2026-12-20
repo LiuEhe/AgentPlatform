@@ -33,7 +33,7 @@ const extraction = computed(() => {
 })
 const partialReads = computed(() => new Set(props.record.issues.filter(issue => issue.code === 'PARTIAL_MATERIAL').map(issue => issue.material_id)))
 const batchRetryIds = computed(() => included.value.filter(material =>
-  material.status === 'failed' || (material.status === 'review' &&
+  !!material.error || material.status === 'failed' || (material.status === 'review' &&
     (partialReads.value.has(material.id) || !extraction.value.get(material.id)?.some(item => item.field_key)))
 ).map(material => material.id))
 const selectableOrder = computed(() => new Map(props.record.selectable_material_types?.map((id, index) => [id, index])))
@@ -125,7 +125,8 @@ function chooseType(type_id: string) {
         <span v-for="(count, method) in m.methods" :key="method">{{ methods[method] }} {{ count }} {{ m.suffix === 'pdf' ? '页' : '块' }} · </span>
         {{ m.extracted }} 条证据 · {{ m.unreadable }} 处未读全
       </div>
-      <p v-if="readNote(m)" class="muted small dd-material-detail">{{ readNote(m) }}</p>
+      <p v-if="m.error && m.status === 'complete'" class="field-error dd-material-detail">本次识别失败，保留了上次结果。请重试。</p>
+      <p v-else-if="readNote(m)" class="muted small dd-material-detail">{{ readNote(m) }}</p>
       <MaterialCheckCard v-if="extraction.has(m.id)" class="dd-material-detail" :evidence="extraction.get(m.id) ?? []" />
     </article>
     <CaseDialog v-if="shown" title="材料预览" wide @close="shown = undefined">

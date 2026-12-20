@@ -6,7 +6,7 @@ import { createConversationStream } from '../conversation-assistant/conversation
 import { createConversationDeletions } from '../conversation-assistant/conversationDeletions'
 import { isTerminal, type RunView } from '../conversation-assistant/types'
 import * as api from './api'
-import { errorMessage, materialError, type CaseView, type FailedUpload, type Intake, type Report, type ReportKind } from './types'
+import { errorMessage, materialError, type CaseView, type FailedUpload, type Intake, type Changes } from './types'
 
 const STATUS_CHECK_DELAY = 3000
 
@@ -38,7 +38,7 @@ export function useCases(agentDisabled: () => boolean) {
   let started = false
   let active = false
   const writable = computed(() => auth.phase.value === 'authenticated' && !agentDisabled() && !busy.value &&
-    !loading.value && !stale.value && !current.value?.active_run_id && current.value?.phase !== 'archived' && !deletions.deleting.value)
+    !loading.value && !stale.value && !current.value?.active_run_id && !deletions.deleting.value)
 
   function stored(key: string, value?: string | null) {
     const authenticated = captureOwner()
@@ -105,7 +105,13 @@ export function useCases(agentDisabled: () => boolean) {
         if (c.active_run_id) observe(c.id, c.active_run_id)
       }
     } catch (reason) {
-      if (!signal.aborted) { stale.value = true; handleError(reason) }
+      if (signal.aborted) return
+      if (reason instanceof ApiError && reason.status === 404 && !current.value) {
+        stored('agent-platform-session', null)
+        return
+      }
+      stale.value = true
+      handleError(reason)
     }
   }
   async function refresh() {
@@ -298,19 +304,13 @@ export function useCases(agentDisabled: () => boolean) {
     catch (reason) { if (!signal.aborted) handleError(reason) }
     finally { if (!signal.aborted) busy.value = false }
   }
-  async function report(kind: ReportKind): Promise<Report | undefined> {
+  function patch(changes: Changes) {
     const c = current.value
-    if (!c) return
-    let created: Report | undefined
-    await write(async signal => {
-      const key = JSON.stringify([c.id, c.revision, 'report', kind])
-      const result = await api.confirmReport(c, kind, requestId(key), signal)
-      if (signal.aborted) return
-      idempotency.delete(key)
-      await reload(c.id, signal)
-      if (!signal.aborted) created = result
+    if (!c) return false
+    return write(async signal => {
+      const saved = await api.saveDraft(c, changes, signal)
+      if (!signal.aborted) accept({ ...c, ...saved })
     })
-    return created
   }
   function resume() {
     if (active) return
@@ -338,6 +338,6 @@ export function useCases(agentDisabled: () => boolean) {
   onDeactivated(suspend)
   onBeforeUnmount(() => { suspend(); unregister() })
   return { cases, current, next, modelId, busy, loading, stale, error, progress, disconnected, failed, writable, deletions,
-    loadList, select, refresh, newCase, save, update, upload, retryUpload, run, cancel, report,
+    loadList, select, refresh, newCase, save, update, upload, retryUpload, run, cancel, patch,
     reconnect: () => { const c = current.value; if (c?.active_run_id) observe(c.id, c.active_run_id) } }
 }

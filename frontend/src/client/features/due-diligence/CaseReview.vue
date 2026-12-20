@@ -1,131 +1,80 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
-import AppCheckbox from '../../../shared/components/AppCheckbox.vue'
-import { confirmableFieldEdit, evidenceForField, type ReviewItem } from './reviewChecklist'
-import { type CaseView, type FieldEdit, type Evidence } from './types'
+import { computed, ref } from 'vue'
+import DraftBlocks from './DraftBlocks.vue'
+import type { CaseView, Changes } from './types'
 
-const props = defineProps<{ record: CaseView; item?: ReviewItem; disabled: boolean; edit?: FieldEdit }>()
-const emit = defineEmits<{ evidence: [item: Evidence]; edit: [value: FieldEdit] }>()
-const field = computed(() => props.item?.field ?? '')
-const saved = computed(() => props.record.fields[field.value])
-const selected = computed(() => saved.value ?? { value: '', source: '', evidence_ids: [], confirmed: false })
-const editing = ref<Record<string, boolean>>({})
-const correcting = computed(() => !saved.value || editing.value[field.value])
-const editor = ref<HTMLElement>()
-const heading = ref<HTMLElement>()
-const evidencePanel = ref<HTMLElement>()
-const previewId = ref('')
-const sources: Record<string, string> = { local: '原件抽取', evidence: '原件抽取', model: '模型候选', manual: '人工确认', conflict: '候选值冲突' }
-const visibleEvidence = computed(() => field.value ? evidenceForField(props.record, field.value) : [])
-const availableIds = computed(() => new Set(visibleEvidence.value.map(item => item.evidence_id)))
-const citedEvidence = computed(() => visibleEvidence.value.filter(item => selected.value?.evidence_ids.includes(item.evidence_id)))
-const currentEvidence = computed(() => visibleEvidence.value.find(item => item.evidence_id === previewId.value) ?? visibleEvidence.value[0])
-const canConfirm = computed(() => !!confirmableFieldEdit(props.record, field.value))
-const edit = computed(() => props.edit ?? {
-  field_key: field.value,
-  value: selected.value?.value ?? '',
-  evidence_ids: props.item?.conflict ? [] : citedEvidence.value.map(item => item.evidence_id),
+const props = defineProps<{ record: CaseView; pending: Changes; disabled: boolean }>()
+const emit = defineEmits<{ change: [key: string, value: string | null]; photo: [key: string, file: File]; next: [] }>()
+const active = ref('')
+const body = ref<HTMLElement>()
+const chapterRows = [1, 4, 32, 45, 66, 75, 77, 80, 83]
+const draft = computed(() => props.record.draft)
+const form = computed(() => {
+  const d = draft.value
+  const values = { ...d.values }
+  const manual = new Set(Object.keys(d.manual))
+  for (const [key, value] of Object.entries(props.pending)) {
+    if (value === null) { manual.delete(key); values[key] = d.automatic[key] ?? '' }
+    else { manual.add(key); values[key] = value }
+  }
+  return {
+    id: props.record.id, values, manual, disabled: props.disabled,
+    focus: (key: string) => { active.value = key },
+    change: (key: string, value: string) => { active.value = key; emit('change', key, value) },
+    photo: (key: string, file: File) => emit('photo', key, file),
+  }
 })
-const outOfDateEvidence = computed(() => edit.value.evidence_ids.some(id => !availableIds.value.has(id)))
-const issueMessages = computed(() => [...new Set(props.item?.issues.filter(issue => !['FIELD_UNVERIFIED', 'FIELD_CONFLICT'].includes(issue.code)).map(issue => issue.message))])
-
-watch(field, () => { previewId.value = '' })
-watch(() => props.edit, (value, previous) => {
-  if (!value && previous?.field_key === field.value) editing.value[field.value] = false
-})
-function change(update: Partial<FieldEdit>) {
-  emit('edit', { ...edit.value, ...update })
-}
-function changeValue(value: string) {
-  const ids = new Set(visibleEvidence.value.filter(item => item.value === value.trim() && !item.mixed_subjects)
-    .map(item => item.evidence_id))
-  change({ value, evidence_ids: edit.value.evidence_ids.filter(id => ids.has(id)) })
-}
-async function startCorrection() {
-  editing.value[field.value] = true
-  await nextTick()
-  editor.value?.querySelector<HTMLElement>('[name="field_value"]')?.focus()
-}
-async function closeCorrection() {
-  editing.value[field.value] = false
-  await nextTick()
-  heading.value?.focus()
-}
-function selectEvidence(id: string, checked: boolean) {
-  change({ evidence_ids: checked ? [...new Set([...edit.value.evidence_ids.filter(item => availableIds.value.has(item)), id])] :
-    edit.value.evidence_ids.filter(item => item !== id) })
-}
-function adoptEvidence(item: Evidence) {
-  if (!item.value || item.mixed_subjects) return
-  change({ value: item.value, evidence_ids: [item.evidence_id] })
-  editor.value?.querySelector<HTMLElement>('[name="field_value"]')?.focus()
-}
-async function previewEvidence(id: string) {
-  previewId.value = id
-  await nextTick()
-  evidencePanel.value?.focus()
+const sources = computed(() => props.record.evidence.filter(e => draft.value.references[active.value]?.includes(e.evidence_id)))
+const conflicts = computed(() => [...form.value.manual].filter(k => k in draft.value.automatic && form.value.values[k] !== draft.value.automatic[k]))
+const unresolved = computed(() => Object.entries(draft.value.conflicts).filter(([k]) => !form.value.manual.has(k)))
+const stale = computed(() => Object.keys(draft.value.stale).filter(k => !form.value.manual.has(k)))
+function jump(index: number) {
+  body.value?.querySelector(`:scope > table > tbody > tr[data-row="${chapterRows[index]}"]`)?.scrollIntoView({ block: 'start' })
 }
 </script>
 <template>
-  <section class="dd-card">
-    <template v-if="item?.field">
-      <div class="dd-card-title">
-        <h2 ref="heading" tabindex="-1">{{ item.title }}</h2>
-        <span class="dd-status">{{ props.edit ? '待保存' : !saved ? '可填写' : selected.confirmed ? '已保存' : item.conflict ? '候选值冲突' : '待核对' }}</span>
+  <section class="dd-stack" aria-label="草稿复核">
+    <p v-if="draft.model_error" class="dd-notice">AI 分析未完成，已保留可用内容。可点击「更新 AI 分析」重试。</p>
+    <details v-if="stale.length" class="dd-notice">
+      <summary>数据已变化，{{ stale.length }} 处 AI 分析待更新。下载时这些位置将留空。</summary>
+      <p v-for="key in stale" :key="key">{{ key }} · 更新前的内容　{{ draft.stale[key] }}</p>
+    </details>
+    <details v-if="unresolved.length" class="dd-notice">
+      <summary>{{ unresolved.length }} 个位置存在不同的材料记录，已留空，请对照原件填写。</summary>
+      <p v-for="[key, options] in unresolved" :key="key">{{ key }} · {{ options.join(' 或 ') }}</p>
+    </details>
+    <details v-if="conflicts.length" class="dd-notice">
+      <summary>已保留 {{ conflicts.length }} 项与自动填写不同的人工修改</summary>
+      <div v-for="key in conflicts" :key="key" class="dd-row">
+        {{ key }} · 人工值 {{ form.values[key] || '（已清空）' }} · 自动值 {{ draft.automatic[key] }}
+        <button class="text-button" :disabled="disabled" @click="emit('change', key, null)">采用自动值</button>
       </div>
-      <p v-for="message in issueMessages" :key="message" class="muted small">{{ message }}</p>
-      <div class="dd-field-inspection">
-        <div class="dd-draft-value" aria-label="草稿值">
-          <h3>草稿值</h3>
-          <p class="dd-text">{{ props.edit?.value || selected.value || '待填写' }}</p>
-          <p v-if="sources[selected.source]" class="muted small">{{ selected.source === 'manual' && !selected.evidence_ids.length ? '手工填写' : sources[selected.source] }}</p>
-        </div>
-        <aside ref="evidencePanel" class="dd-current-evidence" aria-label="当前证据" tabindex="-1">
-          <h3>{{ currentEvidence && selected.evidence_ids.includes(currentEvidence.evidence_id) ? '引用证据' : '关联证据' }}</h3>
-          <template v-if="currentEvidence">
-            <p><strong>{{ currentEvidence.file_name }}</strong></p>
-            <p class="muted small">{{ currentEvidence.locator }}</p>
-            <p class="dd-text">{{ currentEvidence.text }}</p>
-            <div class="dd-actions">
-              <button type="button" class="text-button" @click="emit('evidence', currentEvidence)">放大证据</button>
-              <button v-if="correcting && currentEvidence.value && !currentEvidence.mixed_subjects" type="button" class="text-button" :disabled="disabled"
-                @click="adoptEvidence(currentEvidence)">采用此证据</button>
-            </div>
-          </template>
-          <p v-else class="muted small">当前字段没有可比对的证据。</p>
-        </aside>
+    </details>
+    <div v-show="active" class="dd-field-source">
+      <span>{{ active }} · {{ form.manual.has(active) ? '人工填写' : draft.origins[active] || '未填写' }}</span>
+      <button v-if="form.manual.has(active)" class="text-button" :disabled="disabled" @click="emit('change', active, null)">恢复自动填写</button>
+      <details v-if="sources.length" :key="active">
+        <summary>查看依据（{{ sources.length }}）</summary>
+        <p v-for="e in sources" :key="e.evidence_id">{{ e.file_name }} · {{ e.locator }}　{{ e.text }}</p>
+      </details>
+    </div>
+    <article class="dd-bank">
+      <div class="dd-bank-cover">
+        <h2>{{ record.layout.cover[3]?.[0] && 'text' in record.layout.cover[3][0] ? record.layout.cover[3][0].text : '' }}</h2>
+        <div class="dd-bank-note"><DraftBlocks :blocks="[{ parts: record.layout.cover[5]! }]" :form="form" /></div>
+        <DraftBlocks :blocks="record.layout.cover.slice(7, 20).filter(parts => parts.length).map(parts => ({ parts }))" :form="form" />
       </div>
-      <ul v-if="visibleEvidence.length > 1 && !correcting" class="dd-evidence-sources" aria-label="查看其他来源">
-        <li v-for="item in visibleEvidence" :key="item.evidence_id">
-          <button type="button" class="text-button" :aria-pressed="currentEvidence?.evidence_id === item.evidence_id"
-            @click="previewId = item.evidence_id">{{ item.file_name }} · {{ item.locator }}</button>
-        </li>
-      </ul>
-      <div v-if="correcting" ref="editor" class="dd-form dd-field-correction">
-        <label for="dd-value">{{ saved ? '更正值' : '填写值' }}</label>
-        <textarea id="dd-value" name="field_value" :value="edit.value" rows="2" :disabled="disabled"
-          maxlength="5000" @input="changeValue(($event.target as HTMLTextAreaElement).value)" />
-        <fieldset v-if="visibleEvidence.length || outOfDateEvidence"><legend>引用证据</legend>
-          <p v-if="outOfDateEvidence" class="muted small">原选证据已变化，请重新选择。</p>
-          <button v-if="outOfDateEvidence" class="text-button" type="button" :disabled="disabled"
-            @click="change({ evidence_ids: [] })">改为手工填写</button>
-          <div v-for="item in visibleEvidence" :key="item.evidence_id" class="dd-evidence-line">
-            <AppCheckbox name="evidence" :disabled="disabled || item.mixed_subjects || item.value !== edit.value.trim()"
-              :model-value="edit.evidence_ids.includes(item.evidence_id)"
-              @update:model-value="selectEvidence(item.evidence_id, $event === true)">{{ item.file_name }} · {{ item.locator }}</AppCheckbox>
-            <button type="button" class="text-button" :aria-label="'查看证据：' + item.file_name + ' · ' + item.locator"
-              :aria-pressed="currentEvidence?.evidence_id === item.evidence_id" @click="previewEvidence(item.evidence_id)">查看证据</button>
-          </div>
-        </fieldset>
-        <p v-if="!edit.evidence_ids.length" class="muted small">没有引用证据的值将以「手工填写」写入草稿。</p>
-        <div v-if="saved" class="dd-actions dd-field-actions">
-          <button class="button" type="button" @click="closeCorrection">收起更正</button>
-        </div>
+      <div class="dd-bank-directory">
+        <DraftBlocks :blocks="[{ parts: record.layout.cover[21]! }]" :form="form" />
+        <button v-for="(parts, i) in record.layout.cover.slice(23, 32)" :key="i" @click="jump(i)">
+          {{ '一二三四五六七八九'[i] }}、{{ parts[0] && 'text' in parts[0] ? parts[0].text : '' }}
+        </button>
+        <DraftBlocks :blocks="record.layout.cover.slice(35, 45).filter(parts => parts.length).map(parts => ({ parts }))" :form="form" />
       </div>
-      <div v-else class="dd-card-title dd-field-actions">
-        <p v-if="canConfirm && !props.edit" class="muted small">引用证据与草稿值一致，可随整案保存。</p>
-        <button class="button" type="button" :disabled="disabled" @click="startCorrection">{{ props.edit ? '继续更正' : '更正字段' }}</button>
+      <div ref="body" class="dd-bank-scroll">
+        <DraftBlocks :blocks="[{ table: record.layout.table }]" :form="form" />
       </div>
-    </template>
+    </article>
+    <div class="dd-actions"><button class="button button-primary" @click="emit('next')">前往报告下载 →</button></div>
   </section>
 </template>

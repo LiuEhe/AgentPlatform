@@ -3,9 +3,9 @@ import { nextTick, reactive, ref } from 'vue'
 import { ArrowRight, CircleAlert, FileText, Plus, X } from '@lucide/vue'
 import { loans, materialAccept, materialError, materialLimits, type Intake } from './types'
 const props = defineProps<{ initial?: Intake; disabled: boolean; save: (intake: Intake, files: File[]) => Promise<boolean> }>()
-const emit = defineEmits<{ saved: []; cancel: [] }>()
+const emit = defineEmits<{ saved: [] }>()
 const form = ref<HTMLFormElement>()
-const intake = reactive<Intake>({ company_name: props.initial?.company_name ?? '', amount_wan: props.initial?.amount_wan ?? '', loan_type: props.initial ? loans[0] : '' })
+const intake = reactive<Intake>({ company_name: props.initial?.company_name ?? '', amount_wan: props.initial?.amount_wan ?? '', loan_type: loans[0], customer_manager: props.initial?.customer_manager ?? '' })
 const errors = ref<Partial<Intake>>({})
 const picker = ref<HTMLInputElement>()
 const files = ref<File[]>([])
@@ -32,21 +32,22 @@ function pickFiles(event: Event) {
 
 async function submit() {
   if (props.disabled) return
-  const values = { company_name: intake.company_name.trim(), amount_wan: intake.amount_wan.trim(), loan_type: intake.loan_type }
+  const values = { company_name: intake.company_name.trim(), amount_wan: intake.amount_wan.trim(), loan_type: intake.loan_type, customer_manager: intake.customer_manager.trim() }
   const invalid: Partial<Intake> = {}
   if (values.company_name.length < 2 || values.company_name.length > 150) invalid.company_name = '请输入 2 至 150 字的客户名称。'
   if (!/^\d{1,4}(?:\.\d{1,2})?$/.test(values.amount_wan) || Number(values.amount_wan) <= 0 || Number(values.amount_wan) > 1000)
     invalid.amount_wan = '申请金额须大于 0 且不超过 1,000 万元，最多两位小数。'
   if (!values.loan_type) invalid.loan_type = '请选择贷款类型。'
+  if (!values.customer_manager || values.customer_manager.length > 80) invalid.customer_manager = '请输入 1 至 80 字的客户经理姓名。'
   errors.value = invalid
   const first = Object.keys(invalid)[0]
   if (first) { await nextTick(); form.value?.querySelector<HTMLInputElement>('[name="' + first + '"]')?.focus(); return }
-  if (await props.save(values, files.value)) emit('saved')
+  if (await props.save(values, files.value)) { files.value = []; emit('saved') }
 }
 </script>
 <template>
   <form ref="form" class="dd-intake" novalidate @submit.prevent="submit">
-    <div class="dd-intake-layout" :class="{ 'dd-intake-edit': initial }">
+    <div class="dd-intake-layout">
       <section class="dd-card dd-form dd-intake-panel" aria-labelledby="dd-intake-title">
         <h2 id="dd-intake-title">申请方案</h2>
         <div class="dd-intake-fields">
@@ -64,7 +65,7 @@ async function submit() {
               :aria-describedby="errors.amount_wan ? 'dd-amount-error' : undefined" @input="delete errors.amount_wan" />
             <p v-if="errors.amount_wan" id="dd-amount-error" class="field-error"><CircleAlert :size="14" aria-hidden="true" />{{ errors.amount_wan }}</p>
           </div>
-          <fieldset class="dd-intake-field dd-intake-wide" :disabled="disabled" :aria-describedby="errors.loan_type ? 'dd-loan-error' : undefined">
+          <fieldset class="dd-intake-field" :disabled="disabled" :aria-describedby="errors.loan_type ? 'dd-loan-error' : undefined">
             <legend>贷款类型 <span aria-hidden="true">*</span></legend>
             <div class="dd-loan-options">
               <label v-for="loan in loans" :key="loan">
@@ -75,9 +76,16 @@ async function submit() {
             </div>
             <p v-if="errors.loan_type" id="dd-loan-error" class="field-error"><CircleAlert :size="14" aria-hidden="true" />{{ errors.loan_type }}</p>
           </fieldset>
+          <div class="dd-intake-field">
+            <label for="dd-manager">客户经理 <span aria-hidden="true">*</span></label>
+            <input id="dd-manager" v-model="intake.customer_manager" name="customer_manager" placeholder="输入客户经理姓名"
+              :disabled="disabled" aria-required="true" :aria-invalid="!!errors.customer_manager"
+              :aria-describedby="errors.customer_manager ? 'dd-manager-error' : undefined" @input="delete errors.customer_manager" />
+            <p v-if="errors.customer_manager" id="dd-manager-error" class="field-error">{{ errors.customer_manager }}</p>
+          </div>
         </div>
       </section>
-      <section v-if="!initial" class="dd-card dd-intake-panel" aria-labelledby="dd-intake-files">
+      <section class="dd-card dd-intake-panel" aria-labelledby="dd-intake-files">
         <h2 id="dd-intake-files">调查材料</h2>
         <p id="dd-intake-formats" class="small muted">{{ materialLimits }} 可在建档后补传。</p>
         <ul v-if="files.length" class="dd-intake-files">
@@ -96,9 +104,8 @@ async function submit() {
       </section>
     </div>
     <div class="dd-intake-actions">
-      <p v-if="!initial && files.length" class="muted small" role="status">已选择 {{ files.length }} 份材料，下一步上传</p>
-      <button v-if="initial" class="button" type="button" :disabled="disabled" @click="emit('cancel')">取消</button>
-      <button class="button button-primary" type="submit" :disabled="disabled">{{ initial ? '保存更正' : '下一步' }}<ArrowRight :size="17" aria-hidden="true" /></button>
+      <p v-if="files.length" class="muted small" role="status">已选择 {{ files.length }} 份材料，下一步上传</p>
+      <button class="button button-primary" type="submit" :disabled="disabled">{{ initial ? '保存并继续' : '下一步' }}<ArrowRight :size="17" aria-hidden="true" /></button>
     </div>
   </form>
 </template>

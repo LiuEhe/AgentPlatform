@@ -1,6 +1,6 @@
 import { apiRequest } from '../../../shared/http/client'
 import type { RunView } from '../conversation-assistant/types'
-import type { AnalysisEdit, Detail, DetailKind, CaseView, FieldEdit, Intake, Material, Preview, Report, ReportKind, Variant } from './types'
+import type { Changes, CaseView, Intake, Material, Preview } from './types'
 
 const root = '/api/v1/due-diligence/cases'
 const item = (id: string) => root + '/' + encodeURIComponent(id)
@@ -26,16 +26,13 @@ export const updateMaterial = (c: CaseView, id: string, update: { included: bool
   json<Material>(material(c.id, id), 'PATCH', { revision: c.revision, ...update }, signal)
 export const previewMaterial = (id: string, mid: string, signal: AbortSignal) => apiRequest<Preview>(material(id, mid) + '/preview', { signal })
 export const original = (id: string, mid: string, signal: AbortSignal) => apiRequest<Blob>(material(id, mid) + '/original', { signal }, 'blob')
-export type Action = 'recognize' | 'retry' | 'reassess'
+export type Action = 'recognize' | 'retry' | 'analyze'
 export const runCase = (c: CaseView, action: Action, material_ids: string[], client_request_id: string, signal: AbortSignal, model_id?: string) =>
   json<RunView>(item(c.id) + '/runs', 'POST', { revision: c.revision, action, client_request_id, model_id, ...(action === 'retry' ? { material_ids } : {}) }, signal)
-export const reviewCase = (c: CaseView, fields: FieldEdit[], signal: AbortSignal) =>
-  json<CaseView>(item(c.id) + '/review', 'PATCH', { revision: c.revision, fields }, signal)
-export const editAnalysis = (c: CaseView, change: AnalysisEdit, signal: AbortSignal) =>
-  json<CaseView>(item(c.id) + '/analysis', 'PATCH', { revision: c.revision, ...change }, signal)
-export const details = (c: CaseView, kind: DetailKind, offset: number, signal: AbortSignal) =>
-  apiRequest<{ items: Detail[]; more: boolean; revision: number }>(item(c.id) + '/details/' + kind + '?' + new URLSearchParams({ revision: String(c.revision), offset: String(offset) }), { signal })
-export const confirmReport = (c: CaseView, kind: ReportKind, client_request_id: string, signal: AbortSignal) =>
-  json<Report>(item(c.id) + '/reports', 'POST', { revision: c.revision, client_request_id, kind, reviewed: true }, signal)
-export const downloadReport = (id: string, version: number, variant: Variant, signal: AbortSignal) =>
-  apiRequest<Blob>(item(id) + '/reports/' + version + '/' + variant, { signal }, 'blob')
+export const saveDraft = (c: CaseView, changes: Changes, signal: AbortSignal) =>
+  json<Omit<CaseView, 'layout'>>(item(c.id) + '/draft', 'PATCH', { revision: c.revision, changes }, signal)
+export const downloadReport = (c: CaseView, signal: AbortSignal) =>
+  apiRequest<Blob>(item(c.id) + '/reports', {
+    method: 'POST', signal, headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ revision: c.revision, client_request_id: crypto.randomUUID() }),
+  }, 'blob')

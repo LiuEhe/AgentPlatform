@@ -43,7 +43,6 @@
 .dd-form legend { margin-bottom: 5px; }
 .dd-form input:not([type=radio]):not([type=checkbox]), .dd-card textarea, .dd-picker-label input { border: 1px solid var(--border); padding: 8px 10px; border-radius: 6px; background: var(--canvas); color: var(--ink); min-width: 0; }
 .dd-intake-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(240px, 30%); align-items: start; gap: 16px; }
-.dd-intake-edit { grid-template-columns: minmax(0, 1fr); }
 .dd-intake-panel { padding: 20px; border-radius: 12px; gap: 10px; }
 .dd-intake-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 16px; }
 .dd-intake-field { display: grid; align-content: start; gap: 5px; min-width: 0; font-size: 13px; }
@@ -53,7 +52,6 @@
 .dd-intake-field > input[aria-invalid='true'], .dd-loan-options input[aria-invalid='true'] + span { border-color: var(--error); background: var(--error-soft); }
 .dd-intake-field .field-error, .dd-intake-errors { margin: 0; overflow-wrap: anywhere; }
 .dd-intake-field .field-error svg { margin-inline-end: 5px; }
-.dd-intake-wide { grid-column: 1 / -1; }
 .dd-loan-options { display: flex; flex-wrap: wrap; gap: 6px; }
 .dd-loan-options label { position: relative; }
 .dd-loan-options span { display: grid; place-items: center; min-height: 44px; padding: 6px 10px; border: 1px solid var(--border); border-radius: 7px; background: var(--canvas); color: var(--ink); cursor: pointer; }
@@ -79,43 +77,13 @@
 .dd-material-tools .button { white-space: normal; padding-inline: 10px; }
 .dd-material-tools .icon-button { border: 1px solid var(--border); }
 .dd-material-detail { grid-column: 1 / -1; }
-.dd-page-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 10px; padding-top: 14px; border-top: 1px solid var(--border); }
-.dd-start-action { margin-inline-end: auto; }
-.dd-run-controls { display: flex; align-items: center; gap: 10px; max-width: 100%; }
-.dd-run-controls .button-primary { flex: none; }
-.dd-run-controls .model-picker fieldset { max-width: calc(100vw - 154px); }
-.dd-review-summary { border-inline-start: 3px solid var(--accent); background: var(--surface); }
-.dd-guide-materials { display: grid; gap: 8px; padding: 12px; border-radius: 8px; background: var(--canvas); }
-.dd-report-body { border-top: 1px solid var(--border); padding-block-start: 14px; }
-.dd-review-layout { display: grid; grid-template-columns: minmax(230px, 29%) minmax(0, 1fr); align-items: start; gap: 16px; }
-.dd-review-detail { overflow-anchor: none; }
-.dd-review-detail:only-child { grid-column: 1 / -1; }
-.dd-review-navigation { gap: 16px; }
-.dd-review-group { display: grid; gap: 8px; min-width: 0; }
-.dd-review-group + .dd-review-group { border-top: 1px solid var(--border); padding-top: 12px; }
-.dd-review-group h2 small { margin-inline-start: 4px; font-weight: 400; }
-.dd-review-queue { display: grid; gap: 6px; }
-.dd-review-queue .button { text-align: start; white-space: normal; justify-content: space-between; }
-.dd-review-queue .button > span { min-width: 0; overflow-wrap: anywhere; }
-.dd-review-queue small { color: var(--muted); white-space: nowrap; }
 .dd-material-preview { display: grid; gap: 8px; }
 .dd-image-frame { display: grid; place-items: center; padding: 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--canvas); }
 .dd-read-fields > summary { color: var(--muted); min-height: 32px; padding-block: 5px; }
-.dd-guide, .dd-read-fields dl { display: grid; gap: 8px; margin: 0; }
-.dd-guide div, .dd-read-fields dl { display: grid; grid-template-columns: minmax(95px, 24%) minmax(0, 1fr); gap: 8px; padding-block: 6px; border-bottom: 1px solid var(--border); }
-.dd-guide dt, .dd-read-fields dt { font-weight: 600; }
-.dd-guide dd, .dd-read-fields dd { margin: 0; }
-.dd-field-inspection { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 14px; align-items: stretch; }
-.dd-field-inspection h3 { margin: 0; font-size: 14px; }
-.dd-draft-value { display: grid; align-content: start; gap: 6px; padding: 12px; }
-.dd-draft-value .dd-text { font-weight: 600; font-size: 19px; }
-.dd-current-evidence { display: grid; gap: 6px; padding: 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--canvas); }
-.dd-evidence-sources { list-style: none; display: flex; flex-wrap: wrap; gap: 4px 8px; padding: 0; margin: 0; }
-.dd-evidence-sources .text-button { min-height: 35px; max-width: 100%; white-space: normal; text-align: start; }
-.dd-field-correction, .dd-field-actions { padding-block-start: 12px; border-top: 1px solid var(--border); }
-.dd-field-actions > .dd-actions { margin-inline-start: auto; }
-.dd-field-correction .dd-field-actions { justify-content: end; }
-.dd-field-correction textarea[aria-invalid='true'] { border-color: var(--error); background: var(--error-soft); }
+.dd-read-fields dl { display: grid; gap: 8px; margin: 0; }
+.dd-read-fields dl { display: grid; grid-template-columns: minmax(95px, 24%) minmax(0, 1fr); gap: 8px; padding-block: 6px; border-bottom: 1px solid var(--border); }
+.dd-read-fields dt { font-weight: 600; }
+.dd-read-fields dd { margin: 0; }
 .dd-dialog { width: min(540px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); padding: 0; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); color: var(--ink); }
 .dd-dialog-wide { width: min(780px, calc(100vw - 24px)); }
 .dd-dialog.dd-category-dialog { width: min(1080px, calc(100vw - 24px)); }
@@ -134,23 +102,9 @@
 .dd-category-options .button:disabled { color: var(--muted); border-color: var(--disabled); background: var(--disabled); }
 .dd-original-image { display: block; max-height: 65dvh; max-width: 100%; margin-inline: auto; object-fit: contain; }
 .dd-mobile { display: none; }
-@media (min-width: 921px) {
-  .dd-review-open { container-type: size; padding-block: 12px; }
-  .dd-review-detail:not(:only-child) {
-    position: sticky;
-    inset-block-start: 0;
-    max-block-size: 100cqh;
-    overflow-y: auto;
-  }
-  .dd-review-detail > .dd-card { padding: 16px; gap: 10px; }
-  .dd-field-correction { gap: 6px; padding-block-start: 8px; }
-  .dd-field-correction .dd-field-actions { padding-block-start: 8px; }
-  .dd-evidence-line { padding-block: 2px; }
-}
 @media (max-width: 920px) {
-  .dd-intake-layout, .dd-review-layout { grid-template-columns: minmax(0, 1fr); }
+  .dd-intake-layout { grid-template-columns: minmax(0, 1fr); }
   .dd-intake-panel { padding: 16px; }
-  .dd-review-navigation { max-height: min(43dvh, 350px); overflow-y: auto; }
 }
 @media (max-width: 900px) {
   .dd-workspace { grid-template-columns: 180px minmax(0,1fr); }
@@ -168,8 +122,87 @@
   .dd-workspace .conversation-header { padding: 0 12px; }
 }
 @media (max-width: 560px) {
-  .dd-intake-fields, .dd-material-row, .dd-field-inspection { grid-template-columns: minmax(0, 1fr); }
+  .dd-intake-fields, .dd-material-row { grid-template-columns: minmax(0, 1fr); }
   .dd-intake-actions { justify-content: flex-start; }
   .dd-intake-actions > p { width: 100%; }
   .dd-category-options { grid-template-columns: repeat(auto-fill, minmax(min(100%, 105px), 1fr)); }
 }
+
+
+.dd-field-source {
+  position: sticky; top: 0; z-index: 2; margin: 0 auto; width: min(100%, 1120px);
+  display: flex; gap: 14px; flex-wrap: wrap; align-items: center; font-size: 13px;
+  padding: 9px 16px; border: 1px solid var(--border); border-radius: 9px;
+  background: var(--surface); color: var(--muted); overflow-wrap: anywhere;
+}
+.dd-field-source details[open] { flex-basis: 100%; max-height: 25dvh; overflow: auto; }
+.dd-field-source summary, .dd-stack summary { cursor: pointer; }
+.dd-bank {
+  background: var(--surface); color: var(--ink); border: 1px solid var(--border);
+  border-radius: 12px; padding: clamp(12px, 3vw, 44px); width: min(100%, 1120px);
+  margin-inline: auto; font: 16px/1.65 var(--serif); min-width: 0;
+}
+.dd-bank-cover, .dd-bank-directory { margin-inline: auto; max-width: 740px; }
+.dd-bank-cover { font-size: clamp(16px, 1.3vw, 19px); padding-block: 8px 54px; }
+.dd-bank-cover h2 { margin: 0; text-align: center; font: 650 clamp(23px, 2.45vw, 35px)/1.5 var(--serif); letter-spacing: .05em; }
+.dd-bank-note { text-align: center; color: var(--muted); font-size: .9em; margin: 12px 0 42px; }
+.dd-bank-cover > .dd-bank-line { margin-top: 14px; }
+.dd-bank-cover > .dd-bank-line:nth-last-child(2) { margin-top: 72px; }
+.dd-bank-cover > .dd-bank-line:last-child { max-width: 300px; margin: 32px auto 0; }
+.dd-bank-line { display: flex; align-items: center; flex-wrap: wrap; gap: 2px; overflow-wrap: anywhere; }
+.dd-bank-line span { white-space: pre-wrap; }
+.dd-bank-line textarea {
+  resize: vertical; field-sizing: content; flex: 1 1 min(4em, 100%); min-width: 0; width: 100%;
+  min-height: 1.85em; padding: 0 4px; font: inherit; line-height: 1.6;
+  border: 0; border-bottom: 1px solid color-mix(in srgb, var(--muted) 60%, transparent);
+  color: var(--ink); background: transparent; border-radius: 0;
+}
+.dd-bank-line textarea.dd-manual { border-bottom-color: var(--accent); }
+.dd-bank-line textarea:hover, .dd-bank-line textarea:focus { background: var(--accent-soft); }
+.dd-bank-line input[type=checkbox] { width: 16px; height: 16px; margin: 0 3px; align-self: center; accent-color: var(--accent); }
+.dd-bank-note .dd-bank-line, .dd-bank-table .dd-bank-line { justify-content: center; }
+.dd-bank-directory { border-top: 1px solid var(--border); padding-block: 42px 8px; }
+.dd-bank-directory > .dd-bank-line:first-child { font-weight: 700; font-size: 1.3em; margin-bottom: 12px; }
+.dd-bank-directory button { display: block; text-align: left; color: inherit; padding: 6px 0; font: inherit; background: transparent; border: none; cursor: pointer; }
+.dd-bank-directory button:hover { color: var(--accent-ink); text-decoration: underline; }
+.dd-bank-directory button:last-of-type { margin-bottom: 42px; }
+.dd-bank-directory .dd-bank-line + .dd-bank-line { justify-content: end; margin-top: 32px; }
+.dd-bank-scroll { overflow-x: auto; margin-inline: auto; }
+.dd-bank-scroll > table { min-width: 952px; }
+.dd-bank-table { border-collapse: collapse; width: 100%; table-layout: fixed; font-size: 15px; line-height: 1.5; }
+.dd-bank-table tr { scroll-margin-top: 80px; }
+.dd-bank-table td { padding: 6px 5px; border: 1px solid var(--muted); overflow-wrap: anywhere; }
+.dd-bank-table td:has(> table) { padding: 0; }
+.dd-bank-table td:only-child > .dd-bank-line:has(> span:only-child) { justify-content: start; font-weight: 650; }
+.dd-bank-table .dd-bank-line:has(> textarea:only-child) textarea { border-bottom: 1px solid var(--border); }
+.dd-bank-table td:only-child > .dd-bank-line > textarea:only-child { min-height: 4.8em; }
+.dd-photo { display: grid; justify-items: center; gap: 10px; padding: 40px; }
+.dd-photo img { max-width: 100%; max-height: 360px; }
+@media (max-width: 560px) {
+  .dd-progress-header .step-number { display: none; }
+  .dd-progress-header li { justify-content: center; }
+  .dd-bank-cover .dd-bank-line { row-gap: 8px; }
+  .dd-bank-cover .dd-bank-line:has([aria-label="授信额度"]) { display: grid; grid-template-columns: auto auto minmax(68px, 1fr) auto; }
+  .dd-bank-cover .dd-bank-line:has([aria-label="授信额度"]) span:first-child { grid-column: span 2; }
+  .dd-bank-cover .dd-bank-line [aria-label="授信额度"] { grid-column: 3 / -1; }
+  .dd-bank-cover .dd-bank-line:has([aria-label="授信额度"]) span:nth-child(3) { display: none; }
+  .dd-bank-cover .dd-bank-line:has([aria-label="授信额度"]) span:last-child { font-size: 0; }
+  .dd-bank-cover .dd-bank-line:has([aria-label="授信额度"]) span:last-child::before { content: '万元'; font-size: 16px; white-space: nowrap; }
+  .dd-bank-cover .dd-bank-line:has([aria-label="主办调查人"]) { display: grid; grid-template-columns: 1fr 1fr; }
+  .dd-bank-cover .dd-bank-line span { white-space: normal; }
+  .dd-field-source { gap: 5px; }
+}
+
+
+@supports (field-sizing: content) {
+  .dd-bank-line textarea { resize: none; }
+}
+.dd-bank-scroll > table > tbody > tr > td:has(> .dd-bank-line > textarea:only-child) { vertical-align: middle; }
+.dd-bank-cover .dd-bank-line:has([aria-label="授信额度"]) textarea:first-of-type { flex-basis: 7em; }
+.dd-bank-scroll > table table td { text-align: center; }
+.dd-bank-scroll > table table textarea { text-align: right; }
+
+
+.dd-save-error { position: sticky; top: 0; z-index: 4; }
+.dd-stack details.dd-notice { display: block; }
+.dd-stack details.dd-notice p { margin-block: 8px; }

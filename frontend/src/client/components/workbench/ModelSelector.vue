@@ -3,7 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { ChevronDown } from '@lucide/vue'
 import { getModelDirectory, type ModelDirectory } from '../../api/models'
 
-const props = defineProps<{ modelValue?: string; review?: boolean; disabled?: boolean }>()
+const props = defineProps<{ modelValue?: string; review?: boolean; disabled?: boolean; placement?: 'top-end' | 'bottom-start' }>()
 const emit = defineEmits<{ 'update:modelValue': [value: string] }>()
 const directory = ref<ModelDirectory>()
 const loading = ref(false)
@@ -50,7 +50,7 @@ onBeforeUnmount(() => request?.abort())
 <template>
   <details v-if="models.length && !disabled" ref="picker" class="model-picker" @focusout="onBlur" @keydown.esc.stop.prevent="close(true)">
     <summary class="button" :aria-label="`执行模型：${label}`"><span>{{ label }}</span><ChevronDown :size="15" aria-hidden="true" /></summary>
-    <fieldset><legend class="visually-hidden">执行模型</legend>
+    <fieldset :data-placement="placement ?? 'top-end'"><legend class="visually-hidden">执行模型</legend>
       <button v-for="model in models" :key="model.id" type="button" :aria-pressed="model.id === modelValue" @click="choose(model.id)">{{ model.label }}</button>
     </fieldset>
   </details>
@@ -67,7 +67,9 @@ onBeforeUnmount(() => request?.abort())
 .model-picker summary::marker { content: ''; }
 .model-picker summary::-webkit-details-marker { display: none; }
 .model-picker summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
-.model-picker fieldset { position: absolute; z-index: 2; bottom: calc(100% + 6px); inset-inline-end: 0; width: min(240px, 76vw); max-height: 200px; overflow: auto; margin: 0; padding: 4px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
+.model-picker fieldset { position: absolute; z-index: 2; width: min(240px, 76vw); max-height: 200px; overflow: auto; margin: 0; padding: 4px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
+.model-picker fieldset[data-placement='top-end'] { bottom: calc(100% + 6px); inset-inline-end: 0; }
+.model-picker fieldset[data-placement='bottom-start'] { top: calc(100% + 6px); inset-inline-start: 0; z-index: 5; min-inline-size: 100%; width: min(240px, 60vw); }
 .model-picker fieldset button { display: block; width: 100%; min-height: 36px; padding: 7px 9px; border-radius: 5px; text-align: left; overflow-wrap: anywhere; }
 .model-picker fieldset button:hover { background: var(--sidebar); }
 .model-picker fieldset button[aria-pressed='true'] { color: var(--accent-ink); background: var(--accent-soft); }
