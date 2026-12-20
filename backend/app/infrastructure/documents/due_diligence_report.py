@@ -1,52 +1,55 @@
-"""Render the two bank Word forms from one confirmed, local case snapshot."""
+"""One pinned Word form. The editable layout and export traverse the same slots."""
 
 import json
 import re
 from bisect import bisect_right
-from collections import defaultdict
-from dataclasses import dataclass
+from functools import lru_cache
 from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
-from zipfile import BadZipFile
 
 from docx import Document
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
-from docx.parts.hdrftr import FooterPart, HeaderPart
-from docx.shared import Pt
+from docx.shared import Inches
+from docx.table import Table
 from docx.text.paragraph import Paragraph
-from lxml.etree import XMLSyntaxError
+from PIL import Image, ImageOps
 
 from app.schemas.due_diligence import LOAN_TYPE
 
 _ASSETS = json.loads(Path(__file__).with_name("due_diligence_template_manifest.json").read_bytes())
-REFERENCE_COMMIT = _ASSETS["commit"]
 CONTRACT_SHA256 = _ASSETS["installed_contract_sha256"]
-TEMPLATE_CODES = ("template1", "template2", "template3")
 TOKEN = re.compile(r"\{\{([^{}]+)\}\}")
-TEMPLATE_LOAN_TITLE = re.compile(r"普惠小微流动资金类?贷款(?=调查报告)")
-CASE_BINDINGS = {
-    "授信单位": "company_name",
-    "申请人名称": "company_name",
-    "授信额度": "amount_wan",
-    "申请授信额度": "amount_wan",
-    "申请产品": "loan_type",
+PHOTOS = ("生产环境照片", "仓储环境照片", "厂区概览照片")
+# Fixed labels without upstream tokens. Row and column numbers refer to physical cells.
+EXTRA = {
+    (9, 3): ["{{is_核心主业}}核心主业在经营范围内"],
+    (47, 2): [
+        "{{is_已提供报表}}已提供报表（{{is_近三年}}近三年　{{is_近三月}}近三月）　"
+        "{{is_已提供银行流水}}已提供银行流水（近 12 个月）",
+        "是否审计：{{is_未审计}}未审计　{{is_已审计}}已审计，审计意见　{{审计意见}}",
+    ],
+    (48, 2): ["{{is_无财务报表}}无财务报表，原因　{{无财务报表原因}}"],
+    (73, 2): ["{{流水时间}}"],
+    (73, 4): ["{{流量}}"],
+    (73, 5): ["其他核实方式　{{其他核实方式}}"],
+    (74, 2): ["{{收入走公司账户比例}}"],
+    (74, 4): ["{{我行账户结算比例}}"],
+    **{(86 + 2 * i, 1): ["{{" + key + "}}"] for i, key in enumerate(PHOTOS)},
 }
 
 
+def kind(key):
+    if key in PHOTOS:
+        return "photo"
+    if key.startswith("is_") or key in {"自有", "租赁"}:
+        return "check"
+    return "text"
+
+
 class TemplateError(ValueError):
-    """Pinned assets are unavailable or do not satisfy their mapping contract."""
-
-
-@dataclass(frozen=True)
-class ReportDocuments:
-    business: bytes
-    provenance: bytes
-    evidence: bytes
-    template_sha256: str | None = None
-    mapping_sha256: str | None = None
-    contract_sha256: str | None = None
+    pass
 
 
 def _verified(path: Path, digest: str) -> bytes:
@@ -57,13 +60,6 @@ def _verified(path: Path, digest: str) -> bytes:
     if sha256(content).hexdigest() != digest:
         raise TemplateError("银行模板资产校验失败")
     return content
-
-
-def _parts(doc):
-    yield doc.part
-    yield from (
-        part for part in doc.part.package.parts if isinstance(part, (HeaderPart, FooterPart))
-    )
 
 
 def _set_text(node, value):
@@ -81,26 +77,6 @@ def _set_text(node, value):
         br.addnext(previous)
 
 
-def _reference(paragraph, number):
-    link = OxmlElement("w:hyperlink")
-    link.set(qn("w:anchor"), f"DD_Source_{number}")
-    run = paragraph.add_run(f"[{number}]")
-    run.font.superscript = True
-    run.underline = True
-    link.append(run._r)
-    paragraph._p.append(link)
-
-
-def _bookmark(paragraph, number, bookmark_id):
-    start = OxmlElement("w:bookmarkStart")
-    start.set(qn("w:id"), str(bookmark_id))
-    start.set(qn("w:name"), f"DD_Source_{number}")
-    end = OxmlElement("w:bookmarkEnd")
-    end.set(qn("w:id"), str(bookmark_id))
-    paragraph._p.insert_element_before(start, "w:r")
-    paragraph._p.append(end)
-
-
 def _replace_range(runs, ends, match, value):
     start = bisect_right(ends, match.start())
     end = bisect_right(ends, match.end() - 1)
@@ -115,238 +91,139 @@ def _replace_range(runs, ends, match, value):
         runs[end] = remaining
 
 
-def _normalize_template_titles(doc):
-    for part in _parts(doc):
-        for paragraph in part.element.xpath(".//w:p"):
-            nodes = paragraph.xpath(".//w:t")
-            runs = [node.text or "" for node in nodes]
-            matches = list(TEMPLATE_LOAN_TITLE.finditer("".join(runs)))
-            if not matches:
-                continue
-            ends = []
-            offset = 0
-            for run in runs:
-                offset += len(run)
-                ends.append(offset)
-            for match in reversed(matches):
-                _replace_range(runs, ends, match, LOAN_TYPE)
-            for node, value in zip(nodes, runs, strict=True):
-                if (node.text or "") != value:
-                    _set_text(node, value)
-
-
-def _fill(doc, mapping, positions, fields, numbers):
-    key_for = {token: key for key, token in mapping.items()}
-    found = defaultdict(list)
-    if len(key_for) != len(mapping) or set(mapping) != set(positions):
-        raise TemplateError("银行模板的字段映射不完整")
-    for part in _parts(doc):
-        for paragraph in part.element.xpath(".//w:p"):
-            nodes = paragraph.xpath(".//w:t")
-            original = [node.text or "" for node in nodes]
-            text = "".join(original)
-            matches = list(TOKEN.finditer(text))
-            literal = TOKEN.sub("", text)
-            if "{{" in literal or "}}" in literal:
-                raise TemplateError("银行模板含残缺占位符")
-            if not matches:
-                continue
-            ends = []
-            offset = 0
-            for value in original:
-                offset += len(value)
-                ends.append(offset)
-            updated = original.copy()
-            paragraph_numbers = []
-            location = {
-                "part": str(part.partname)[1:],
-                "xpath": paragraph.getroottree().getpath(paragraph),
-            }
-            for match in matches:
-                key = key_for.get(match[1])
-                if key is None:
-                    raise TemplateError("银行模板含未绑定的占位符")
-                found[key].append(location)
-                if key in numbers and numbers[key] not in paragraph_numbers:
-                    paragraph_numbers.append(numbers[key])
-            # Replacing from the end preserves the offsets of earlier tokens in the same run.
-            for match in reversed(matches):
-                field = fields.get(key_for[match[1]])
-                _replace_range(updated, ends, match, str(field["value"]) if field else "")
-            for node, before, after in zip(nodes, original, updated, strict=True):
-                if before != after:
-                    _set_text(node, after)
-            for number in paragraph_numbers:
-                _reference(Paragraph(paragraph, part), number)
-    if dict(found) != positions:
-        raise TemplateError("银行模板中占位符的数量或位置与契约不符")
-
-
-def _heading(doc, text, size):
-    paragraph = doc.add_paragraph()
-    paragraph.paragraph_format.keep_with_next = True
-    run = paragraph.add_run(text)
-    run.bold = True
-    run.font.size = Pt(size)
-
-
-def _clear_template3_examples(doc):
-    # Literal examples in the pinned original have no field mapping or customer evidence.
-    for row, cell, paragraph, sample in (
-        (47, 2, 2, "XX"),
-        (48, 2, 1, "XXX"),
-        (73, 2, 1, "2020、12-2021、6"),
-        (73, 4, 1, "2300万元"),
-        (74, 2, 1, "60%"),
-    ):
-        location = f"./w:body/w:tbl/w:tr[{row}]/w:tc[{cell}]/w:p[{paragraph}]"
-        nodes = doc.element.xpath(f"{location}//w:t[normalize-space(.)='{sample}']")
-        if len(nodes) != 1:
-            raise TemplateError("银行模板内置样例的位置与版本不符")
-        nodes[0].text = nodes[0].text.replace(sample, "")
-
-
-def _add_appendix(doc, snapshot, fields, numbers):
-    doc.add_page_break()
-    _heading(doc, "证据溯源附录", 16)
-    doc.add_paragraph(f"报告版本 {snapshot['version']}　确认修订 {snapshot['revision']}")
-    bookmark_id = max(
-        (int(x.get(qn("w:id"))) for x in doc.element.xpath(".//w:bookmarkStart")), default=0
+def assets(root: Path):
+    spec = json.loads(_verified(root / "template_contract.json", CONTRACT_SHA256))["templates"][
+        "template3"
+    ]
+    return (
+        _verified(root / "templates/template3.docx", spec["template_sha256"]),
+        _verified(root / "template3.json", spec["mapping_sha256"]),
     )
-    for key, number in numbers.items():
-        field = fields[key]
-        title = doc.add_paragraph(f"[{number}] {key}")
-        _bookmark(title, number, bookmark_id + number)
-        source = {"manual": "人工核验", "local": "本地抽取", "model": "模型候选"}.get(
-            field["source"], field["source"]
-        )
-        if field["source"] == "manual" and not field["evidence_ids"]:
-            source = "手工填写，待补证据"
-        doc.add_paragraph(f"确认来源　{source}")
-        if field["evidence_ids"]:
-            doc.add_paragraph("证据编号　" + "、".join(field["evidence_ids"]))
-    if snapshot["evidence"]:
-        _heading(doc, "原件与定位", 13)
-        for evidence in snapshot["evidence"]:
-            doc.add_paragraph(
-                f"{evidence['evidence_id']}　{evidence['file_name']}　{evidence['locator']}"
-            )
-            if evidence["text"]:
-                doc.add_paragraph(evidence["text"])
-    if snapshot["issues"]:
-        _heading(doc, "核验事项", 13)
-        for issue in snapshot["issues"]:
-            doc.add_paragraph(issue["message"])
 
 
-def _document_bytes(doc):
+def _prepare(data, mapping):
+    doc = Document(BytesIO(data))
+    # The pinned template anchors its logo in the first, otherwise empty paragraph.
+    # Keep the paragraph so the cover fields retain their positions.
+    logo = doc.paragraphs[0]
+    for rel_id in logo._p.xpath(".//a:blip/@r:embed"):
+        doc.part.drop_rel(rel_id)
+    logo.clear()
+    for index, value in [(3, LOAN_TYPE + "调查报告"), (4, "")]:
+        nodes = doc.paragraphs[index]._p.xpath(".//w:t")
+        for i, node in enumerate(nodes):
+            node.text = value if i == 0 else ""
+    lookup = {token: key for key, token in json.loads(mapping).items()}
+    for (r, c), labels in EXTRA.items():
+        cell = doc.tables[0]._tbl.tr_lst[r - 1].tc_lst[c - 1]
+        for i, label in enumerate(labels):
+            p = Paragraph(cell.p_lst[i], doc)
+            p.text = label
+            for key in TOKEN.findall(label):
+                lookup[key] = key
+    return doc, lookup
+
+
+def _parts(p, lookup):
+    result = []
+    for i, value in enumerate(TOKEN.split(p.text.strip())):
+        if not value:
+            continue
+        if i % 2:
+            key = lookup[value]
+            result.append({"key": key, "kind": kind(key)})
+        else:
+            result.append({"text": value})
+    return result
+
+
+def _table(table, lookup):
+    rows = []
+    starts = {}
+    for row in table.rows:
+        cells = []
+        col = row.grid_cols_before
+        for tc in row._tr.tc_lst:
+            span = tc.grid_span
+            if tc.vMerge == "continue":
+                starts[col]["height"] += 1
+            else:
+                children = []
+                for elem in tc.iterchildren():
+                    if elem.tag == qn("w:p"):
+                        parts = _parts(Paragraph(elem, table), lookup)
+                        if parts:
+                            children.append({"parts": parts})
+                    elif elem.tag == qn("w:tbl"):
+                        children.append({"table": _table(Table(elem, table), lookup)})
+                starts[col] = {"width": span, "height": 1, "blocks": children}
+                cells.append(starts[col])
+            col += span
+        rows.append(cells)
+    return {"columns": [c.width or 1 for c in table.columns], "rows": rows}
+
+
+@lru_cache(maxsize=2)
+def layout(data, mapping):
+    doc, lookup = _prepare(data, mapping)
+    slots = {key: kind(key) for key in lookup.values()}
+    if len(lookup) != 318 + sum(len(TOKEN.findall(p)) for v in EXTRA.values() for p in v):
+        raise TemplateError("模板字段数量异常")
+    return {
+        "slots": slots,
+        "cover": [_parts(p, lookup) for p in doc.paragraphs[:45]],
+        "table": _table(doc.tables[0], lookup),
+    }
+
+
+def _picture(p, blob):
+    with Image.open(BytesIO(blob), formats=["JPEG"]) as image:
+        if image.width * image.height > 40_000_000:
+            raise ValueError("图片过大")
+        image.thumbnail((1600, 1600))
+        photo = ImageOps.exif_transpose(image).convert("RGB")
+        stream = BytesIO()
+        photo.save(stream, format="JPEG", quality=88)
+        p.clear()
+        p.paragraph_format.line_spacing = 1.0
+        p.alignment = 1
+        p.add_run().add_picture(stream, width=Inches(min(6.0, 3.6 * photo.width / photo.height)))
+
+
+def render_document(data, mapping, values, images):
+    doc, lookup = _prepare(data, mapping)
+    seen = set()
+    for elem in doc.element.xpath(".//w:p"):
+        nodes = elem.xpath(".//w:t")
+        runs = [n.text or "" for n in nodes]
+        matches = list(TOKEN.finditer("".join(runs)))
+        if not matches:
+            continue
+        ends = []
+        offset = 0
+        for run in runs:
+            offset += len(run)
+            ends.append(offset)
+        p = Paragraph(elem, doc)
+        p.paragraph_format.line_spacing = 1.15
+        for match in reversed(matches):
+            key = lookup[match[1]]
+            if key in seen:
+                raise TemplateError("模板字段重复")
+            seen.add(key)
+            value = values.get(key, "")
+            if kind(key) == "check":
+                value = "☑" if value == "1" else "□"
+            if key in PHOTOS:
+                if value:
+                    _picture(p, images[value])
+                value = ""
+            _replace_range(runs, ends, match, value)
+        for node, value in zip(nodes, runs, strict=True):
+            if node.text != value:
+                _set_text(node, value)
+    if seen != set(lookup.values()):
+        raise TemplateError("模板字段位置不完整")
     stream = BytesIO()
     doc.save(stream)
     return stream.getvalue()
-
-
-def _render_draft(snapshot, fields):
-    numbers = {key: number for number, key in enumerate(fields, 1)}
-
-    def render(provenance):
-        doc = Document()
-        doc.add_heading("授信尽调报告（草稿）", 0)
-        doc.add_heading("申请概况", 1)
-        doc.add_paragraph(f"客户名称　{snapshot['company_name']}")
-        doc.add_paragraph(f"建档申请金额　{snapshot['amount_wan']} 万元")
-        doc.add_paragraph(f"贷款类型　{snapshot['loan_type']}")
-        if fields:
-            doc.add_heading("调查信息", 1)
-            for key, field in fields.items():
-                label = "申请金额" if key == "申请授信额度" else key.removesuffix("_借款人申请")
-                paragraph = doc.add_paragraph()
-                paragraph.add_run(label).bold = True
-                paragraph.add_run(f"　{field['value']}")
-                if field["source"] == "manual" and not field["evidence_ids"]:
-                    paragraph.add_run("（手工填写，待补证据）")
-                if provenance:
-                    _reference(paragraph, numbers[key])
-        if provenance:
-            _add_appendix(doc, snapshot, fields, numbers)
-        return _document_bytes(doc)
-
-    manifest = {**snapshot, "layout": "compact"}
-    return ReportDocuments(
-        business=render(False),
-        provenance=render(True),
-        evidence=json.dumps(manifest, ensure_ascii=False, indent=2).encode("utf-8"),
-    )
-
-
-def render_documents(snapshot: dict, template_root: Path) -> ReportDocuments:
-    fields = dict(snapshot["fields"])
-    evidence_ids = {e["evidence_id"] for e in snapshot["evidence"]}
-    for field in fields.values():
-        if not set(field["evidence_ids"]) <= evidence_ids:
-            raise ValueError("报告字段引用了快照之外的证据")
-    if snapshot["kind"] == "draft":
-        return _render_draft(snapshot, fields)
-    if snapshot["kind"] != "formal":
-        raise ValueError("未知的报告类型")
-    code = snapshot["template_code"]
-    if code not in TEMPLATE_CODES:
-        raise TemplateError("未知的银行模板")
-    contract = json.loads(_verified(template_root / "template_contract.json", CONTRACT_SHA256))
-    entry = contract["templates"][code]
-    template = _verified(template_root / "templates" / f"{code}.docx", entry["template_sha256"])
-    mapping = json.loads(_verified(template_root / f"{code}.json", entry["mapping_sha256"]))
-    for key, case_key in CASE_BINDINGS.items():
-        if case_key == "loan_type":
-            if key in mapping or key in fields:
-                source = fields.get(key, {"source": "已确认建档信息", "evidence_ids": []})
-                fields[key] = {**source, "value": LOAN_TYPE}
-        elif key in mapping and not fields.get(key, {}).get("value"):
-            value = str(snapshot[case_key])
-            if key == "授信额度":
-                value += "万元"
-            fields[key] = {"value": value, "source": "已确认建档信息", "evidence_ids": []}
-    extra = [key for key, field in fields.items() if key not in mapping and field["value"]]
-    ordered = [key for key in mapping if fields.get(key, {}).get("value")] + extra
-    numbers = {key: n for n, key in enumerate(ordered, 1)}
-
-    def render(provenance):
-        try:
-            doc = Document(BytesIO(template))
-        except (ValueError, KeyError, BadZipFile, XMLSyntaxError) as exc:
-            raise TemplateError("银行模板的 DOCX 结构无效") from exc
-        if code == "template3":
-            _clear_template3_examples(doc)
-        _normalize_template_titles(doc)
-        _fill(doc, mapping, entry["positions"], fields, numbers if provenance else {})
-        if extra:
-            doc.add_page_break()
-            _heading(doc, "补充核验字段", 16)
-            for key in extra:
-                paragraph = doc.add_paragraph(f"{key}　{fields[key]['value']}")
-                if provenance:
-                    _reference(paragraph, numbers[key])
-        if provenance:
-            _add_appendix(doc, snapshot, fields, numbers)
-        for part in _parts(doc):
-            for paragraph in part.element.xpath(".//w:p"):
-                text = "".join(node.text or "" for node in paragraph.xpath(".//w:t"))
-                if "{{" in text or "}}" in text:
-                    raise TemplateError("生成报告含残余占位符")
-        return _document_bytes(doc)
-
-    manifest = dict(
-        snapshot,
-        reference_commit=REFERENCE_COMMIT,
-        template_version=contract["version"],
-        template_sha256=entry["template_sha256"],
-        mapping_sha256=entry["mapping_sha256"],
-        contract_sha256=CONTRACT_SHA256,
-    )
-    return ReportDocuments(
-        business=render(False),
-        provenance=render(True),
-        evidence=json.dumps(manifest, ensure_ascii=False, indent=2).encode("utf-8"),
-        template_sha256=entry["template_sha256"],
-        mapping_sha256=entry["mapping_sha256"],
-        contract_sha256=CONTRACT_SHA256,
-    )

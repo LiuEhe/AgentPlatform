@@ -17,6 +17,7 @@ def install(destination: Path, *, source: Path | None = None):
         f"https://raw.githubusercontent.com/{manifest['repository']}/{manifest['commit']}"
         f"/{manifest['source_directory']}"
     )
+
     def load(name):
         if source is not None:
             body = (source / name).read_bytes()
@@ -45,20 +46,16 @@ def install(destination: Path, *, source: Path | None = None):
                 staged.replace(target)
             finally:
                 staged.unlink(missing_ok=True)
-    # Normalize upstream asset identifiers once, before installation.
-    codes = manifest["source_codes"]
 
     def contract_bytes():
         contract = json.loads(load("template_contract.json"))
-        contract["templates"] = {key: contract["templates"][src] for key, src in codes.items()}
+        contract["templates"] = {"template3": contract["templates"]["template3"]}
         return json.dumps(
             contract, ensure_ascii=False, sort_keys=True, separators=(",", ":")
         ).encode()
 
-    for code, original in codes.items():
-        for pattern in ("{}.json", "templates/{}.docx"):
-            name = pattern.format(original)
-            save(pattern.format(code), manifest["files"][name], lambda name=name: load(name))
+    for name in ("template3.json", "templates/template3.docx"):
+        save(name, manifest["files"][name], lambda name=name: load(name))
     save("template_contract.json", manifest["installed_contract_sha256"], contract_bytes)
     print(f"已核验 {len(manifest['files'])} 项银行模板资产，版本 {manifest['version']}")
 
