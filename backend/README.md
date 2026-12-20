@@ -85,7 +85,7 @@ uv run uvicorn app.main:create_app --factory --reload --no-access-log --loop app
 
 支持聊天、粘贴正文和 DOCX、PDF、XLSX、PPTX 附件。明确审核意图且参数齐全才调用制度审核，缺少材料或方式时先追问，转移话题时清除待补任务。父子 Agent 共用运行时，审核图在启动时构建并复用，子审核沿用会话本轮模型。
 
-授信尽调使用专用案件接口 `/api/v1/due-diligence/cases`，依次执行建档、材料识别、企业分析、调查复核及报告确认。案件支持每案 64 件、每件 32 MiB、原件合计 128 MiB。JPG、PDF、DOCX 和 XLSX 均在本机解析。移出材料后保留原件供历史报告追溯，仍计入案件存储上限。重新上传内容相同的已移出文件会复用原件并标记为待识别，上传仍在清单中的相同文件不会重复创建记录。
+授信尽调使用专用案件接口 `/api/v1/due-diligence/cases`，依次执行建档、材料识别、草稿复核和报告下载。案件支持每案 64 件、每件 32 MiB、原件合计 128 MiB。JPG、PDF、DOCX 和 XLSX 均在本机解析。移出材料后保留原件供重新纳入，仍计入案件存储上限。重新上传内容相同的已移出文件会复用原件并标记为待识别，上传仍在清单中的相同文件不会重复创建记录。
 
 单案最多同时调度 10 份材料，每份结束后补入下一份。尽调任务共用 4 个本地解析名额和 2 个模型请求名额。可能需要 OCR 的 PDF 和 JPG 共用其中最多 2 个解析名额，给 Word、Excel 留出空间。文件等待模型时会释放本地解析名额。OCR 在 CPU 上运行，单个 ONNX 会话的算子内线程数最多为 2。取消运行后，已开始的本地解析在退出时释放名额。
 
@@ -93,25 +93,18 @@ uv run uvicorn app.main:create_app --factory --reload --no-access-log --loop app
 
 案件详情的 `materials[].has_recognized_text` 表示材料是否保存了本轮解析的文本块，审稿页用它判断图片识别是否读到了文字。
 
-案件详情提供完整的 `material_types` 和有序的 `selectable_material_types`。手动分类和指定分类上传使用后者，留空时由识别流程自动分类。案件详情按建档的客户名称返回 `credit_lookup` 模拟查询结果，包含账户余额、逾期明细、股东持股比例及实际控制人。样例在本地生成。正式核验继续使用真实征信报告与股权材料，`credit_lookup` 不进入报告快照。
+案件详情提供完整的 `material_types` 和有序的 `selectable_material_types`。手动分类和指定分类上传使用后者，留空时由识别流程自动分类。
 
-识别阶段每处理完一份材料更新运行进度。手动指定分类的材料直接按该类型提取。自动分类失败或类型不明时保留待核对状态，重试时重新分类。建档后即可生成草稿，草稿正文包含建档信息、已经保存的值和已有的分析草稿。主体冲突和缺件仍作为正式报告待办。待核实主体的原件和候选不进入草稿正文。
+- 建档提交 `company_name`、`amount_wan`、`loan_type`、`customer_manager` 和 `client_request_id`。案件详情的 `layout` 与 `draft` 分别提供模板结构和填写状态。
+- `PATCH /{case_id}/draft` 接收 revision 和 changes 键值表。空字符串表示人工清空，null 解除人工覆盖。响应返回更新后的案件数据，沿用原布局和材料分类。修订冲突返回 409。
+- `POST /{case_id}/runs` 的 action 可选 recognize、retry 或 analyze，分别执行整案识别、指定材料重试和仅更新 AI 分析。人工改动后自动复算并使相关旧分析失效。
+- `POST /{case_id}/reports` 接收 revision 和 client_request_id，返回一份完整 DOCX。报告按请求生成，不保存历史副本。缺失位置保留空白。
 
-案件详情和新报告按已保存的字段核验与原件证据计算待办。字段确认后，未采用的 OCR 候选不再计为待核验。引用材料未满足正式要求时，报告保留已核验的字段，并提示需要补齐的依据。
-
-`PATCH /api/v1/due-diligence/cases/{case_id}/review` 在同一修订中批量保存 `fields`。每个字段提交 `field_key`、`value` 和 `evidence_ids`。提交引用时，后端核对字段值与原件证据。空引用的值仅用于草稿，并标为手工填写。案件详情的 `manual_field_keys` 列出尚无提取候选时可以填写的字段。
-
-草稿由当前字段直接生成 Word。正式报告按申请金额（万元）选择模板，(0, 50] 用 `template1`，(50, 200] 用 `template2`，(200, 1000] 用 `template3`。后端目录执行 `uv run python -m scripts.fetch_due_diligence_templates` 下载并校验模板，默认安装到 `data/due-diligence/bank-forms`。已下载上游固定版资产时可加 `--source data/due-diligence/templates` 离线安装。自定义目录用 `--directory` 指定，同时设置 `DUE_DILIGENCE_TEMPLATE_DIR`。草稿、正式报告均可下载业务版、溯源版、证据 JSON 和原件资料包。
+在 backend 目录执行 `uv run python -m scripts.fetch_due_diligence_templates` 安装并校验 template3，默认目录为 `data/due-diligence/bank-forms`。已下载上游固定版资产可加 `--source data/due-diligence/templates`。更换目录需同时配置 `--directory` 与 `DUE_DILIGENCE_TEMPLATE_DIR`。
 
 **识别与模型权限。** 材料接口仅支持指定分类或调整是否纳入。点击「开始识别」后系统自动选择读取方法。模型需支持结构化输出，只有确认允许发送图像且模型支持视觉时才设置 `diligence_vision=true`，默认关闭。手动分类只跳过类型判断，仍会调用模型提取字段。
 
-系统根据文本层、图片占比、表格标题和模型能力选择读取方式。启用视觉时可直接读取图片和部分 PDF 页面，图像仅用于当次请求，不进入案件和追踪。每件 PDF 临时 JPEG 编码总预算 12 MiB，超限页提示复核。视觉转录和 OCR 明细需在调查清单核实原件。包含无法读取行的材料不参与合计。模拟征信不作为业务事实。
-
-**案件分析。** GET 案件详情中的 `analysis` 提供 metrics、monthly、parties、questions、chapters 和 counts。指标包含期间、单位、公式、输入、原件证据编号和不可计算原因。流水推荐使用含交易日期、户名、账号、收入金额、支出金额、余额、对方户名、摘要、流水号的 Excel。开票表推荐发票号码、开票日期、销方名称、购方名称、不含税金额、税额、发票状态。仅对可识别的明细逐行汇总，跨材料差异仅提示核实。流水中首批至多 40 条有摘要的未分类交易可获得模型建议，人工采纳后重新计算。
-
-- `GET /api/v1/due-diligence/cases/{case_id}/details/{kind}` 中 kind 为 transactions 或 invoices，提供 revision、offset 和 limit（默认 50，最多 100）。
-- `PATCH /api/v1/due-diligence/cases/{case_id}/analysis` 提交 revision、kind、key、text。transaction 修改流水分类，question 同时提交 status（待核实、已说明、已补件、已解决），chapter 用 confirmed 确认或撤回。材料变化后重新评估，依据变化令相关分析失效。
-- 模型只提取、分类及撰写附有指标引用的文字。所有汇总、单位转换、周转指标、差额和占比由代码使用 Decimal 计算。风险本身不阻断报告，未解决风险保留在业务版和溯源版。正式版仅使用确认后的分析章节。
+系统根据文本层、图片占比、表格标题和模型能力选择读取方式。启用视觉时可直接读取图片和部分 PDF 页面，图像仅用于当次请求，不进入案件和追踪。每件 PDF 临时 JPEG 编码总预算 12 MiB，超限页提示复核。视觉转录和 OCR 明细需对照原件核实。包含无法读取行的材料不参与合计。所有汇总、单位转换、周转指标、差额和占比由代码使用 Decimal 计算。AI 文字仅允许引用当前指标。
 
 业务评审可查阅[报告模板审核稿](../docs/due-diligence-report-template.md)和[结构化字段目录](../docs/due-diligence-report-template.json)。
 
@@ -305,7 +298,7 @@ uv run python -m scripts.run_langfuse_experiments --dataset tests/fixtures/langf
 | 任务编排 | LangGraph 1.2.12，`langgraph/graph/state.py` 的 StateGraph.add_node 和 add_edge | 将调查分析接到复核节点之后，案件事务统一发布 |
 | 文本和图片消息 | langchain-openai 1.6.6，`langchain_openai/chat_models/base.py` 的 image_url、with_structured_output；Pydantic 2.13.5 的 model_validate | 按能力选择页面，检查原文与引用，视觉结果单独人工核验 |
 | 文档读取 | pypdfium2 5.15.2 的 `_helpers/textpage.py` 与 `_helpers/page.py`，get_text_bounded、render；Pillow 13.0.0 的 thumbnail 与 save；RapidOCR 3.10.0 | 保留原生文本层，扫描页在限时子进程内渲染，直接传送指定页的临时 JPEG 或执行本地 OCR |
-| 表格和报告 | openpyxl 3.1.5 的 load_workbook 与 iter_rows；python-docx 1.2.0 的 iter_inner_content、add_paragraph | 复用现有读取器和固定模板，额外核对明细列、金额、来源及确认状态 |
+| 表格和报告 | openpyxl 3.1.5 的 load_workbook 与 iter_rows；python-docx 1.2.0 的 Document、Table、Paragraph、add_picture | 遍历合并单元格和子表。跨 run 占位符需按 XML 文本范围替换以保留相邻样式，测试核对全部 336 个位置 |
 | 复算与核验 | Python 3.12 的 decimal.Decimal、localcontext 和 datetime.date | 原始口径、配对、去重、逐期指标和证据保留由业务函数处理。模型仅引用编号，无法采用模型输出作为计算的替代值 |
 
 验证范围与业务验收见[质量门禁](../docs/ai-coding/quality-gates.md#授信尽调验收)。
