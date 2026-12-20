@@ -135,7 +135,8 @@ def _create_credit_case(client, name):
     from uuid import uuid4
 
     reply = client.post("/api/v1/due-diligence/cases", json={
-        "company_name": name, "amount_wan": "12.50", "loan_type": "流动资金贷款",
+        "customer_manager": "王经理", "company_name": name,
+        "amount_wan": "12.50", "loan_type": "流动资金贷款",
         "client_request_id": str(uuid4()),
     })
     assert reply.status_code == 201, reply.text
