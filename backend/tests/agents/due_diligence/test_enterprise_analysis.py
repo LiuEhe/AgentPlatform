@@ -8,16 +8,14 @@ import pytest
 
 from app.agents.due_diligence.calculations.financial import financial
 from app.agents.due_diligence.calculations.ledger import ledger
-from app.agents.due_diligence.credit import extract_evidence, field_candidates, reviewed_case_result
+from app.agents.due_diligence.credit import extract_evidence, reviewed_case_result
 from app.agents.due_diligence.extraction.tables import table_evidence
 from app.agents.due_diligence.graph.credit_workflow import recognize
-from app.agents.due_diligence.nodes.analysis import apply_analysis_edit, report_analysis
 from app.agents.due_diligence.nodes.credit_review import _has_date, risk_message
 from app.agents.due_diligence.nodes.narrative import verified_text
-from app.schemas.due_diligence import AnalysisEdit
 
 COMPANY = "合成制造有限公司"
-CASE = dict(company_name=COMPANY, phase="review", template_code="template2", amount_wan="100")
+CASE = dict(company_name=COMPANY, phase="review", amount_wan="100")
 
 
 def doc(kind, content, mid=None):
@@ -135,19 +133,8 @@ def test_reconciliation_reclassify_and_revoke():
     assert m["2025", "营业收入与销项开票不含税金额差额"] == "9830.00"
     assert result["analysis"]["monthly"][0]["income"] == "165.00"
 
-    def change(kind, key, text="", confirmed=False):
-        return apply_analysis_edit(
-            CASE,
-            result,
-            docs,
-            AnalysisEdit(kind=kind, key=key, text=text, confirmed=confirmed, revision=1),
-        )
-
-    result = change("chapter", "营业额交叉检验", "经核实", True)
-    assert "营业额交叉检验" in report_analysis(result, "formal")
-    result = change("transaction", bank["evidence"][1]["id"], "经营回款")
-    assert by_metric(result["analysis"])["2025", "经营回款金额"] == "115.00"
-    assert "营业额交叉检验" not in report_analysis(result, "formal")
+    renewed = reviewed_case_result(CASE, docs, {"overrides": {"营业收入（本期）": "2"}})
+    assert by_metric(renewed["analysis"])["2025", "营业收入"] == "20000.00"
 
 
 def test_incomplete_table_and_transfer_pair():
@@ -162,12 +149,6 @@ def test_incomplete_table_and_transfer_pair():
 
 
 def test_risk_disclosed_in_formal_bank_report():
-    from io import BytesIO
-    from pathlib import Path
-
-    from docx import Document
-
-    from app.infrastructure.documents.due_diligence_report import render_documents
 
     rows = [
         doc("M03", f"名称：{COMPANY}\n统一社会信用代码：91310000MA1234567A"),
@@ -181,21 +162,9 @@ def test_risk_disclosed_in_formal_bank_report():
         doc("M21", f"主体名称：{COMPANY}\n报告日期：2025-01-01\n征信结论：贷款已逾期90天"),
         statement(2025, 200, 30, "z"),
     ]
-    fields = field_candidates(
-        [e for row in rows for e in row["evidence"]], template_code="template2"
-    )
-    saved = {f["field_key"]: {**f, "confirmed": True} for f in fields}
-    result = reviewed_case_result(CASE, rows, {"fields": saved})
-    assert result["formal_ready"] and not any(i["blocking"] for i in result["issues"])
-    saved.update(report_analysis(result, "formal"))
-    assert "尚待调查人核实" in saved["风险分析"]["value"]
-    root = Path(__file__).resolve().parents[3] / "data/due-diligence/bank-forms"
-    if root.exists():
-        out = render_documents(
-            {**CASE, **result, "kind": "formal", "version": 1, "revision": 1, "fields": saved}, root
-        )
-        for binary in (out.business, out.provenance):
-            assert "尚待调查人核实" in "".join(Document(BytesIO(binary)).element.itertext())
+    result = reviewed_case_result(CASE, rows, {})
+    assert "逾期" in result["fields"]["借款人征信情况及不良记录"]["value"]
+    assert not result["narratives"]
 
 
 def test_narrative_cannot_introduce_new_amounts():
@@ -257,12 +226,7 @@ def test_vision_table_requires_human_confirmation_and_scopes_numeric_columns():
     result = reviewed_case_result(CASE, [item], {})
     assert by_metric(result["analysis"])["2025", "营业收入增长率"] == "20.00"
     assert any(i["code"] == "IMAGE_REVIEW_REQUIRED" for i in result["issues"])
-    question = next(q for q in result["analysis"]["questions"] if q["title"] == "图像原件核验")
-    edit = AnalysisEdit(
-        kind="question", key=question["key"], text="已对照原件", status="已解决", revision=1
-    )
-    after = apply_analysis_edit(CASE, result, [item], edit)
-    assert not any(i["code"] == "IMAGE_REVIEW_REQUIRED" for i in after["issues"])
+    assert any(q["title"] == "图像原件核验" for q in result["analysis"]["questions"])
 
 
 def test_real_mixed_pdf_routes_only_scanned_page_as_image(tmp_path):

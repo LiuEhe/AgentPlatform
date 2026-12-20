@@ -10,16 +10,11 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.runtime import Runtime
 
 from app.agents.due_diligence.credit import (
-    assess_case,
     extract_evidence,
-    field_candidates,
-    recognized_evidence,
-    scoped_sources,
-    validate_review_value,
+    reviewed_case_result,
 )
 from app.agents.due_diligence.extraction.routing import read_images
 from app.agents.due_diligence.extraction.tables import table_evidence
-from app.agents.due_diligence.nodes.analysis import analyze
 from app.agents.due_diligence.nodes.narrative import enrich
 from app.agents.due_diligence.nodes.semantic_extraction import extract_material_fields
 from app.nodes.document.parse import DocumentParseError
@@ -88,6 +83,8 @@ async def recognize(state: CreditState, runtime: Runtime[CreditContext]):
                 ) and all(block.get("quality") != "partial" for block in blocks)
                 outcome = "complete" if type_id != "M99" and complete else "review"
                 error = "DUE_DILIGENCE_EXTRACTION_FAILED" if model_failed and not complete else None
+                if error and item.get("status") == "complete":
+                    return {**item, "error": error}
                 return {
                     **item,
                     "status": outcome,
@@ -97,6 +94,8 @@ async def recognize(state: CreditState, runtime: Runtime[CreditContext]):
                     "evidence": evidence,
                 }
             except DocumentParseError as error:
+                if item.get("status") == "complete":
+                    return {**item, "error": error.code}
                 return {
                     **item,
                     "status": "failed",
@@ -124,42 +123,17 @@ async def review(state: CreditState, runtime: Runtime[CreditContext]):
     case, materials, _, _ = state["input"]
     changed = {item["id"]: item for item in state["changed"]}
     current = [changed.get(item["id"], item) for item in materials]
-    evidence = recognized_evidence(current)
-    local = field_candidates(
-        evidence,
-        template_code=case["template_code"],
-        company_name=case["company_name"],
-    )
-    scoped = scoped_sources(evidence, case["company_name"])
-    fields = {item["field_key"]: item for item in local}
-    old = json.loads(case["result"]).get("fields", {})
-    for key, field in old.items():
-        if field.get("source") == "manual" and (
-            not field["evidence_ids"]
-            or (
-                key in fields
-                and validate_review_value(
-                    key,
-                    field["value"],
-                    field["evidence_ids"],
-                    scoped,
-                )
-            )
-        ):
-            fields[key] = field
-    check = assess_case(case, current, fields)
-    return {
-        "result": {"fields": fields, "evidence": evidence, **check},
-        "completed_run_id": runtime.context.run_id,
-    }
+    return {"result": {"current": current}, "completed_run_id": runtime.context.run_id}
 
 
 async def investigate(state: CreditState, runtime: Runtime[CreditContext]):
-    case = state["input"][0]
+    case, _, _, action = state["input"]
     runtime.context.stage("正在复算财务指标和经营明细")
-    result = await asyncio.to_thread(analyze, case, state["result"], json.loads(case["result"]))
-    runtime.context.stage("正在生成调查清单和章节草稿")
-    await enrich(result, runtime.context)
+    result = await asyncio.to_thread(
+        reviewed_case_result, case, state["result"]["current"], json.loads(case["result"])
+    )
+    runtime.context.stage("正在更新分析段落")
+    await enrich(result, runtime.context, analysis_only=action == "analyze")
     return {"result": result}
 
 

@@ -26,7 +26,7 @@ def assessment(materials, confirmed=True):
         row["field_key"]: {**row, "confirmed": confirmed} for row in field_candidates(evidence)
     }
     return assess_case(
-        {"company_name": COMPANY, "amount_wan": Decimal("25"), "template_code": "template1"},
+        {"company_name": COMPANY, "amount_wan": Decimal("25")},
         materials,
         fields,
     )
@@ -60,7 +60,9 @@ def test_recognition_publishes_each_completion_before_the_batch_finishes():
         requested = {"slow", "fast"}
         files = [{"id": key, "type_id": None, "file_name": key} for key in ("slow", "fast")]
         context = SimpleNamespace(
-            resources=SimpleNamespace(parse_diligence=parse), stage=stage, model=None,
+            resources=SimpleNamespace(parse_diligence=parse),
+            stage=stage,
+            model=None,
         )
         state = {"input": ({"company_name": COMPANY}, files, requested, None)}
         running = asyncio.create_task(recognize(state, SimpleNamespace(context=context)))
@@ -72,7 +74,8 @@ def test_recognition_publishes_each_completion_before_the_batch_finishes():
             outcome = await running
         assert stages == ["已处理 0/2 份材料", "已处理 1/2 份材料", "已处理 2/2 份材料"]
         assert [(row["id"], row["status"]) for row in outcome["changed"]] == [
-            ("slow", "review"), ("fast", "failed"),
+            ("slow", "review"),
+            ("fast", "failed"),
         ]
 
     asyncio.run(verify(), loop_factory=asyncio.SelectorEventLoop)
@@ -96,7 +99,9 @@ def test_batch_refills_ten_slots_without_waiting_for_the_slowest_file():
 
         files = [{"id": str(i), "file_name": f"材料{i}", "type_id": "M03"} for i in range(12)]
         context = SimpleNamespace(
-            resources=SimpleNamespace(parse_diligence=parse), stage=lambda _: None, model=None,
+            resources=SimpleNamespace(parse_diligence=parse),
+            stage=lambda _: None,
+            model=None,
         )
         state = {"input": ({}, files, {item["id"] for item in files}, None)}
         running = asyncio.create_task(recognize(state, SimpleNamespace(context=context)))
@@ -137,14 +142,17 @@ def test_cpu_reads_continue_while_shared_model_gate_is_full(monkeypatch):
 
         monkeypatch.setattr(credit_workflow, "extract_material_fields", extract)
         context = SimpleNamespace(
-            resources=SimpleNamespace(parse_diligence=parse), stage=lambda _: None,
-            model=object(), model_slots=asyncio.Semaphore(2),
+            resources=SimpleNamespace(parse_diligence=parse),
+            stage=lambda _: None,
+            model=object(),
+            model_slots=asyncio.Semaphore(2),
         )
 
         def run(prefix):
-            files = [{"id": f"{prefix}{i}", "file_name": "合成件", "type_id": "M03",
-                      "type_manual": True}
-                     for i in range(3)]
+            files = [
+                {"id": f"{prefix}{i}", "file_name": "合成件", "type_id": "M03", "type_manual": True}
+                for i in range(3)
+            ]
             state = {"input": ({}, files, {item["id"] for item in files}, None)}
             return credit_workflow.recognize(state, SimpleNamespace(context=context))
 
@@ -164,12 +172,10 @@ def test_unlinked_identity_does_not_block_a_draft_with_matching_company_evidence
     licence = material("M03", f"营业执照\n名称：{COMPANY}\n统一社会信用代码：91310000MA1234567A")
     identity = material("M05", "居民身份证\n姓名：张合成\n公民身份号码：110101199001010017")
     result = assessment([licence, identity])
-    assert result["draft_ready"] and not result["formal_ready"]
     assert any(
         issue["code"] == "SUBJECT_UNVERIFIED" and issue.get("material_id") == "M05"
         for issue in result["issues"]
     )
-    assert assessment([identity])["draft_ready"]
 
 
 def test_identity_ocr_extracts_inline_name_and_number_without_colons():
@@ -209,7 +215,6 @@ def test_identity_ocr_ignores_unlabelled_numbers_and_invalid_values():
 def test_governance_finance_and_public_risk_required_for_formal_only():
     licence = material("M03", f"营业执照\n名称：{COMPANY}\n统一社会信用代码：91310000MA1234567A")
     partial = assessment([licence])
-    assert partial["draft_ready"] and not partial["formal_ready"]
     assert any("司法" in i["message"] for i in partial["issues"])
     materials = [
         licence,
@@ -228,14 +233,15 @@ def test_governance_finance_and_public_risk_required_for_formal_only():
             f"司法查询回执\n查询主体：{COMPANY}\n查询日期：2025-06-30\n查询范围：全国执行记录\n查询结果：未查询到执行记录",
         ),
     ]
-    assert not assessment(materials, confirmed=False)["formal_ready"]
+    assert assessment(materials, confirmed=False)["issues"]
     complete = assessment(materials)
-    assert complete["formal_ready"], complete["issues"]
+    assert not any(i["blocking"] for i in complete["issues"])
+
     mismatch = assessment([*materials, material("M35", "企业名称：另一测试有限公司")])
-    assert mismatch["draft_ready"] and not mismatch["formal_ready"]
-    assert not assessment(
+    assert any(i["code"] == "SUBJECT_MISMATCH" for i in mismatch["issues"])
+    assert assessment(
         [*materials[:-1], material("M49", f"查询主体：{COMPANY}\n查询结果：暂无数据")]
-    )["formal_ready"]
+    )["issues"]
 
 
 def test_utility_records_and_operating_invoices_support_distinct_checks():
@@ -267,15 +273,20 @@ def test_confirmed_candidate_does_not_leave_its_unused_ocr_source_pending():
     scan = {
         **licence,
         "id": "scan",
-        "evidence": extract_evidence("scan", "M03", [{
-            "locator": "第 1 页 OCR",
-            "text": f"统一社会信用代码：91310000MA1234567B\n名称：{COMPANY}",
-            "quality": "ocr",
-        }]),
+        "evidence": extract_evidence(
+            "scan",
+            "M03",
+            [
+                {
+                    "locator": "第 1 页 OCR",
+                    "text": f"统一社会信用代码：91310000MA1234567B\n名称：{COMPANY}",
+                    "quality": "ocr",
+                }
+            ],
+        ),
     }
     fields = {
-        item["field_key"]: item
-        for item in field_candidates(licence["evidence"] + scan["evidence"])
+        item["field_key"]: item for item in field_candidates(licence["evidence"] + scan["evidence"])
     }
     assert fields[key]["source"] == "conflict"
     case = {"company_name": COMPANY, "amount_wan": Decimal("25")}
@@ -296,10 +307,9 @@ def test_confirmed_field_is_distinct_from_missing_formal_report_support():
     report = material("M21", f"企业征信报告\n主体名称：{COMPANY}\n征信结论：无逾期记录")
     result = assessment([report])
     assert any(issue["code"] == "MISSING_CREDIT" for issue in result["issues"])
-    assert [
-        issue["code"] for issue in result["issues"] if issue.get("field_key") == key
-    ] == ["FIELD_EVIDENCE_INCOMPLETE"]
-    assert not result["formal_ready"]
+    assert [issue["code"] for issue in result["issues"] if issue.get("field_key") == key] == [
+        "FIELD_EVIDENCE_INCOMPLETE"
+    ]
 
 
 def test_financial_identity_conflict_is_period_and_unit_aware():
@@ -324,7 +334,7 @@ def test_workbook_financial_columns_require_time_unit_and_matching_subject():
         {"locator": "利润!A4:C4", "text": "营业收入\t36.00\t29.00"},
     ]
     evidence = extract_evidence("synthetic", "M39", blocks)
-    fields = {f["field_key"]: f for f in field_candidates(evidence, template_code="template2")}
+    fields = {f["field_key"]: f for f in field_candidates(evidence)}
     assert fields["营业收入（本期）"]["value"] == "36.00万元"
     assert fields["营业收入（上期）"]["value"] == "29.00万元"
     assert not validate_review_value(
@@ -342,3 +352,26 @@ def test_financial_evidence_never_crosses_a_sheet_with_the_same_row_number():
         {"locator": "表二!A3:B3", "text": "营业收入\t10"},
     ]
     assert not field_candidates(extract_evidence("synthetic", "M39", blocks))
+
+
+def test_financial_sheet_matches_printed_income_statement_labels():
+    from app.agents.due_diligence.credit import extract_evidence, field_candidates
+
+    blocks = [
+        {"locator": f"利润!A{i}:B{i}", "text": row}
+        for i, row in enumerate(
+            [
+                f"企业名称\t{COMPANY}",
+                "单位\t元",
+                "项目\t2025年",
+                "减：营业成本\t38000",
+                "三、营业利润\t9200",
+            ],
+            1,
+        )
+    ]
+    fields = field_candidates(extract_evidence("synthetic", "M39", blocks), company_name=COMPANY)
+    assert {f["field_key"]: f["value"] for f in fields} == {
+        "营业成本（本期）": "38000元",
+        "营业利润（本期）": "9200元",
+    }

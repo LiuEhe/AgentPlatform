@@ -53,7 +53,7 @@ def verified_text(text, allowed):
     return text
 
 
-async def enrich(result, context):
+async def enrich(result, context, *, analysis_only=False):
     if context.model is None:
         return
 
@@ -74,7 +74,7 @@ async def enrich(result, context):
         for row in result["details"]["transactions"]
         if not row.get("excluded") and row["category"] == "待分类" and row["memo"]
     }
-    if unknown:
+    if unknown and not analysis_only:
         batch = {k: r["memo"][:100] for k, r in list(unknown.items())[:40]}
         answer = await invoke(Classification, CLASSIFY, {"categories": CATEGORIES, "memos": batch})
         if answer:
@@ -89,7 +89,12 @@ async def enrich(result, context):
     analysis = result["analysis"]
     metrics = {m["id"]: m for m in analysis["metrics"] if m["value"] is not None}
     chapters = {
-        ch["key"]: ch for ch in analysis["chapters"] if ch["metric_ids"] and not ch["confirmed"]
+        ch["key"]: ch
+        for ch in analysis["chapters"]
+        if ch["metric_ids"]
+        and not ch["confirmed"]
+        and not ch.get("text")
+        and ch["key"] not in result.get("overrides", {})
     }
     if not chapters:
         return

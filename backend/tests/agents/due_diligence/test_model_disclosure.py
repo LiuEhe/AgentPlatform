@@ -11,8 +11,11 @@ def recognize_material(model, blocks, *, type_id=None, previous=None, suffix="pd
 
     async def run():
         material = {
-            "id": "local-material-id", "file_name": f"local-file.{suffix}", "suffix": suffix,
-            "type_id": type_id or previous, "type_manual": type_id is not None,
+            "id": "local-material-id",
+            "file_name": f"local-file.{suffix}",
+            "suffix": suffix,
+            "type_id": type_id or previous,
+            "type_manual": type_id is not None,
         }
         context = SimpleNamespace(
             resources=SimpleNamespace(parse_diligence=parse),
@@ -167,7 +170,10 @@ def test_model_extracts_split_license_ocr_and_rejects_invented_evidence():
     ]
     company = "合成制造有限公司"
     fields = field_candidates(material["evidence"], company_name=company)
-    assert assess_case({"company_name": company}, [material], fields)["draft_ready"]
+    assert not any(
+        i["code"] == "SUBJECT_MISMATCH"
+        for i in assess_case({"company_name": company}, [material], fields)["issues"]
+    )
 
 
 def test_model_extracts_identity_value_from_original_text():

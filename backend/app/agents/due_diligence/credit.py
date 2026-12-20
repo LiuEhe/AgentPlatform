@@ -38,25 +38,63 @@ SELECTABLE_MATERIAL_TYPES = (
     "M21",
     "M07",
     "M39",
+    "M51",
 )
-FINANCIAL = frozenset(
+PROFIT_ITEMS = frozenset(
     {
         "营业收入",
+        "营业成本",
+        "营业税金及附加",
+        "主营业务利润",
+        "营业费用",
+        "管理费用",
+        "财务费用",
+        "营业利润",
+        "营业外收入",
+        "营业外支出",
+        "利润总额",
+        "所得税费用",
         "净利润",
+    }
+)
+FINANCIAL = PROFIT_ITEMS | frozenset(
+    {
+        "应收票据",
+        "预付账款",
+        "其他应收款",
+        "其他流动资产",
+        "长期股权投资",
+        "固定资产",
+        "在建工程",
+        "工程物资",
+        "固定资产清理",
+        "无形资产",
+        "长期待摊费用",
+        "累计摊销",
+        "递延所得税资产",
+        "应付工资",
+        "预收款项",
+        "应付票据",
+        "应交税费",
+        "应付利息",
+        "其他应付款",
+        "其他流动负债",
+        "股本",
+        "资本公积",
+        "盈余公积",
+        "未分配利润",
         "资产总计",
         "负债合计",
         "所有者权益合计",
         "负债和所有者权益合计",
         "流动资产合计",
         "流动负债合计",
-        "营业成本",
         "货币资金",
         "应收账款",
         "存货",
         "短期借款",
         "应付账款",
         "长期借款",
-        "财务费用",
         "经营活动产生的现金流量净额",
     }
 )
@@ -222,13 +260,16 @@ def _table_financial(material_id, blocks):
             context["periods"] = {
                 first + i: p for i, p in enumerate(cells[1:], 1) if re.fullmatch(PERIOD, p)
             }
-        if cells[0] not in FINANCIAL or not context["unit"] or not context["subject"]:
+        subject = re.sub(r"^(?:[一二三四五六]、|[加减][：:])", "", cells[0]).strip()
+        if subject == "负债和所有者权益总计":
+            subject = "负债和所有者权益合计"
+        if subject not in FINANCIAL or not context["unit"] or not context["subject"]:
             continue
         for offset, amount in enumerate(cells[1:], 1):
             column = first + offset
             value = amount + context["unit"]
             period = context["periods"].get(column)
-            if not period or not _value_ok(cells[0], value):
+            if not period or not _value_ok(subject, value):
                 continue
             locator = (
                 f"{sheet} 行 {row} 列 {column}"
@@ -243,7 +284,7 @@ def _table_financial(material_id, blocks):
                 "text": block["text"],
                 "type_id": "M39",
                 "source_field": cells[0],
-                "field_key": cells[0],
+                "field_key": subject,
                 "value": value,
                 "period": period,
                 "subject": context["subject"],
@@ -407,7 +448,7 @@ def scoped_sources(evidence, company_name):
     ]
 
 
-def field_candidates(evidence, *, template_code="template1", company_name=None):
+def field_candidates(evidence, *, company_name=None):
     if company_name is not None:
         evidence = scoped_sources(evidence, company_name)
     periods = _periods(evidence)
@@ -420,10 +461,9 @@ def field_candidates(evidence, *, template_code="template1", company_name=None):
             if not item.get("period") or item["period"] not in periods:
                 continue
             year_index = periods.index(item["period"])
-            if year_index >= {"template1": 1, "template2": 2, "template3": 3}[template_code]:
+            if year_index >= 3:
                 continue
-            if template_code != "template1":
-                key += ("（本期）", "（上期）", "（上两期）")[year_index]
+            key += ("（本期）", "（上期）", "（上两期）")[year_index]
         groups[key].append(item)
     result = []
     for key, sources in groups.items():
@@ -464,26 +504,26 @@ def recognized_evidence(materials):
 
 
 def reviewed_case_result(case, materials, previous):
-    evidence = recognized_evidence(materials)
-    source_ids = {item["id"] for item in scoped_sources(evidence, case["company_name"])}
-    fields = {
-        key: field
-        for key, field in previous.get("fields", {}).items()
-        if set(field["evidence_ids"]) <= source_ids
-    }
-    assessment = assess_case(case, materials, fields)
-    if case["phase"] == "collecting":
-        assessment["formal_ready"] = False
-    result = {
-        **previous,
-        "fields": fields,
-        "evidence": [{**item, "reviewable": item["id"] in source_ids} for item in evidence],
-        **assessment,
-    }
-    if case["phase"] in {"review", "generated"}:
-        from app.agents.due_diligence.nodes.analysis import analyze
+    from app.agents.due_diligence.nodes.analysis import analyze
 
-        return analyze(case, result, previous)
-    for key in ("analysis", "details", "narratives"):
-        result.pop(key, None)
-    return result
+    evidence = recognized_evidence(materials)
+    candidates = field_candidates(evidence, company_name=case["company_name"])
+    fields = {f["field_key"]: f for f in candidates}
+    check = assess_case(case, materials, fields)
+    invalid = {
+        x.get("material_id")
+        for x in check["issues"]
+        if x["code"] in {"SUBJECT_MISMATCH", "SUBJECT_UNVERIFIED"}
+    }
+    eligible = [e for e in evidence if e["material_id"] not in invalid]
+    fields = {
+        f["field_key"]: f for f in field_candidates(eligible, company_name=case["company_name"])
+    }
+    scoped = {e["id"] for e in scoped_sources(eligible, case["company_name"])}
+    result = {
+        "fields": fields,
+        "evidence": [{**e, "reviewable": e["id"] in scoped} for e in evidence],
+        "issues": check["issues"],
+        "overrides": dict(previous.get("overrides", {})),
+    }
+    return analyze(case, result, previous)

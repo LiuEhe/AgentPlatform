@@ -1,4 +1,4 @@
-"""授信草稿与正式报告共用的本地主体、材料、财务及风险核验。"""
+"""授信草稿的本地主体、材料、财务及风险核验。"""
 
 import re
 from collections import defaultdict
@@ -40,7 +40,6 @@ CRITICAL = (
     "借款人征信情况及不良记录",
     "借款人涉诉情况",
 )
-MANUAL_FIELD_KEYS = (*CRITICAL, "实际控制人", "身份证号")
 REQUIRED = (
     ("BORROWER_IDENTITY", "借款主体与经营资格", {"M03", "M35"}),
     ("GOVERNANCE", "股权与实际控制人", {"M04", "M35"}),
@@ -233,7 +232,7 @@ def evaluate(case, materials, fields):
     def issue(code, message, **context):
         issues.append({"code": code, "message": message, "blocking": True, **context})
 
-    matched = conflict = governance = False
+    governance = False
     operating = defaultdict(set)
     types = set()
     scoped = []
@@ -249,7 +248,6 @@ def evaluate(case, materials, fields):
         names = {normalize_name(e.get("subject", "")) for e in items} - {""}
         expected = controllers if kind in PERSONAL else {company}
         if any(e.get("mixed_subjects") for e in items) or (expected and not names <= expected):
-            conflict = True
             issue(
                 "SUBJECT_MISMATCH",
                 "核对材料登记主体。主体不一致时，请替换或移出这份材料。",
@@ -266,11 +264,6 @@ def evaluate(case, materials, fields):
         if not names:
             issue("SUBJECT_UNVERIFIED", "材料主体有待核验", **context)
             continue
-        if kind in {"M03", "M35"}:
-            matched |= any(
-                e.get("field_key") == "申请人名称" and normalize_name(e["value"]) == company
-                for e in items
-            )
         if kind in {"M21", "M49", "M61"}:
             for e in items:
                 if e["field_key"] not in {"借款人征信情况及不良记录", "借款人涉诉情况"}:
@@ -334,17 +327,11 @@ def evaluate(case, materials, fields):
         ):
             issue(
                 "FIELD_EVIDENCE_INCOMPLETE",
-                f"{label}已核对，正式报告仍需补齐该字段的引用材料。",
+                f"{label}已核对，还需补齐该字段的引用材料。",
                 field_key=key,
             )
     for key, field in fields.items():
         if len(field.get("alternatives", [])) > 1 and key not in confirmed:
             issue("FIELD_CONFLICT", "同一字段有不同候选值", field_key=key)
     issues.extend(_amount_checks(scoped, case))
-    return {
-        "issues": issues,
-        "draft_ready": bool(company),
-        "formal_ready": bool(
-            company and matched and not conflict and not any(i["blocking"] for i in issues)
-        ),
-    }
+    return {"issues": issues}

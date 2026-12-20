@@ -48,7 +48,11 @@ def financial(evidence, fields, invalid):
     result = []
     for period in sorted(data, reverse=True):
         annual = period.isdigit()
-        prior = f"{int(period[:4]) - 1}{period[4:]}"
+        prior = (
+            f"{int(period[:4]) - 1}{period[4:]}"
+            if period[:4].isdigit()
+            else {"本期": "上期", "上期": "上两期"}.get(period, "")
+        )
         prev = prior if annual else ""
 
         def get(key, p=period, base=period):
