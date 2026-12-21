@@ -1,9 +1,11 @@
 export const loans = ['流动资金贷款'] as const
-export const materialAccept = '.docx,.jpg,.pdf,.xlsx'
-export const materialLimits = '支持 DOCX、JPG、PDF、XLSX。单件上限 32 MiB，每案最多 64 件，合计 128 MiB。'
+export const imageAccept = '.jpg,.jpeg,.png'
+export const materialAccept = `.docx,${imageAccept},.pdf,.xlsx`
+export const isMaterialImage = (suffix: string) => imageAccept.split(',').includes('.' + suffix.toLowerCase())
+export const materialLimits = '支持 DOCX、JPG、JPEG、PNG、PDF、XLSX。单件上限 32 MiB，每案最多 64 件，合计 128 MiB。'
 export function materialError(file: File) {
   if (!materialAccept.split(',').some(suffix => file.name.toLowerCase().endsWith(suffix)))
-    return '只支持 DOCX、XLSX、PDF 和 JPG。'
+    return '只支持 DOCX、XLSX、PDF、JPG、JPEG 和 PNG。'
   if (!file.size || file.size > 32 * 1024 ** 2) return '请选择非空原件，单件上限 32 MiB。'
   return ''
 }
@@ -24,7 +26,7 @@ export interface Material {
   extracted?: number
   id: string
   file_name: string
-  suffix: 'docx' | 'jpg' | 'pdf' | 'xlsx'
+  suffix: 'docx' | 'jpg' | 'jpeg' | 'png' | 'pdf' | 'xlsx'
   size_bytes: number
   sha256: string
   type_id: string | null

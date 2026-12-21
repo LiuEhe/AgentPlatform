@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
 import { original } from './api'
+import { imageAccept } from './types'
 const props = defineProps<{ id: string; value?: string; label: string; disabled: boolean }>()
 const emit = defineEmits<{ photo: [file: File]; clear: [] }>()
 const src = ref('')
@@ -27,7 +28,7 @@ function pick() {
   <div class="dd-photo">
     <img v-if="src" :src="src" :alt="label" @error="failed = true" />
     <span v-if="failed" class="field-error">照片加载失败</span>
-    <input ref="picker" type="file" hidden accept=".jpg" @change="pick" />
+    <input ref="picker" type="file" hidden :accept="imageAccept" @change="pick" />
     <button class="button" :disabled="disabled" @click="picker?.click()">{{ value ? '替换' : '添加' }}{{ label }}</button>
     <button v-if="value" class="text-button" :disabled="disabled" @click="$emit('clear')">移除照片</button>
   </div>

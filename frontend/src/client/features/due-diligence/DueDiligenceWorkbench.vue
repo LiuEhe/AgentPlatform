@@ -16,7 +16,7 @@ import CaseReview from './CaseReview.vue'
 import { useCases } from './useCases'
 import { useCaseDownload } from './useCaseDownload'
 import * as api from './api'
-import { phases, materialError, type Intake, type Changes, type CaseView } from './types'
+import { phases, isMaterialImage, materialError, type Intake, type Changes, type CaseView } from './types'
 import './workbench.css'
 
 defineOptions({ name: 'DueDiligenceWorkbench' })
@@ -109,7 +109,7 @@ async function saveIntake(intake: Intake, files: File[]) {
 async function photo(key: string, file: File) {
   if (!await flush()) return
   const problem = materialError(file)
-  if (problem || !/\.jpg$/i.test(file.name)) { error.value = '请选择不超过 32 MiB 的 JPG 照片。'; return }
+  if (problem || !isMaterialImage(file.name.split('.').pop() ?? '')) { error.value = '请选择不超过 32 MiB 的 JPG、JPEG 或 PNG 照片。'; return }
   let id = ''
   if (await update(async (c, signal) => {
     id = (await api.uploadMaterial(c.id, file, undefined, signal, 'M51')).id

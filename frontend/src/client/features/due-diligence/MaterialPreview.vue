@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onBeforeUnmount, ref, watch } from 'vue'
 import * as api from './api'
-import { errorMessage, type Material, type Preview } from './types'
+import { errorMessage, isMaterialImage, type Material, type Preview } from './types'
 
 const props = defineProps<{ caseId: string; material: Material }>()
 const preview = ref<Preview>()
@@ -22,9 +22,9 @@ async function load() {
   controller = request
   const { caseId, material } = props
   try {
-    if (material.suffix === 'jpg') {
+    if (isMaterialImage(material.suffix)) {
       const blob = await api.original(caseId, material.id, request.signal)
-      if (!request.signal.aborted) image.value = URL.createObjectURL(new Blob([blob], { type: 'image/jpeg' }))
+      if (!request.signal.aborted) image.value = URL.createObjectURL(new Blob([blob], { type: material.suffix === 'png' ? 'image/png' : 'image/jpeg' }))
     } else {
       const result = await api.previewMaterial(caseId, material.id, request.signal)
       if (!request.signal.aborted) preview.value = result
@@ -40,7 +40,7 @@ onBeforeUnmount(clear)
 <template>
   <div class="dd-material-preview">
     <p v-if="error" class="field-error" role="alert">{{ error }} <button type="button" class="text-button" @click="load">重试预览</button></p>
-    <template v-else-if="material.suffix === 'jpg'">
+    <template v-else-if="isMaterialImage(material.suffix)">
       <div v-if="image" class="dd-image-frame">
         <img class="dd-original-image" :src="image" :alt="material.file_name" @error="error = '无法显示图像原件，请下载查看。'" />
       </div>

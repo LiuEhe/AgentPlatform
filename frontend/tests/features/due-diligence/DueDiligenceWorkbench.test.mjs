@@ -111,6 +111,32 @@ test('a material name opens a dialog before recognition', async () => {
   expect(button('生成 Word 报告')).toBeUndefined()
 })
 
+test.each([['png', 'image/png'], ['jpeg', 'image/jpeg']])('previews the original %s image', async (suffix, mime) => {
+  const file = { id: 'm', file_name: '合成图片.' + suffix, suffix, size_bytes: 123, included: true, status: 'pending' }
+  records = [blank('a', { materials: [file] })]
+  const makeUrl = vi.fn(() => 'blob:preview')
+  const release = vi.fn()
+  vi.stubGlobal('URL', class extends URL {
+    static createObjectURL = makeUrl
+    static revokeObjectURL = release
+  })
+  try {
+    handle = async url => {
+      expect(url).toBe(root + '/a/materials/m/original')
+      return new Blob(['sample'])
+    }
+    await show()
+    await button(file.file_name).trigger('click')
+    await flushPromises()
+    expect(wrapper.get('.dd-original-image').attributes('src')).toBe('blob:preview')
+    expect(makeUrl.mock.calls[0][0].type).toBe(mime)
+    await wrapper.get('[aria-label="关闭弹窗"]').trigger('click')
+    expect(release).toHaveBeenCalledWith('blob:preview')
+  } finally {
+    vi.unstubAllGlobals()
+  }
+})
+
 test('removing materials immediately hides them without a separate excluded list', async () => {
   const files = Array.from({ length: 10 }, (_, index) => ({ id: `m${index}`, file_name: `合成材料 ${index}.pdf`,
     suffix: 'pdf', size_bytes: 2000, included: true, status: 'pending' }))
@@ -153,18 +179,18 @@ test('uploads supported formats and only retries a failed upload', async () => {
     expect(url).toBe(root + '/a/materials')
     const file = init.body.get('file')
     uploaded.push(file.name)
-    if (file.name === '样本.xlsx' && uploaded.length === 4) throw Error('连接中断')
+    if (file.name === '样本.xlsx' && uploaded.length === 6) throw Error('连接中断')
     return { id: file.name }
   }
   await show()
   const input = wrapper.findAll('input[type=file]').at(-1)
-  Object.defineProperty(input.element, 'files', { configurable: true, value: ['docx','jpg','pdf','xlsx'].map(ext => new File(['x'],'样本.'+ext)) })
+  Object.defineProperty(input.element, 'files', { configurable: true, value: ['docx','jpg','JPEG','png','pdf','xlsx'].map(ext => new File(['x'],'样本.'+ext)) })
   await input.trigger('change')
   await flushPromises()
-  expect(uploaded).toHaveLength(4)
+  expect(uploaded).toHaveLength(6)
   await button('重试上传').trigger('click')
   await flushPromises()
-  expect(uploaded.slice(4)).toEqual(['样本.xlsx'])
+  expect(uploaded.slice(6)).toEqual(['样本.xlsx'])
 })
 
 test('rejects dropped DOC and XLS before upload', async () => {
@@ -183,7 +209,7 @@ test('rejects dropped DOC and XLS before upload', async () => {
   await input.trigger('change')
   await flushPromises()
   expect(uploaded).toEqual([])
-  expect(input.attributes('accept')).toBe('.docx,.jpg,.pdf,.xlsx')
+  expect(input.attributes('accept')).toBe('.docx,.jpg,.jpeg,.png,.pdf,.xlsx')
 })
 
 test('sidebar deletes the selected row without opening it or changing the active case', async () => {
