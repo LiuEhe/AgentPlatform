@@ -92,6 +92,10 @@ SELECT user_id, 'system_admin' FROM restored_admin;
 
 失败语义见[错误码](errors.md)，数据操作遵守[风险管理](ai-coding/risk-management.md)。
 
+### 已有 v8 库扩展图片格式
+
+已使用旧版 v8 的环境，经审批后执行一次 [图片后缀约束变更](../backend/database/expand_v8_material_images.sql)。脚本仅更新 public 下尽调材料的后缀白名单，增加 jpeg、png，不重写原件或业务记录。新建库的 schema_v8.sql 已包含这两种后缀。图片原件保存在本地文件目录，按案件 ID、材料 ID 和后缀定位。数据库记录文件元数据、识别文字和证据，不保存图像字节或 Base64。
+
 ## 测试与维护
 
 数据库测试须在运行测试的终端显式设置 `TEST_DATABASE_URL`，库名必须为 `agent_platform_test`。未设置时相关测试失败，不会跳过或回退应用库。

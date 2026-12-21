@@ -283,7 +283,7 @@ CREATE TABLE due_diligence_materials (
     session_id uuid NOT NULL REFERENCES due_diligence_cases(session_id) ON DELETE CASCADE,
     id uuid NOT NULL,
     file_name text NOT NULL,
-    suffix text NOT NULL CHECK (suffix IN ('docx','jpg','pdf','xlsx')),
+    suffix text NOT NULL CHECK (suffix IN ('docx','jpg','jpeg','png','pdf','xlsx')),
     size_bytes integer NOT NULL CHECK (size_bytes > 0 AND size_bytes <= 33554432),
     sha256 text NOT NULL CHECK (sha256 ~ '^[0-9a-f]{64}$'),
     type_id text,
