@@ -16,7 +16,12 @@ from app.infrastructure.documents.due_diligence_materials import (
 )
 from app.infrastructure.due_diligence_store import json_value, material_view
 from app.nodes.document.parse import DocumentParseError
-from app.schemas.due_diligence import MATERIAL_SUFFIXES, MAX_MATERIAL_BYTES
+from app.schemas.due_diligence import (
+    IMAGE_FORMATS,
+    MATERIAL_FORMAT_HINT,
+    MATERIAL_SUFFIXES,
+    MAX_MATERIAL_BYTES,
+)
 
 CHUNK = 1024 * 1024
 
@@ -47,7 +52,7 @@ class DueDiligenceMaterialService:
         name = safe_filename(upload.filename)
         suffix = Path(name).suffix.lower().removeprefix(".")
         if suffix not in MATERIAL_SUFFIXES:
-            raise AppError("UNSUPPORTED_DOCUMENT_TYPE", "只支持 DOCX、XLSX、PDF、JPG", 415)
+            raise AppError("UNSUPPORTED_DOCUMENT_TYPE", MATERIAL_FORMAT_HINT, 415)
         material_id = uuid4()
         digest = hashlib.sha256()
         size = 0
@@ -100,7 +105,7 @@ class DueDiligenceMaterialService:
             raise DocumentParseError("FILE_UNAVAILABLE", "原件不可用")
 
         with ExitStack() as pending_slots:
-            if suffix in {"jpg", "pdf"}:
+            if suffix in IMAGE_FORMATS or suffix == "pdf":
                 await self._scan_slots.acquire()
                 pending_slots.callback(self._scan_slots.release)
             await self._parse_slots.acquire()
@@ -131,7 +136,7 @@ class DueDiligenceMaterialService:
     async def preview(self, actor, case_id, material_id):
         row = await self.store.material(actor, case_id, material_id)
         blocks = json_value(row, "blocks")
-        if not blocks and row["suffix"] != "jpg":
+        if not blocks and row["suffix"] not in IMAGE_FORMATS:
             try:
                 blocks = await self.parse(case_id, material_view(row))
             except DocumentParseError as error:

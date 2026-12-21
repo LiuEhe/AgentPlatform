@@ -20,11 +20,11 @@ from PIL import Image, ImageOps
 from app.nodes.document.parse import DocumentParseError, validate_office_archive
 from app.nodes.document.pdf import MAX_PAGE_PIXELS, MAX_PDF_PAGES, _ocr_engine, parse_pdf
 from app.nodes.document.xlsx import parse_xlsx
-from app.schemas.due_diligence import MATERIAL_SUFFIXES
+from app.schemas.due_diligence import IMAGE_FORMATS, MATERIAL_FORMAT_HINT, MATERIAL_SUFFIXES
 
 LIMIT = 32 * 1024 * 1024
 MAX_CHARS = 500_000
-MAX_SOURCE_JPG_PIXELS = 40_000_000
+MAX_SOURCE_IMAGE_PIXELS = 40_000_000
 OCR_THREADS = min(2, os.cpu_count() or 1)
 PARTS = {"docx": "word/document.xml", "xlsx": "xl/workbook.xml"}
 
@@ -32,7 +32,7 @@ PARTS = {"docx": "word/document.xml", "xlsx": "xl/workbook.xml"}
 def validate_material_signature(path: Path, suffix: str) -> None:
     suffix = suffix.lower().lstrip(".")
     if suffix not in MATERIAL_SUFFIXES:
-        raise DocumentParseError("UNSUPPORTED_DOCUMENT_TYPE", "只支持 DOCX、XLSX、PDF、JPG")
+        raise DocumentParseError("UNSUPPORTED_DOCUMENT_TYPE", MATERIAL_FORMAT_HINT)
     if path.stat().st_size > LIMIT:
         raise DocumentParseError("UPLOAD_TOO_LARGE", "单个尽调原件超过 32 MiB")
     try:
@@ -46,16 +46,16 @@ def validate_material_signature(path: Path, suffix: str) -> None:
                     return
         if suffix == "pdf" and signature.startswith(b"%PDF-"):
             return
-        if suffix == "jpg" and signature.startswith(b"\xff\xd8\xff"):
-            with Image.open(path) as image:
-                if image.format == "JPEG":
-                    if image.width * image.height > MAX_SOURCE_JPG_PIXELS:
-                        raise DocumentParseError("UPLOAD_TOO_LARGE", "JPG 图片超过 4000 万像素")
-                    image.verify()
-                    return
+        if suffix in IMAGE_FORMATS:
+            with Image.open(path, formats=[IMAGE_FORMATS[suffix]]) as image:
+                if image.width * image.height > MAX_SOURCE_IMAGE_PIXELS:
+                    raise DocumentParseError("UPLOAD_TOO_LARGE", "图片超过 4000 万像素")
+                image.verify()
+                return
     except DocumentParseError:
         raise
     except (
+        SyntaxError,
         BadZipFile,
         OSError,
         ValueError,
@@ -133,14 +133,24 @@ def _pages(content: bytes):
         yield block
 
 
-def read_jpg(path: Path) -> list[dict]:
-    validate_material_signature(path, "jpg")
+def document_rgb(image: Image.Image) -> Image.Image:
+    """Flatten transparent scans on white paper before OCR or JPEG encoding."""
+    if not image.has_transparency_data:
+        return image.convert("RGB")
+    rgba = image.convert("RGBA")
+    page = Image.new("RGB", image.size, "white")
+    page.paste(rgba, mask=rgba.getchannel("A"))
+    return page
+
+
+def read_image(path: Path) -> list[dict]:
+    validate_material_signature(path, path.suffix)
     with Image.open(path) as image:
         pixels = image.width * image.height
         if pixels > MAX_PAGE_PIXELS:
             scale = math.sqrt(MAX_PAGE_PIXELS / pixels)
             image.thumbnail((max(1, int(image.width * scale)), max(1, int(image.height * scale))))
-        recognized = _ocr_engine(OCR_THREADS)(ImageOps.exif_transpose(image).convert("RGB"))
+        recognized = _ocr_engine(OCR_THREADS)(document_rgb(ImageOps.exif_transpose(image)))
     return [
         {"locator": f"图 1 OCR 行 {index}", "text": line.strip(), "quality": "ocr"}
         for index, line in enumerate(recognized.txts or (), 1)
@@ -151,17 +161,17 @@ def read_jpg(path: Path) -> list[dict]:
 def _image_block(image, locator):
     image.thumbnail((2100, 2100))
     data = BytesIO()
-    image.convert("RGB").save(data, "JPEG", quality=88)
+    document_rgb(image).save(data, "JPEG", quality=88)
     return {"locator": locator, "text": "", "image": base64.b64encode(data.getvalue()).decode()}
 
 
 def _routed_pages(path, vision):
     """Only transient JPEG copies can leave the local parsing process."""
-    if path.suffix.lower() == ".jpg":
+    if path.suffix.lower().lstrip(".") in IMAGE_FORMATS:
         if vision:
             with Image.open(path) as image:
                 return [_image_block(ImageOps.exif_transpose(image), "图 1")]
-        return read_jpg(path)
+        return read_image(path)
     import pypdfium2 as pdfium
 
     blocks, budget = [], 12 * 1024 * 1024
@@ -238,7 +248,7 @@ def parse_material(path: Path, *, suffix: str, vision: bool = False) -> list[dic
     suffix = suffix.lower().lstrip(".")
     validate_material_signature(path, suffix)
     try:
-        if suffix == "jpg" or (suffix == "pdf" and vision):
+        if suffix in IMAGE_FORMATS or (suffix == "pdf" and vision):
             source = _scan(path, vision)
         else:
             source = {"docx": _word, "xlsx": _sheet, "pdf": _pages}[suffix](path.read_bytes())

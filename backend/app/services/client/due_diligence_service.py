@@ -7,6 +7,7 @@ from app.agents.due_diligence.credit import MONEY, PROFIT_ITEMS, _periods, revie
 from app.agents.due_diligence.nodes.analysis import PERIOD_SUFFIXES, TITLES
 from app.core.errors import AppError
 from app.infrastructure.documents.due_diligence_report import PHOTOS
+from app.schemas.due_diligence import IMAGE_FORMATS
 
 
 def as_wan(value):
@@ -84,7 +85,7 @@ def draft_view(case, slots):
         put(key, ch["text"], "AI", ch["evidence_ids"])
         if ch.get("stale") and not ch["text"]:
             stale[key] = ch["stale"]
-    photos = {m["id"] for m in case["materials"] if m["included"] and m["suffix"] == "jpg"}
+    photos = {m["id"] for m in case["materials"] if m["included"] and m["suffix"] in IMAGE_FORMATS}
     edits = {
         k: v for k, v in edits.items() if k in slots and (k not in PHOTOS or not v or v in photos)
     }
@@ -103,7 +104,7 @@ def draft_view(case, slots):
 
 def apply_draft(case, previous, materials, request, slots):
     edits = previous.setdefault("overrides", {})
-    photos = {m["id"] for m in materials if m["included"] and m["suffix"] == "jpg"}
+    photos = {m["id"] for m in materials if m["included"] and m["suffix"] in IMAGE_FORMATS}
     for key, value in request.changes.items():
         if key not in slots:
             raise AppError("INVALID_CONVERSATION_INPUT", "未知的报告位置", 422)

@@ -6,6 +6,7 @@ from io import BytesIO
 from types import SimpleNamespace
 from uuid import uuid4
 
+import pytest
 from aml_helpers import await_result
 from docx import Document
 from fastapi.testclient import TestClient
@@ -450,19 +451,24 @@ def test_recognition_sse_delivers_progress_before_all_materials_finish(
         assert (frames[-1]["event"], frames[-1]["run"]["status"]) == ("done", "succeeded")
 
 
-def test_draft_photo_export_and_removal():
+@pytest.mark.parametrize("suffix", ["jpg", "jpeg", "png"])
+def test_draft_photo_export_and_removal(suffix):
     from PIL import Image
 
     stream = BytesIO()
-    Image.new("RGB", (80, 60), "blue").save(stream, "JPEG")
+    Image.new("RGB", (80, 60), "blue").save(stream, "PNG" if suffix == "png" else "JPEG")
     with TestClient(create_app(Settings(_env_file=None))) as client:
         path = PREFIX + "/" + _create_case(client)
         upload = client.post(
             path + "/materials",
             data={"type_id": "M51"},
-            files={"file": ("现场.jpg", stream.getvalue())},
+            files={"file": (f"现场.{suffix}", stream.getvalue())},
         )
         assert upload.status_code == 201, upload.text
+        assert upload.json()["suffix"] == suffix
+        url = path + "/materials/" + upload.json()["id"]
+        assert client.get(url + "/original").content == stream.getvalue()
+        assert client.get(url + "/preview").json()["blocks"] == []
         counts = []
         for revision, mid in enumerate([upload.json()["id"], ""], start=1):
             saved = client.patch(

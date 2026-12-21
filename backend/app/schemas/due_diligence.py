@@ -11,7 +11,9 @@ MIB = 1024 * 1024
 MAX_MATERIALS = 64
 MAX_MATERIAL_BYTES = 32 * MIB
 MAX_CASE_BYTES = 128 * MIB
-MATERIAL_SUFFIXES = frozenset({"docx", "jpg", "pdf", "xlsx"})
+IMAGE_FORMATS = {"jpg": "JPEG", "jpeg": "JPEG", "png": "PNG"}
+MATERIAL_SUFFIXES = frozenset({"docx", *IMAGE_FORMATS, "pdf", "xlsx"})
+MATERIAL_FORMAT_HINT = "只支持 DOCX、XLSX、PDF、JPG、JPEG 和 PNG"
 LOAN_TYPE = "流动资金贷款"
 LoanType = Literal["流动资金贷款"]
 MaterialType = Annotated[str, StringConstraints(pattern=r"^M[0-9]{2}$")]

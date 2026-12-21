@@ -13,6 +13,7 @@ from app.infrastructure.documents.due_diligence_report import (
     layout,
     render_document,
 )
+from app.schemas.due_diligence import IMAGE_FORMATS
 from app.services.client.due_diligence_service import draft_view
 
 
@@ -44,8 +45,11 @@ class DueDiligenceReportService:
         try:
             for item in case["materials"]:
                 mid = item["id"]
-                if mid in ids and item["included"] and item["suffix"] == "jpg":
-                    path = self.files.diligence_directory(case_id, UUID(mid)) / "source.jpg"
+                if mid in ids and item["included"] and item["suffix"] in IMAGE_FORMATS:
+                    path = (
+                        self.files.diligence_directory(case_id, UUID(mid))
+                        / f"source.{item['suffix']}"
+                    )
                     if path.is_symlink():
                         raise ValueError
                     content = path.read_bytes()

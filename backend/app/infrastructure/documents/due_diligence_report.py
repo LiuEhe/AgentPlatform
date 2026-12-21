@@ -16,6 +16,7 @@ from docx.table import Table
 from docx.text.paragraph import Paragraph
 from PIL import Image, ImageOps
 
+from app.infrastructure.documents.due_diligence_materials import document_rgb
 from app.schemas.due_diligence import LOAN_TYPE
 
 _ASSETS = json.loads(Path(__file__).with_name("due_diligence_template_manifest.json").read_bytes())
@@ -177,11 +178,11 @@ def layout(data, mapping):
 
 
 def _picture(p, blob):
-    with Image.open(BytesIO(blob), formats=["JPEG"]) as image:
+    with Image.open(BytesIO(blob), formats=["JPEG", "PNG"]) as image:
         if image.width * image.height > 40_000_000:
             raise ValueError("图片过大")
         image.thumbnail((1600, 1600))
-        photo = ImageOps.exif_transpose(image).convert("RGB")
+        photo = document_rgb(ImageOps.exif_transpose(image))
         stream = BytesIO()
         photo.save(stream, format="JPEG", quality=88)
         p.clear()

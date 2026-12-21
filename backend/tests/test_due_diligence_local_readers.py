@@ -40,10 +40,16 @@ def test_signature_checks_office_type_and_jpeg_image(tmp_path):
     with pytest.raises(DocumentParseError):
         validate_material_signature(path, "docx")
     Image.new("RGB", (4, 4)).save(path, "PNG")
+    validate_material_signature(path, ".png")
     with pytest.raises(DocumentParseError):
         validate_material_signature(path, ".jpg")
+    with pytest.raises(DocumentParseError):
+        validate_material_signature(path, ".jpeg")
     Image.new("RGB", (4, 4)).save(path, "JPEG")
     validate_material_signature(path, ".jpg")
+    validate_material_signature(path, ".JPEG")
+    with pytest.raises(DocumentParseError):
+        validate_material_signature(path, ".png")
     path.write_bytes(b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + bytes(504))
     with pytest.raises(DocumentParseError):
         validate_material_signature(path, ".xls")
@@ -58,22 +64,37 @@ def test_legacy_suffix_is_rejected_before_reading_an_original(tmp_path, suffix):
     assert caught.value.code == "UNSUPPORTED_DOCUMENT_TYPE"
 
 
-def test_jpg_ocr_preserves_line_positions(tmp_path, monkeypatch):
+@pytest.mark.parametrize("suffix", ["jpg", "jpeg", "png"])
+def test_image_ocr_preserves_line_positions(tmp_path, monkeypatch, suffix):
     from types import SimpleNamespace
 
     from app.infrastructure.documents import due_diligence_materials as readers
 
-    image = tmp_path / "image.jpg"
+    image = tmp_path / f"image.{suffix}"
     Image.new("RGB", (20, 20)).save(image)
     monkeypatch.setattr(
         readers,
         "_ocr_engine",
         lambda _: lambda im: SimpleNamespace(txts=("企业名称", "", "合成有限公司")),
     )
-    assert readers.read_jpg(image) == [
+    assert readers.read_image(image) == [
         {"locator": "图 1 OCR 行 1", "text": "企业名称", "quality": "ocr"},
         {"locator": "图 1 OCR 行 3", "text": "合成有限公司", "quality": "ocr"},
     ]
+
+
+def test_transparent_png_uses_white_paper_without_altering_original(tmp_path):
+    from app.infrastructure.documents.due_diligence_materials import document_rgb
+
+    path = tmp_path / "scan.png"
+    image = Image.new("RGBA", (4, 4), (0, 0, 0, 0))
+    image.putpixel((1, 1), (0, 0, 0, 255))
+    image.save(path)
+    with Image.open(path) as source:
+        page = document_rgb(source)
+        assert page.getpixel((0, 0)) == (255, 255, 255)
+        assert page.getpixel((1, 1)) == (0, 0, 0)
+        assert source.getpixel((0, 0)) == (0, 0, 0, 0)
 
 
 def test_phone_photo_is_accepted_and_only_ocr_copy_is_resized(tmp_path, monkeypatch):
@@ -96,7 +117,7 @@ def test_phone_photo_is_accepted_and_only_ocr_copy_is_resized(tmp_path, monkeypa
         return recognize
 
     monkeypatch.setattr(readers, "_ocr_engine", engine)
-    assert readers.read_jpg(photo)[0]["text"] == "合成手机照片"
+    assert readers.read_image(photo)[0]["text"] == "合成手机照片"
     assert photo.read_bytes() == original
 
 
@@ -122,6 +143,7 @@ def test_due_diligence_pdf_retains_read_pages_when_ocr_budget_runs_out(monkeypat
 @pytest.mark.parametrize(("suffixes", "first_batch"), [
     (["docx"] * 5, [0, 1, 2, 3]),
     (["jpg", "pdf", "jpg", "docx", "xlsx"], [0, 1, 3, 4]),
+    (["jpeg", "png", "jpg", "docx", "xlsx"], [0, 1, 3, 4]),
 ])
 def test_cancelled_material_holds_cpu_slot_until_the_parser_exits(
     tmp_path, monkeypatch, suffixes, first_batch,
