@@ -9,7 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app.agents.due_diligence.credit import MATERIAL_OPTIONS, extraction_labels
 from app.agents.due_diligence.nodes.disclosure import call_material_model
-from app.agents.due_diligence.prompts import MATERIAL_CLASSIFICATION
+from app.agents.due_diligence.prompts import CHARTER_EXTRACTION, MATERIAL_CLASSIFICATION
 
 logger = logging.getLogger(__name__)
 _MAX_BATCH_CHARS = 14_000
@@ -146,7 +146,8 @@ async def extract_material_fields(model, type_id, blocks):
             return _UNKNOWN_TYPE, [], False
     entries = []
     failed = False
-    _, labels = extraction_labels(type_id)
+    _, labels = extraction_labels(type_id, for_model=True)
+    instruction = _INSTRUCTIONS + (CHARTER_EXTRACTION if type_id == "M04" else "")
     for batch in batches:
         payload = json.dumps(
             {
@@ -157,7 +158,7 @@ async def extract_material_fields(model, type_id, blocks):
             ensure_ascii=False,
         )
         try:
-            raw = await call_material_model(model, MaterialExtraction, _INSTRUCTIONS, payload)
+            raw = await call_material_model(model, MaterialExtraction, instruction, payload)
             answer = MaterialExtraction.model_validate(raw)
         except Exception as error:
             logger.warning("尽调材料模型提取失败 | 异常类型=%s", type(error).__name__)

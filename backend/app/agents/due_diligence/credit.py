@@ -293,9 +293,11 @@ def _table_financial(material_id, blocks):
             }
 
 
-def extraction_labels(type_id):
+def extraction_labels(type_id, *, for_model=False):
     row = _CATALOG.get(type_id, _CATALOG["M99"])
     subjects = set(row["subjects"]) | _SUBJECT_LABELS
+    if for_model and type_id == "M04":
+        return subjects, set(row["fields"]) | {"实际控制人"}
     accepted = set(row["fields"]) | _DIRECT.get(type_id, {}).keys() | subjects | _PERIOD_LABELS
     return subjects, accepted
 
@@ -303,18 +305,21 @@ def extraction_labels(type_id):
 def extract_evidence(material_id, type_id, blocks, *, model_entries=(), company_name=""):
     direct = _DIRECT.get(type_id, {})
     subjects, accepted = extraction_labels(type_id)
-    entries = []
-    for index, block in enumerate(blocks):
-        identity_ocr = type_id == "M05" and block.get("quality") == "ocr"
-        for label, value, quote in _pairs(block["text"], identity_ocr=identity_ocr):
-            if label not in accepted or not _value_ok(direct.get(label, ""), value):
-                continue
-            entries.append((index, label, value, quote, False))
-    entries.extend(
-        (index, label, value, quote, True)
-        for index, label, value, quote in model_entries
-        if label in accepted and _value_ok(direct.get(label, ""), value)
+    local = (
+        (index, label, value, quote)
+        for index, block in enumerate(blocks)
+        for label, value, quote in _pairs(
+            block["text"], identity_ocr=type_id == "M05" and block.get("quality") == "ocr"
+        )
     )
+    entries = []
+    for inferred, candidates in ((False, local), (True, model_entries)):
+        for index, label, value, quote in candidates:
+            if type_id == "M04" and label == "公司名称":
+                # The same name appears in the heading and a sentence ending in “。”.
+                value = value.rstrip("。；;").removesuffix("章程").strip()
+            if label in accepted and _value_ok(direct.get(label, ""), value):
+                entries.append((index, label, value, quote, inferred))
     # Fall back to a material-wide context only for an unambiguous singleton.
     subject_names = {
         normalize_name(value): value

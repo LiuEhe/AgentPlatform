@@ -2,6 +2,8 @@ import asyncio
 import json
 from types import SimpleNamespace
 
+import pytest
+
 
 def recognize_material(model, blocks, *, type_id=None, previous=None, suffix="pdf"):
     from app.agents.due_diligence.graph.credit_workflow import recognize
@@ -37,6 +39,7 @@ class Probe:
     def __init__(self, respond):
         self.respond = respond
         self.calls = []
+        self.prompts = []
 
     def with_structured_output(self, schema, **options):
         assert options == {"method": "json_mode"}
@@ -45,6 +48,7 @@ class Probe:
     async def ainvoke(self, messages, config):
         request = json.loads(messages[-1][1])
         self.calls.append((request, config))
+        self.prompts.append(messages[0][1])
         assert config["callbacks"] == []
         if "blocks" in request:
             assert "quote" in messages[0][1]
@@ -219,3 +223,92 @@ def test_unresolved_model_classification_does_not_guess_from_title():
     result = recognize_material(probe, blocks)
     assert len(probe.calls) == 1
     assert result["type_id"] == "M99" and result["status"] == "review"
+
+
+def test_charter_prompts_cover_verification_header_and_shareholder_table():
+    def respond(request):
+        if "type_options" in request:
+            return {"type_id": "M04"}
+        assert request["type_hint"] == "M04"
+        return {"fields": []}
+
+    probe = Probe(respond)
+    blocks = [
+        {
+            "locator": "第 1 页",
+            "quality": "ocr",
+            "text": (
+                "防伪码：合成\n查询时间：2025年\n示例有限公司章程\n"
+                "股东姓名\n证件号码\n股东会职权\n公司营业执照签发日期"
+            ),
+        }
+    ]
+    result = recognize_material(probe, blocks)
+    assert result["type_id"] == "M04"
+    assert "防伪码" in probe.prompts[0] and "M04" in probe.prompts[0]
+    assert "认缴" in probe.prompts[1] and "实缴" in probe.prompts[1]
+
+
+def test_charter_title_and_punctuated_company_clause_are_one_subject():
+    from app.agents.due_diligence.credit import extract_evidence
+
+    text = "示例有限公司章程\n公司名称：示例有限公司。\n住所：示例路一号"
+    evidence = extract_evidence(
+        "charter",
+        "M04",
+        [{"text": text, "locator": "第 1 页"}],
+        model_entries=[(0, "公司名称", "示例有限公司章程", "示例有限公司章程")],
+    )
+    assert {e["subject"] for e in evidence} == {"示例有限公司"}
+    assert {e["field_key"] for e in evidence} == {"申请人名称", "经营地址"}
+    assert evidence[0]["text"] == "公司名称：示例有限公司。"
+
+
+def test_ambiguous_certificate_is_not_sent_to_model_on_partial_read():
+    probe = Probe(lambda _: pytest.fail("an unreadable page requires manual review"))
+    result = recognize_material(
+        probe, [{"locator": "第 1 页", "quality": "partial", "text": "未读全"}]
+    )
+    assert result["status"] == "review" and not probe.calls
+
+
+@pytest.mark.parametrize("kind", ["M03", "M05", "M08", "M09"])
+@pytest.mark.parametrize("manual", [True, False])
+def test_certificate_model_routing(kind, manual):
+    from app.agents.due_diligence.graph.credit_workflow import recognize
+
+    calls = []
+
+    async def parse(item):
+        calls.append(item["vision"])
+        return [{"locator": "图 1 OCR 行 1", "quality": "ocr", "text": "合成材料内容"}]
+
+    def respond(request):
+        if "type_options" in request:
+            assert kind in request["type_options"]
+            return {"type_id": kind}
+        assert request["type_hint"] == kind
+        return {"fields": []}
+
+    model = Probe(respond)
+    ctx = SimpleNamespace(
+        resources=SimpleNamespace(parse_diligence=parse, diligence_vision=True),
+        model=model,
+        model_slots=asyncio.Semaphore(1),
+        stage=lambda _: None,
+    )
+    item = {
+        "id": "test",
+        "suffix": "png",
+        "file_name": "身份证.png",
+        "type_id": kind,
+        "type_manual": manual,
+    }
+    state = {"input": ({}, [item], {"test"}, None)}
+    result = asyncio.run(
+        recognize(state, SimpleNamespace(context=ctx)), loop_factory=asyncio.SelectorEventLoop
+    )
+    assert calls == [not (manual and kind == "M05")]
+    assert len(model.calls) == (1 if manual else 2)
+    assert model.calls[-1][0]["type_hint"] == kind
+    assert result["changed"][0]["type_id"] == kind

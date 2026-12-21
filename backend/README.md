@@ -102,7 +102,7 @@ uv run uvicorn app.main:create_app --factory --reload --no-access-log --loop app
 
 在 backend 目录执行 `uv run python -m scripts.fetch_due_diligence_templates` 安装并校验 template3，默认目录为 `data/due-diligence/bank-forms`。已下载上游固定版资产可加 `--source data/due-diligence/templates`。更换目录需同时配置 `--directory` 与 `DUE_DILIGENCE_TEMPLATE_DIR`。
 
-**识别与模型权限。** 材料接口仅支持指定分类或调整是否纳入。点击「开始识别」后系统自动选择读取方法。模型需支持结构化输出，只有确认允许发送图像且模型支持视觉时才设置 `diligence_vision=true`，默认关闭。手动分类只跳过类型判断，仍会调用模型提取字段。
+**识别与模型权限。** 材料接口仅支持指定分类或调整是否纳入。点击「开始识别」后系统自动选择读取方法。模型需支持结构化输出，只有确认允许发送图像且模型支持视觉时才设置 `diligence_vision=true`，默认关闭。手动分类会跳过类型判断，仍会调用模型提取字段。手动选择身份证时只在本机读取文字层或做 OCR，再把文字交给模型提取字段，不发送原图。未分类材料和其他证件按所选模型能力读取，启用视觉时可能发送页面图像。公司章程（M04）按正文标题和条款区分防伪查验页眉、股东会决议及财务附件，提取时区分认缴与实缴。
 
 系统根据文本层、图片占比、表格标题和模型能力选择读取方式。启用视觉时可直接读取图片和部分 PDF 页面，图像仅用于当次请求，不进入案件和追踪。每件 PDF 临时 JPEG 编码总预算 12 MiB，超限页提示复核。视觉转录和 OCR 明细需对照原件核实。包含无法读取行的材料不参与合计。所有汇总、单位转换、周转指标、差额和占比由代码使用 Decimal 计算。AI 文字仅允许引用当前指标。
 
