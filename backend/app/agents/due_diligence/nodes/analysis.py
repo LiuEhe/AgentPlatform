@@ -6,59 +6,16 @@ import re
 from collections import defaultdict
 from decimal import Decimal
 
-from app.agents.due_diligence.calculations.financial import financial, metric
+from app.agents.due_diligence.calculations.financial import metric
 from app.agents.due_diligence.calculations.ledger import ledger
 from app.agents.due_diligence.calculations.reconciliation import compare
-from app.agents.due_diligence.credit import FINANCIAL, _periods, scoped_sources
+from app.agents.due_diligence.credit import scoped_sources
+from app.agents.due_diligence.subagents.finance.calculations.inputs import manual_data
+from app.agents.due_diligence.subagents.finance.calculations.metrics import financial
 
 
 def digest(data):
     return hashlib.sha256(json.dumps(data, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
-
-
-PERIOD_SUFFIXES = ("（本期）", "（上期）", "（上两期）")
-TITLES = {
-    "营业成本": "减：营业成本",
-    "短期借款": "短期贷款",
-    "其他流动负债": "其他短期债务",
-    "营业外收入": "加：营业外收入",
-    "营业外支出": "减：营业外支出",
-    "所得税费用": "减：所得税",
-}
-
-
-def financial_inputs(usable, edits):
-    """Apply explicit draft values in 万元 to the calculation copy only."""
-    periods = _periods(usable)[:3]
-    changed = list(usable)
-    for n, suffix in enumerate(PERIOD_SUFFIXES):
-        period = periods[n] if n < len(periods) else ("本期", "上期", "上两期")[n]
-        for name in FINANCIAL:
-            key = TITLES.get(name, name) + suffix
-            if key not in edits:
-                continue
-            old = [e for e in usable if e.get("period") == period and e.get("field_key") == name]
-            changed = [e for e in changed if e not in old]
-            value = edits[key].replace(",", "").removesuffix("万元").strip()
-            if value:
-                changed.append(
-                    dict(
-                        field_key=name,
-                        period=period,
-                        value=value + "万元",
-                        material_id="manual",
-                        id="manual:" + key,
-                        scope=next(
-                            (
-                                e.get("scope", "未标明")
-                                for e in usable
-                                if e.get("period") == period and e.get("field_key") in FINANCIAL
-                            ),
-                            "未标明",
-                        ),
-                    )
-                )
-    return changed
 
 
 def analyze(case, result, old):
@@ -80,8 +37,16 @@ def analyze(case, result, old):
     ids = {e["id"] for e in usable}
     overrides = {k: v for k, v in settings.get("transactions", {}).items() if k in ids}
     rows, totals, monthly, parties, warnings = ledger(usable, overrides)
-    manual = result.get("overrides", {})
-    metrics = financial(financial_inputs(usable, manual), result["fields"], invalid) + totals
+    manual = result["scope_overrides"]
+    finance = result["modules"]["finance"]
+    selected = finance["scopes"].get(finance["report_scope"])
+    metrics = (
+        selected["metrics"]
+        if selected
+        else []
+        if any(scope["periods"] for scope in finance["scopes"].values())
+        else financial(manual_data(manual))
+    ) + totals
     lookup = {(m["period"], m["label"]): m for m in metrics if m["value"] is not None}
     questions = {}
 
@@ -191,7 +156,7 @@ def analyze(case, result, old):
             )
     compare(usable, rows, metrics, case["company_name"], ask)
     for m in metrics:
-        m["id"] = "m" + digest([m["period"], m["label"]])[:12]
+        m.setdefault("id", "m" + digest([m["period"], m["label"]])[:12])
     confirmed = {
         k: v["value"]
         for k, v in result["fields"].items()
@@ -204,6 +169,8 @@ def analyze(case, result, old):
     if not same:
         result.pop("suggestions", None)
     previous = {c["key"]: c for c in old.get("analysis", {}).get("chapters", [])}
+    if old.get("modules", {}).get("finance", {}).get("report_scope") != finance["report_scope"]:
+        previous = {}
     narratives = {}
     decisions = {
         "transactions": overrides,
@@ -226,7 +193,7 @@ def analyze(case, result, old):
             m
             for m in metrics
             if m["value"] is not None and pattern and re.search(pattern, m["label"])
-        ][:12]
+        ][:24]
         lines = [f"{m['period']} {m['label']} {m['value']}{m['unit']}" for m in selected]
         refs = [eid for m in selected for eid in m["evidence_ids"]]
         for field in fields:
@@ -236,7 +203,16 @@ def analyze(case, result, old):
         if not lines and not notes and key not in previous:
             return
         default = "；".join(lines) + ("。" if lines else "") + notes
-        signature = digest([case["company_name"], str(case["amount_wan"]), selected, refs, lines])
+        signature = digest(
+            [
+                case["company_name"],
+                str(case["amount_wan"]),
+                selected,
+                refs,
+                lines,
+                finance["report_scope"],
+            ]
+        )
         prior = previous.get(key, {})
         text = old.get("narratives", {}).get(key, "") if prior.get("signature") == signature else ""
         if text:
@@ -255,6 +231,8 @@ def analyze(case, result, old):
             )
         )
 
+    if selected:
+        section("主要财务科目", "资产总计|负债合计|营业收入$|净利润$|应收账款$|存货$")
     section("经营情况总体分析及评价（应有明确的结论）", "营业收入|经营回款|净利润")
     section(
         "财务经营状况整体评价", "营业收入$|增长率|净利润$|比率|负债率|周转天数|利率|现金流量净额"

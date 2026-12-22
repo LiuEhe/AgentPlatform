@@ -10,6 +10,16 @@ from app.core.errors import AppError
 from app.schemas.due_diligence import AGENT_ID, MAX_CASE_BYTES, MAX_MATERIALS
 
 
+def require_result_format(row):
+    result = json_value(row, "result")
+    if result and result.get("format_version") != 2:
+        raise AppError(
+            "DUE_DILIGENCE_MIGRATION_REQUIRED",
+            "该案件需先迁移原有草稿与财务证据，已保留原始内容。",
+            409,
+        )
+
+
 def require_current(case, revision):
     if case["active_run_id"] is not None:
         raise AppError("CONVERSATION_BUSY", "请等待当前批次结束", 409)
@@ -74,6 +84,7 @@ class DueDiligenceStore:
         row = await conn.fetchrow("SELECT * FROM due_diligence_cases WHERE session_id=$1", case_id)
         if row is None:
             raise unavailable()
+        require_result_format(row)
         return row
 
     @staticmethod
@@ -119,7 +130,8 @@ class DueDiligenceStore:
                 {**material_view(item), "has_recognized_text": item["has_recognized_text"]}
                 for item in files
             ],
-            "overrides": result.get("overrides", {}),
+            "overrides": {**result.get("overrides", {}), **result.get("scope_overrides", {})},
+            "modules": result.get("modules", {}),
             "fields": result.get("fields", {}),
             "evidence": [item for item in evidence if not item.get("detail")],
             "analysis": result.get("analysis", {}),
@@ -338,7 +350,9 @@ class DueDiligenceStore:
                     offset,
                     json.dumps(rows[offset : offset + 500]),
                 )
-        return {k: v for k, v in result.items() if k not in {"details", "evidence"}}
+        return {
+            k: v for k, v in result.items() if k not in {"details", "evidence", "scope_overrides"}
+        }
 
     async def save_draft(self, actor, case_id, payload, apply_edits, review_result):
         async with self.conversations.transaction(write=True) as conn:
@@ -370,6 +384,7 @@ class DueDiligenceStore:
         case = await conn.fetchrow("SELECT * FROM due_diligence_cases WHERE session_id=$1", case_id)
         if not case:
             raise unavailable()
+        require_result_format(case)
         require_current(case, request.revision)
         available = await conn.fetch(
             "SELECT id,status FROM due_diligence_materials "

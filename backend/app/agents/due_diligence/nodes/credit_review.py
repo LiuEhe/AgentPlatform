@@ -12,6 +12,7 @@ from app.agents.due_diligence.credit import (
     scoped_sources,
     validate_review_value,
 )
+from app.agents.due_diligence.subagents.finance.schemas import TYPES
 
 OPERATING = {
     "M01",
@@ -145,7 +146,7 @@ def _proves(kind, items):
         return "借款人涉诉情况" in keys and "案号" in labels and _has_date(items, {"文书日期"})
     if kind == "M31":
         return "申请授信额度" in keys
-    if kind == "M39":
+    if kind in TYPES:
         return bool(keys & FINANCIAL)
     if kind in OPERATING:
         return bool(operating_periods(items))
@@ -173,8 +174,8 @@ def _amount_checks(evidence, case):
                 }
             )
         elif key in FINANCIAL and row.get("period"):
-            found[row.get("subject"), row["period"]][key].add(value)
-    for (_, period), values in found.items():
+            found[row.get("subject"), row.get("scope"), row["period"]][key].add(value)
+    for (_, _, period), values in found.items():
         keys = ("资产总计", "负债合计", "所有者权益合计")
         if all(len(values[k]) == 1 for k in keys):
             assets, debt, equity = (next(iter(values[k])) for k in keys)
@@ -292,7 +293,10 @@ def evaluate(case, materials, fields):
     for code, label, accepted in REQUIRED:
         if not (types & accepted) or (code == "GOVERNANCE" and not governance):
             issue(f"MISSING_{code}", f"请补充或核对{label}材料。", label=label)
-    if "M39" not in types and not any(len(groups) >= 2 for groups in operating.values()):
+    if not any(
+        e.get("type_id") in TYPES and e.get("field_key") in FINANCIAL and e.get("type_id") != "M15"
+        for e in scoped
+    ) and not any(len(groups) >= 2 for groups in operating.values()):
         issue(
             "MISSING_FINANCIAL",
             "请补充财务报表或同一期间至少两类有金额或用量的经营证据。",

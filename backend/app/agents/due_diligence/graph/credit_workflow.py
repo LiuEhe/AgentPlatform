@@ -11,15 +11,20 @@ from langgraph.runtime import Runtime
 
 from app.agents.due_diligence.credit import (
     extract_evidence,
-    reviewed_case_result,
+    finance_inputs,
+    review_sources,
+    summarize,
 )
 from app.agents.due_diligence.extraction.routing import read_images
 from app.agents.due_diligence.extraction.tables import table_evidence
 from app.agents.due_diligence.nodes.narrative import enrich
+from app.agents.due_diligence.nodes.routing import professional_route
 from app.agents.due_diligence.nodes.semantic_extraction import extract_material_fields
+from app.agents.due_diligence.subagents.finance import build_finance_graph, recalculate_finance
 from app.nodes.document.parse import DocumentParseError
 from app.schemas.conversation_turn import ConversationTurnResources
 
+FINANCE = build_finance_graph()
 MAX_IN_FLIGHT_MATERIALS = 10
 
 
@@ -68,16 +73,30 @@ async def recognize(state: CreditState, runtime: Runtime[CreditContext]):
                         type_id, model_entries, model_failed = await extract_material_fields(
                             context.model, type_id, blocks
                         )
-                evidence = extract_evidence(
-                    item["id"],
-                    type_id,
-                    blocks,
-                    model_entries=model_entries,
-                    company_name=case.get("company_name", ""),
-                )
-                rows = table_evidence(item["id"], type_id, blocks, case.get("company_name", ""))
-                if rows:
-                    evidence = rows
+                if professional_route(type_id) == "finance":
+                    output = await FINANCE.ainvoke(
+                        {
+                            "task": dict(
+                                material_id=str(item["id"]),
+                                type_id=type_id,
+                                blocks=blocks,
+                                model_entries=model_entries,
+                            )
+                        },
+                        config={"callbacks": []},
+                        context=context,
+                    )
+                    evidence = output["evidence"]
+                else:
+                    evidence = table_evidence(
+                        item["id"], type_id, blocks, case.get("company_name", "")
+                    ) or extract_evidence(
+                        item["id"],
+                        type_id,
+                        blocks,
+                        model_entries=model_entries,
+                        company_name=case.get("company_name", ""),
+                    )
                 complete = any(
                     item.get("field_key") or item.get("detail") for item in evidence
                 ) and all(block.get("quality") != "partial" for block in blocks)
@@ -123,18 +142,28 @@ async def review(state: CreditState, runtime: Runtime[CreditContext]):
     case, materials, _, _ = state["input"]
     changed = {item["id"]: item for item in state["changed"]}
     current = [changed.get(item["id"], item) for item in materials]
-    return {"result": {"current": current}, "completed_run_id": runtime.context.run_id}
+    return {"result": {"current": current}}
 
 
 async def investigate(state: CreditState, runtime: Runtime[CreditContext]):
     case, _, _, action = state["input"]
     runtime.context.stage("正在复算财务指标和经营明细")
-    result = await asyncio.to_thread(
-        reviewed_case_result, case, state["result"]["current"], json.loads(case["result"])
-    )
+    previous = json.loads(case["result"])
+    materials = state["result"]["current"]
+    result = await asyncio.to_thread(review_sources, case, materials, previous)
+    sources = finance_inputs(result, materials, previous)
+    if sources["materials"]:
+        runtime.context.stage("正在按报表口径核验风险并生成财务评价")
+        output = await FINANCE.ainvoke(
+            {"sources": sources}, config={"callbacks": []}, context=runtime.context
+        )
+        finance = output["finance"]
+    else:
+        finance = recalculate_finance(**sources)
+    result = await asyncio.to_thread(summarize, case, result, previous, finance)
     runtime.context.stage("正在更新分析段落")
     await enrich(result, runtime.context, analysis_only=action == "analyze")
-    return {"result": result}
+    return {"result": result, "completed_run_id": runtime.context.run_id}
 
 
 def build_credit_workflow(checkpointer):

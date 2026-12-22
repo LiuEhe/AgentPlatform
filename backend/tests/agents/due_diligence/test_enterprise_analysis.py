@@ -6,13 +6,13 @@ from types import SimpleNamespace
 
 import pytest
 
-from app.agents.due_diligence.calculations.financial import financial
 from app.agents.due_diligence.calculations.ledger import ledger
 from app.agents.due_diligence.credit import extract_evidence, reviewed_case_result
 from app.agents.due_diligence.extraction.tables import table_evidence
 from app.agents.due_diligence.graph.credit_workflow import recognize
 from app.agents.due_diligence.nodes.credit_review import _has_date, risk_message
 from app.agents.due_diligence.nodes.narrative import verified_text
+from app.agents.due_diligence.subagents.finance.calculations.metrics import financial
 
 COMPANY = "合成制造有限公司"
 CASE = dict(company_name=COMPANY, phase="review", amount_wan="100")
@@ -42,7 +42,7 @@ def sheet(kind, lines, mid=None):
 def statement(year, revenue, profit, mid):
     return doc(
         "M39",
-        f"企业名称：{COMPANY}\n报表期间：{year}年\n营业收入：{revenue}万元\n净利润：{profit}万元\n资产总计：100万元\n负债合计：60万元\n所有者权益合计：40万元\n流动负债合计：0元\n流动资产合计：30万元\n应收账款：10万元",
+        f"企业名称：{COMPANY}\n报表口径：单体\n报表期间：{year}年\n营业收入：{revenue}万元\n净利润：{profit}万元\n资产总计：100万元\n负债合计：60万元\n所有者权益合计：40万元\n流动负债合计：0元\n流动资产合计：30万元\n应收账款：10万元",
         mid,
     )
 
@@ -70,7 +70,7 @@ def test_thirty_synthetic_companies_without_model(index):
     )
     assert any("增收" in q["title"] for q in result["analysis"]["questions"])
     assert all(m["evidence_ids"] for m in result["analysis"]["metrics"] if m["value"] is not None)
-    assert financial([], {}, set()) == []
+    assert financial({}) == []
 
 
 @pytest.mark.parametrize(
@@ -133,7 +133,11 @@ def test_reconciliation_reclassify_and_revoke():
     assert m["2025", "营业收入与销项开票不含税金额差额"] == "9830.00"
     assert result["analysis"]["monthly"][0]["income"] == "165.00"
 
-    renewed = reviewed_case_result(CASE, docs, {"overrides": {"营业收入（本期）": "2"}})
+    renewed = reviewed_case_result(
+        CASE,
+        docs,
+        {"finance_decisions": {COMPANY: {"values": {"单体": {"2025": {"营业收入": "2"}}}}}},
+    )
     assert by_metric(renewed["analysis"])["2025", "营业收入"] == "20000.00"
 
 
@@ -265,7 +269,10 @@ def test_scope_counters_and_refunds():
         *utility,
         statement(2025, 100, 20, "a"),
         statement(2024, 80, 10, "b"),
-        doc("M39", f"企业名称：{COMPANY}\n报表期间：2025年\n短期借款：10万元\n长期借款：5万元"),
+        doc(
+            "M39",
+            f"企业名称：{COMPANY}\n报表口径：单体\n报表期间：2025年\n短期借款：10万元\n长期借款：5万元",
+        ),
         doc("M21", f"主体名称：{COMPANY}\n报告日期：2025-12-31\n余额：13万元\n征信结论：无逾期"),
         sheet(
             "M11",

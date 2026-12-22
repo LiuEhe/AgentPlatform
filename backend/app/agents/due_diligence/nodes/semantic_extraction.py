@@ -9,7 +9,9 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app.agents.due_diligence.credit import MATERIAL_OPTIONS, extraction_labels
 from app.agents.due_diligence.nodes.disclosure import call_material_model
+from app.agents.due_diligence.nodes.routing import professional_route
 from app.agents.due_diligence.prompts import CHARTER_EXTRACTION, MATERIAL_CLASSIFICATION
+from app.agents.due_diligence.subagents.finance.prompts import EXTRACT
 
 logger = logging.getLogger(__name__)
 _MAX_BATCH_CHARS = 14_000
@@ -55,7 +57,7 @@ class MaterialExtraction(BaseModel):
     fields: list[FieldSelection] = Field(default_factory=list, max_length=64)
 
 
-def _model_batches(blocks):
+def _model_batches(blocks, *, finance=False):
     batches, batch = [], {}
     size = 0
     for index, block in enumerate(blocks):
@@ -75,6 +77,26 @@ def _model_batches(blocks):
         batches.append(batch)
     if len(batches) <= _MAX_BATCHES:
         return batches
+    if finance:
+        # Keep original block indices even when prioritising statement sections.
+        def score(batch):
+            return sum(
+                len(
+                    re.findall(
+                        "利润表|资产负债表|现金流量表|审计意见|营业收入|资产总计|现金流量净额|利息支出",
+                        part,
+                    )
+                )
+                for _, part in batch.values()
+            )
+
+        priority = sorted(range(len(batches)), key=lambda i: score(batches[i]), reverse=True)
+        keep = set(priority[:_MAX_BATCHES])
+        for i, b in enumerate(batches):
+            if i not in keep:
+                for index, _ in b.values():
+                    blocks[index]["finance_skipped"] = True
+        return [b for i, b in enumerate(batches) if i in keep]
     last = len(batches) - 1
     return [batches[round(last * i / (_MAX_BATCHES - 1))] for i in range(_MAX_BATCHES)]
 
@@ -148,6 +170,9 @@ async def extract_material_fields(model, type_id, blocks):
     failed = False
     _, labels = extraction_labels(type_id, for_model=True)
     instruction = _INSTRUCTIONS + (CHARTER_EXTRACTION if type_id == "M04" else "")
+    if professional_route(type_id) == "finance":
+        instruction += EXTRACT
+        batches = _model_batches(blocks, finance=True)
     for batch in batches:
         payload = json.dumps(
             {
@@ -163,6 +188,9 @@ async def extract_material_fields(model, type_id, blocks):
         except Exception as error:
             logger.warning("尽调材料模型提取失败 | 异常类型=%s", type(error).__name__)
             failed = True
+            if professional_route(type_id) == "finance":
+                for index, _ in batch.values():
+                    blocks[index]["finance_skipped"] = True
             continue
         for field in answer.fields:
             if not (location := batch.get(field.ref)) or field.field not in labels:

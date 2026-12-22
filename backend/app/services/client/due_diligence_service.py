@@ -3,8 +3,20 @@
 import re
 from decimal import Decimal
 
-from app.agents.due_diligence.credit import MONEY, PROFIT_ITEMS, _periods, reviewed_case_result
-from app.agents.due_diligence.nodes.analysis import PERIOD_SUFFIXES, TITLES
+from app.agents.due_diligence.credit import normalize_name, reviewed_case_result
+from app.agents.due_diligence.subagents.finance.calculations.inputs import (
+    PERIOD_SUFFIXES,
+    SCOPED_TEXT,
+    TITLES,
+    scoped_slot,
+    slot,
+)
+from app.agents.due_diligence.subagents.finance.schemas import (
+    FINANCIAL,
+    MONEY,
+    PROFIT_ITEMS,
+    statement_for,
+)
 from app.core.errors import AppError
 from app.infrastructure.documents.due_diligence_report import PHOTOS
 from app.schemas.due_diligence import IMAGE_FORMATS
@@ -38,7 +50,9 @@ def draft_view(case, slots):
     put("申请授信额度", case["amount_wan"])
     put("申请产品", case["loan_type"])
     put("主办调查人", case["customer_manager"])
-    periods = _periods([e for e in case["evidence"] if e.get("reviewable")])
+    finance = case.get("modules", {}).get("finance", {})
+    selected = finance.get("scopes", {}).get(finance.get("report_scope"))
+    periods = selected["periods"] if selected else []
     for key, f in fields.items():
         if f["source"] == "conflict":
             title, sep, tail = key.partition("（")
@@ -70,8 +84,7 @@ def draft_view(case, slots):
                 "材料",
                 f["evidence_ids"],
             )
-    current = periods[0].removesuffix("年") if periods else "本期"
-    current = re.sub(r"年(\d+)月$", lambda m: f"-{int(m[1]):02}", current)
+    current = periods[0] if periods else "本期"
     for m in analysis.get("metrics", []):
         if (
             m["label"] in {"资产负债率", "流动比率", "速动比率"}
@@ -83,13 +96,52 @@ def draft_view(case, slots):
     for ch in analysis.get("chapters", []):
         key = ch["key"]
         put(key, ch["text"], "AI", ch["evidence_ids"])
+        if selected and key in SCOPED_TEXT and not ch["text"]:
+            put(key, ch["base"], "计算", ch["evidence_ids"])
         if ch.get("stale") and not ch["text"]:
             stale[key] = ch["stale"]
+    if selected:
+        summary = selected["modules"][-1]
+        warning = "；".join(
+            selected["warnings"] + [f"{r['period']} {r['message']}" for r in selected["risks"]]
+        )
+        if selected["missing"]:
+            warning += "。请补充" + "、".join(selected["missing"])
+        key = "财务经营状况整体评价"
+        evaluation = "。".join(
+            filter(
+                None,
+                [
+                    summary["text"] or (values.get(key) if origins.get(key) == "AI" else ""),
+                    summary["summary"],
+                ],
+            )
+        )
+        put(
+            key,
+            evaluation,
+            "AI" if summary["text"] or origins.get(key) == "AI" else "计算",
+            references.get(key, []),
+        )
+        for key, content in (
+            ("风险分析", warning),
+            ("第一还款来源评价", warning),
+        ):
+            if content:
+                text = "。".join(filter(None, [values.get(key, ""), content]))
+                put(
+                    key,
+                    text,
+                    "AI" if origins.get(key) == "AI" else "计算",
+                    references.get(key, []),
+                )
     photos = {m["id"] for m in case["materials"] if m["included"] and m["suffix"] in IMAGE_FORMATS}
     edits = {
         k: v for k, v in edits.items() if k in slots and (k not in PHOTOS or not v or v in photos)
     }
+    bound = any(s["periods"] for s in finance.get("scopes", {}).values())
     case["draft"] = {
+        "needs_scope": [key for key in slots if scoped_slot(key)] if bound and not selected else [],
         "values": {**values, **edits},
         "manual": edits,
         "automatic": values,
@@ -104,14 +156,48 @@ def draft_view(case, slots):
 
 def apply_draft(case, previous, materials, request, slots):
     edits = previous.setdefault("overrides", {})
+    current = reviewed_case_result(case, materials, previous)["modules"]["finance"]
+    decisions = previous.setdefault("finance_decisions", {}).setdefault(
+        normalize_name(case["company_name"]), {}
+    )
+    selected = current["report_scope"]
+    scopes = current["scopes"]
+    if request.report_scope:
+        if not scopes.get(request.report_scope, {}).get("periods"):
+            raise AppError("INVALID_CONVERSATION_INPUT", "请选择本案有效的报告口径", 422)
+        decisions["report_scope"] = request.report_scope
+    seen = set()
+
+    def save(scope, period, label, value):
+        address = (scope, period, label)
+        if address in seen or period not in scopes.get(scope, {}).get("periods", []):
+            raise AppError("INVALID_CONVERSATION_INPUT", "财务位置重复或口径、期间失效", 422)
+        seen.add(address)
+        values = decisions.setdefault("values", {}).setdefault(scope, {}).setdefault(period, {})
+        if value is None:
+            values.pop(label, None)
+        else:
+            values[label] = value.strip().removesuffix("万元")
+
+    for change in request.finance_edits:
+        if statement_for(change.label) != change.statement:
+            raise AppError("INVALID_CONVERSATION_INPUT", "报表和科目不匹配", 422)
+        save(
+            change.scope,
+            change.period,
+            change.label,
+            "" if change.operation == "clear" else change.value,
+        )
+    positions = {
+        slot(label, suffix): (label, n)
+        for label in FINANCIAL
+        for n, suffix in enumerate(PERIOD_SUFFIXES)
+    }
     photos = {m["id"] for m in materials if m["included"] and m["suffix"] in IMAGE_FORMATS}
     for key, value in request.changes.items():
         if key not in slots:
             raise AppError("INVALID_CONVERSATION_INPUT", "未知的报告位置", 422)
-        if value is None:
-            edits.pop(key, None)
-            continue
-        if (
+        if value is not None and (
             (slots[key] == "photo" and value and value not in photos)
             or (slots[key] == "check" and value not in ("", "1"))
             or re.search(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]", value)
@@ -122,7 +208,23 @@ def apply_draft(case, previous, materials, request, slots):
                 raise AppError(
                     "INVALID_CONVERSATION_INPUT", f"{key} 请按万元填写数字，最多四位小数", 422
                 )
-        edits[key] = value
+        target = edits
+        if scoped_slot(key) and not any(s["periods"] for s in scopes.values()):
+            target = decisions.setdefault("unbound", {})
+        elif scoped_slot(key):
+            if not selected:
+                raise AppError("INVALID_CONVERSATION_INPUT", "请先选择报告口径", 422)
+            if key in positions:
+                label, n = positions[key]
+                periods = scopes[selected]["periods"]
+                if n < len(periods):
+                    save(selected, periods[n], label, value)
+                    continue
+            target = decisions.setdefault("text", {}).setdefault(selected, {})
+        if value is None:
+            target.pop(key, None)
+        else:
+            target[key] = value
     return reviewed_case_result(case, materials, previous)
 
 

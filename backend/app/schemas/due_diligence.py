@@ -4,7 +4,14 @@ from decimal import Decimal
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    field_validator,
+    model_validator,
+)
 
 AGENT_ID = "due_diligence"
 MIB = 1024 * 1024
@@ -67,13 +74,36 @@ class RunRequest(RequestModel):
     material_ids: list[UUID] = Field(default_factory=list, max_length=MAX_MATERIALS)
 
 
+class FinanceEdit(RequestModel):
+    scope: str = Field(min_length=1, max_length=80)
+    statement: Literal["资产负债表", "利润表", "现金流量表"]
+    period: str = Field(min_length=1, max_length=40)
+    label: str = Field(min_length=1, max_length=60)
+    operation: Literal["set", "clear", "reset"]
+    value: str | None = Field(default=None, pattern=r"^-?(?:0|[1-9][0-9]{0,14})(?:\.[0-9]{1,4})?$")
+
+    @model_validator(mode="after")
+    def check_operation(self):
+        if (self.operation == "set") != (self.value is not None):
+            raise ValueError("仅填值操作需要金额（万元）")
+        return self
+
+
 class DraftUpdate(RequestModel):
     model_config = ConfigDict(str_strip_whitespace=False)
     revision: Revision
     # null releases an override, whereas an empty string explicitly clears a slot.
     changes: dict[str, Annotated[str, Field(max_length=5000)] | None] = Field(
-        min_length=1, max_length=400
+        default_factory=dict, max_length=400
     )
+    report_scope: str | None = Field(default=None, min_length=1, max_length=80)
+    finance_edits: list[FinanceEdit] = Field(default_factory=list, max_length=400)
+
+    @model_validator(mode="after")
+    def require_edit(self):
+        if not (self.changes or self.report_scope or self.finance_edits):
+            raise ValueError("至少提交一项修改")
+        return self
 
 
 class ReportRequest(RequestModel):

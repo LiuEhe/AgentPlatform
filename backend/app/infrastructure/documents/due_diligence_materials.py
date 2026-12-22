@@ -197,7 +197,9 @@ def _routed_pages(path, vision):
                     )
                 )
                 complex_table = bool(
-                    re.search("资产负债表|利润表|银行流水|发票明细|营业执照", text)
+                    re.search(
+                        "资产负债表|利润表|现金流量表|损益表|银行流水|发票明细|营业执照", text
+                    )
                 )
                 if not scan and not complex_table:
                     blocks.append({"locator": locator, "text": text})

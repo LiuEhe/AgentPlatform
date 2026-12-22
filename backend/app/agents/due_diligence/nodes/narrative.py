@@ -95,6 +95,7 @@ async def enrich(result, context, *, analysis_only=False):
         and not ch["confirmed"]
         and not ch.get("text")
         and ch["key"] not in result.get("overrides", {})
+        and ch["key"] not in result.get("scope_overrides", {})
     }
     if not chapters:
         return

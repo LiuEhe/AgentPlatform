@@ -8,7 +8,15 @@ from decimal import Decimal
 from pathlib import Path
 from uuid import NAMESPACE_URL, uuid5
 
-from openpyxl.utils.cell import column_index_from_string, get_column_letter
+from app.agents.due_diligence.nodes.routing import professional_route
+from app.agents.due_diligence.subagents.finance.extraction.statements import extract_statements
+from app.agents.due_diligence.subagents.finance.schemas import (
+    DISCLOSURES,
+    FINANCIAL,
+    MONEY,
+    PERIOD,
+    TYPES,
+)
 
 _CATALOG = {
     row["id"]: row
@@ -37,71 +45,8 @@ SELECTABLE_MATERIAL_TYPES = (
     "M10",
     "M21",
     "M07",
-    "M39",
+    *TYPES,
     "M51",
-)
-PROFIT_ITEMS = frozenset(
-    {
-        "营业收入",
-        "营业成本",
-        "营业税金及附加",
-        "主营业务利润",
-        "营业费用",
-        "管理费用",
-        "财务费用",
-        "营业利润",
-        "营业外收入",
-        "营业外支出",
-        "利润总额",
-        "所得税费用",
-        "净利润",
-    }
-)
-FINANCIAL = PROFIT_ITEMS | frozenset(
-    {
-        "应收票据",
-        "预付账款",
-        "其他应收款",
-        "其他流动资产",
-        "长期股权投资",
-        "固定资产",
-        "在建工程",
-        "工程物资",
-        "固定资产清理",
-        "无形资产",
-        "长期待摊费用",
-        "累计摊销",
-        "递延所得税资产",
-        "应付工资",
-        "预收款项",
-        "应付票据",
-        "应交税费",
-        "应付利息",
-        "其他应付款",
-        "其他流动负债",
-        "股本",
-        "资本公积",
-        "盈余公积",
-        "未分配利润",
-        "资产总计",
-        "负债合计",
-        "所有者权益合计",
-        "负债和所有者权益合计",
-        "流动资产合计",
-        "流动负债合计",
-        "货币资金",
-        "应收账款",
-        "存货",
-        "短期借款",
-        "应付账款",
-        "长期借款",
-        "经营活动产生的现金流量净额",
-    }
-)
-MONEY = r"(-?(?:0|[1-9][0-9]{0,14})(?:\.[0-9]{1,4})?)(万元|元)"
-PERIOD = (
-    r"(?:19|20)[0-9]{2}(?:年(?:0?[1-9]|1[0-2])月(?:累计)?|年(?:第?[1-4]季度(?:累计)?)?"
-    r"|-(?:0[1-9]|1[0-2]))?"
 )
 _UNKNOWN = {"", "未知", "待补充", "待核验", "不详", "暂无", "暂无数据", "空", "无数据", "-", "xxx"}
 _DIRECT = {
@@ -168,7 +113,6 @@ _DIRECT = {
         "企业性质": "企业性质",
     },
     "M36": {"人数": "员工人数"},
-    "M39": {key: key for key in FINANCIAL},
     "M49": {"查询结果": "借款人涉诉情况", "处理结果": "借款人涉诉情况"},
     "M61": {"裁判结果": "借款人涉诉情况", "执行状态": "借款人涉诉情况"},
 }
@@ -216,93 +160,27 @@ def _pairs(text, *, identity_ocr=False):
                     yield label, value, cell.strip()
 
 
-def _financial_rows(blocks):
-    """Maintain columns inside each page, never infer across unrelated pages."""
-    for block in blocks:
-        if block.get("quality") == "partial":
-            continue
-        if re.match(r".+![A-Z]+\d+", block["locator"]):
-            yield block
-            continue
-        for number, line in enumerate(block["text"].splitlines(), 1):
-            cells = re.split(r"\t| {2,}", line)
-            if len(cells) > 512:
-                continue
-            page = block["locator"]
-            yield {
-                **block,
-                "text": "\t".join(cells),
-                "page": page,
-                "locator": f"{page}!A{number}:{get_column_letter(len(cells))}{number}",
-            }
-
-
-def _table_financial(material_id, blocks):
-    """Match explicit period columns to cells in the same worksheet and currency context."""
-    sheet_context = {}
-    for block in _financial_rows(blocks):
-        match = re.fullmatch(r"(.+)!([A-Z]+)([0-9]+)(?::([A-Z]+)\3)?", block["locator"])
-        if not match:
-            continue
-        sheet, start, row, end = match.groups()
-        context = sheet_context.setdefault(sheet, {"periods": {}, "unit": "", "subject": ""})
-        for key, value, _ in _pairs(block["text"]):
-            if key == "单位":
-                context["unit"] = value if value in {"万元", "元"} else ""
-            if key in _SUBJECT_LABELS:
-                if value != context["subject"]:
-                    context.update(subject=value, periods={}, unit="")
-        cells = [v.strip() for v in block["text"].split("\t")]
-        first = column_index_from_string(start)
-        if len(cells) != column_index_from_string(end or start) - first + 1:
-            continue
-        if cells[0] in {"项目", "报表项目", "科目", "科目名称"}:
-            context["periods"] = {
-                first + i: p for i, p in enumerate(cells[1:], 1) if re.fullmatch(PERIOD, p)
-            }
-        subject = re.sub(r"^(?:[一二三四五六]、|[加减][：:])", "", cells[0]).strip()
-        if subject == "负债和所有者权益总计":
-            subject = "负债和所有者权益合计"
-        if subject not in FINANCIAL or not context["unit"] or not context["subject"]:
-            continue
-        for offset, amount in enumerate(cells[1:], 1):
-            column = first + offset
-            value = amount + context["unit"]
-            period = context["periods"].get(column)
-            if not period or not _value_ok(subject, value):
-                continue
-            locator = (
-                f"{sheet} 行 {row} 列 {column}"
-                if "page" in block
-                else f"{sheet}!{get_column_letter(column)}{row}"
-            )
-            identifier = str(uuid5(NAMESPACE_URL, f"{material_id}/M39/{locator}/{period}/{value}"))
-            yield {
-                "id": identifier,
-                "material_id": str(material_id),
-                "locator": locator,
-                "text": block["text"],
-                "type_id": "M39",
-                "source_field": cells[0],
-                "field_key": subject,
-                "value": value,
-                "period": period,
-                "subject": context["subject"],
-                "quality": block.get("quality", ""),
-                "mixed_subjects": False,
-            }
-
-
 def extraction_labels(type_id, *, for_model=False):
     row = _CATALOG.get(type_id, _CATALOG["M99"])
     subjects = set(row["subjects"]) | _SUBJECT_LABELS
     if for_model and type_id == "M04":
         return subjects, set(row["fields"]) | {"实际控制人"}
     accepted = set(row["fields"]) | _DIRECT.get(type_id, {}).keys() | subjects | _PERIOD_LABELS
+    if professional_route(type_id) == "finance":
+        accepted |= FINANCIAL | DISCLOSURES | {"报表口径", "币种", "单位"}
     return subjects, accepted
 
 
 def extract_evidence(material_id, type_id, blocks, *, model_entries=(), company_name=""):
+    if professional_route(type_id) == "finance":
+        return extract_statements(
+            dict(
+                material_id=str(material_id),
+                type_id=type_id,
+                blocks=blocks,
+                model_entries=list(model_entries),
+            )
+        )
     direct = _DIRECT.get(type_id, {})
     subjects, accepted = extraction_labels(type_id)
     local = (
@@ -344,13 +222,11 @@ def extract_evidence(material_id, type_id, blocks, *, model_entries=(), company_
     period = next(iter(periods)) if len(periods) == 1 else ""
     if not re.fullmatch(PERIOD, period):
         period = ""
-    result = list(_table_financial(material_id, blocks)) if type_id == "M39" else []
+    result = []
     seen = set()
     for index, label, value, quote, inferred in entries:
         block = blocks[index]
         key = direct.get(label, "")
-        if type_id == "M39" and not period:
-            key = ""
         if type_id == "M31" and label in {"期限", "利率", "用途", "申请金额", "申请执行利率"}:
             if "申请" not in quote and (
                 re.search(r"审批|批准|批复|同意授信", quote)
@@ -391,14 +267,6 @@ def extract_evidence(material_id, type_id, blocks, *, model_entries=(), company_
                 "mixed_subjects": len(subject_names) > 1,
             }
         )
-    if type_id == "M39":
-        scopes = {e["value"] for e in result if e["source_field"] == "报表口径"}
-        currencies = {e["value"] for e in result if e["source_field"] == "币种"}
-        for e in result:
-            if e["field_key"] in FINANCIAL:
-                e["scope"] = next(iter(scopes), "未标明")
-                if len(scopes) > 1 or currencies - {"元", "人民币", "人民币元", "CNY", "RMB"}:
-                    e["field_key"] = ""
     return result
 
 
@@ -508,9 +376,7 @@ def recognized_evidence(materials):
     ]
 
 
-def reviewed_case_result(case, materials, previous):
-    from app.agents.due_diligence.nodes.analysis import analyze
-
+def review_sources(case, materials, previous):
     evidence = recognized_evidence(materials)
     candidates = field_candidates(evidence, company_name=case["company_name"])
     fields = {f["field_key"]: f for f in candidates}
@@ -520,15 +386,78 @@ def reviewed_case_result(case, materials, previous):
         for x in check["issues"]
         if x["code"] in {"SUBJECT_MISMATCH", "SUBJECT_UNVERIFIED"}
     }
-    eligible = [e for e in evidence if e["material_id"] not in invalid]
+    eligible = [
+        e
+        for e in evidence
+        if e["material_id"] not in invalid
+        or (
+            e["type_id"] in TYPES
+            and e["subject"]
+            and normalize_name(e["subject"]) == normalize_name(case["company_name"])
+        )
+    ]
     fields = {
-        f["field_key"]: f for f in field_candidates(eligible, company_name=case["company_name"])
+        f["field_key"]: f
+        for f in field_candidates(
+            [e for e in eligible if e["type_id"] not in TYPES], company_name=case["company_name"]
+        )
     }
     scoped = {e["id"] for e in scoped_sources(eligible, case["company_name"])}
     result = {
+        "subject_key": normalize_name(case["company_name"]),
         "fields": fields,
         "evidence": [{**e, "reviewable": e["id"] in scoped} for e in evidence],
         "issues": check["issues"],
         "overrides": dict(previous.get("overrides", {})),
     }
+    return result
+
+
+def finance_inputs(result, materials, previous):
+    subject = result["subject_key"]
+    prior = (
+        previous.get("modules", {}).get("finance", {})
+        if previous.get("subject_key") == subject
+        else {}
+    )
+    return dict(
+        evidence=[e for e in result["evidence"] if e["type_id"] in TYPES],
+        materials=[m for m in materials if m["included"] and m.get("type_id") in TYPES],
+        previous={
+            "decisions": previous.get("finance_decisions", {}).get(subject, {}),
+            "prior": prior,
+        },
+    )
+
+
+def reviewed_case_result(case, materials, previous):
+    from app.agents.due_diligence.subagents.finance import recalculate_finance
+
+    result = review_sources(case, materials, previous)
+    finance = recalculate_finance(**finance_inputs(result, materials, previous))
+    return summarize(case, result, previous, finance)
+
+
+def summarize(case, result, previous, finance):
+    from app.agents.due_diligence.nodes.analysis import analyze
+    from app.agents.due_diligence.subagents.finance.calculations.inputs import project
+
+    decisions = previous.get("finance_decisions", {})
+    selected = finance["report_scope"]
+    result.update(format_version=2, modules={"finance": finance}, finance_decisions=decisions)
+    current = decisions.get(result["subject_key"], {})
+    unbound = current.get("unbound", {})
+    projected = dict(current.get("text", {}).get(selected, {}))
+    if any(s["periods"] for s in finance["scopes"].values()):
+        finance["unbound_edits"] = unbound
+    else:
+        projected.update(unbound)
+    project(finance, result["fields"], projected)
+    result["scope_overrides"] = projected
+    result["issues"] = [
+        i
+        for i in result["issues"]
+        if i["code"] != "BALANCE_MISMATCH"
+        and not (i["code"] == "FIELD_CONFLICT" and _base_key(i["field_key"]) in FINANCIAL)
+    ]
     return analyze(case, result, previous)

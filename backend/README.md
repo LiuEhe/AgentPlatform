@@ -89,14 +89,14 @@ uv run uvicorn app.main:create_app --factory --reload --no-access-log --loop app
 
 单案最多同时调度 10 份材料，每份结束后补入下一份。尽调任务共用 4 个本地解析名额和 2 个模型请求名额。可能需要 OCR 的 PDF 和图片 共用其中最多 2 个解析名额，给 Word、Excel 留出空间。文件等待模型时会释放本地解析名额。OCR 在 CPU 上运行，单个 ONNX 会话的算子内线程数最多为 2。取消运行后，已开始的本地解析在退出时释放名额。
 
-识别时会把解析后的材料原文、文字块编号和字段定义发送给本轮所选模型，原文可能含企业及个人身份信息。每块文字在后端绑定原件位置，模型返回字段候选、原文摘录和编号。后端核对类型、字段、摘录、值和案件主体，再把候选交给调查人审核。整份原件留在本机，启用视觉能力时按页发送图像，文件名和本地路径无需作为模型元数据发送。模型调用关闭内容回调和追踪。未指定分类时先用首批文字判断类型，再提取字段。较长材料的字段提取最多发送四批，每批最多 14,000 个原文字符，均匀取样超出批次上限的内容，本地规则仍读取全部已解析文字。高像素图片保留原件，OCR 副本等比缩放至 800 万像素以内，上传上限为 4000 万像素及 32 MiB。尽调 PDF 解析接近时限时，在页与页之间停止，已有文字按原页码保留，剩余页标为待核验。
+识别时会把解析后的材料原文、文字块编号和字段定义发送给本轮所选模型，原文可能含企业及个人身份信息。每块文字在后端绑定原件位置，模型返回字段候选、原文摘录和编号。后端核对类型、字段、摘录、值和案件主体，再把候选交给调查人审核。整份原件留在本机，启用视觉能力时按页发送图像，文件名和本地路径无需作为模型元数据发送。模型调用关闭内容回调和追踪。未指定分类时先用首批文字判断类型，再提取字段。较长材料的字段提取最多发送四批，每批最多 14,000 个原文字符，超出批次上限时财务文件优先选取报表和审计段落并提示未覆盖位置，其他文件均匀取样，本地规则仍读取全部已解析文字。高像素图片保留原件，OCR 副本等比缩放至 800 万像素以内，上传上限为 4000 万像素及 32 MiB。尽调 PDF 解析接近时限时，在页与页之间停止，已有文字按原页码保留，剩余页标为待核验。
 
 案件详情的 `materials[].has_recognized_text` 表示材料是否保存了本轮解析的文本块，审稿页用它判断图片识别是否读到了文字。
 
 案件详情提供完整的 `material_types` 和有序的 `selectable_material_types`。手动分类和指定分类上传使用后者，留空时由识别流程自动分类。
 
 - 建档提交 `company_name`、`amount_wan`、`loan_type`、`customer_manager` 和 `client_request_id`。案件详情的 `layout` 与 `draft` 分别提供模板结构和填写状态。
-- `PATCH /{case_id}/draft` 接收 revision 和 changes 键值表。空字符串表示人工清空，null 解除人工覆盖。响应返回更新后的案件数据，沿用原布局和材料分类。修订冲突返回 409。
+- `PATCH /{case_id}/draft` 接收 `revision`，同时提交 `changes`、`report_scope`、`finance_edits` 中至少一项。普通模板位用空字符串清空，用 null 解除覆盖。响应返回更新后的案件数据，沿用原布局和材料分类。修订冲突返回 409。
 - `POST /{case_id}/runs` 的 action 可选 recognize、retry 或 analyze，分别执行整案识别、指定材料重试和仅更新 AI 分析。人工改动后自动复算并使相关旧分析失效。
 - `POST /{case_id}/reports` 接收 revision 和 client_request_id，返回一份完整 DOCX。报告按请求生成，不保存历史副本。缺失位置保留空白。
 
@@ -106,7 +106,7 @@ uv run uvicorn app.main:create_app --factory --reload --no-access-log --loop app
 
 系统根据文本层、图片占比、表格标题和模型能力选择读取方式。启用视觉时可直接读取图片和部分 PDF 页面，图像仅用于当次请求，不进入案件和追踪。每件 PDF 临时 JPEG 编码总预算 12 MiB，超限页提示复核。视觉转录和 OCR 明细需对照原件核实。包含无法读取行的材料不参与合计。所有汇总、单位转换、周转指标、差额和占比由代码使用 Decimal 计算。AI 文字仅允许引用当前指标。
 
-业务评审可查阅[报告模板审核稿](../docs/due-diligence-report-template.md)和[结构化字段目录](../docs/due-diligence-report-template.json)。
+业务评审可查阅[报告模板审核稿](../docs/plan/due-diligence-report-template.md)和[结构化字段目录](../docs/plan/due-diligence-report-template.json)。
 
 以下业务路径默认带 `/api/v1`，可由 `API_PREFIX` 修改。认证要求见下文。
 
@@ -288,6 +288,26 @@ uv run python -m scripts.run_langfuse_experiments --dataset tests/fixtures/langf
 在 `backend/` 运行 `uv run ruff check app scripts tests` 和 `uv run pytest`。数据库用例须显式提供专用 `TEST_DATABASE_URL`，不能使用应用库；准备方法见[测试与维护](../docs/database.md#测试与维护)。
 
 检查覆盖与人工验收边界统一见[质量门禁](../docs/ai-coding/quality-gates.md)。代码位置见[项目目录](../docs/ai-coding/project-structure.md)，分层约束见[架构规则](../docs/ai-coding/architecture-rules.md)。
+
+### 财务子智能体
+
+[主流程](app/agents/due_diligence/graph/credit_workflow.py)只分派财务报表 M39、现金流量表 M22、审计报告 M40 和财务报表附注 M15。上传时可以手选。在文件内部按三表、口径、期间、科目归集证据，附注利息可以补充利息保障倍数。合并和母公司各自生成九模块结果。仅有单一可用组时自动采用，口径未标明的文件各自成组，须核对提示。多组未选时报告财务位置暂空。
+
+案件详情和保存响应的 `modules.finance` 含 `status`、`report_scope`、`scopes`、`warnings`、`missing`、`unassigned` 和 `unbound_edits`。口径内的 `cells` 保留原始候选引用、自动值及采用值。用 `evidence_ids` 关联案件证据。取值依次考虑人工决定、范围可核对的经审计主表、企业报表。等位不同值留空，差异保留在 `risks`。金额以元计算，报告表格和编辑接口使用万元。缺项时保留可算指标、复核建议和资料局限。
+
+以下请求选择母公司并修改指定期间的收入。单独切换口径可省略 `finance_edits`。清空与恢复分别用 `clear` 和 `reset`，两者均省略 `value`。同次请求中的 `changes` 属于切换前口径，同一事实重复提交返回 422。
+
+```json
+{
+  "revision": 3,
+  "report_scope": "母公司",
+  "finance_edits": [
+    {"scope":"母公司","period":"2025","statement":"利润表","label":"营业收入","operation":"set","value":"8200"}
+  ]
+}
+```
+
+[复算入口](app/agents/due_diligence/subagents/finance/nodes/analysis.py)供识别、草稿保存、读取与 Word 生成共用。仅识别和更新分析任务调用模型。人工调整后输入签名变化的解读标记失效，系统复算值和风险保持可见。部署前核对[案件格式和存量边界](../docs/database.md)。
 
 ### 尽调实现与验证依据
 

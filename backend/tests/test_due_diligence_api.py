@@ -237,6 +237,9 @@ def test_enabled_material_types_and_manager():
             "征信报告",
             "房租信息",
             "财务报表",
+            "现金流量表",
+            "审计报告",
+            "财务报表附注",
             "现场调查影像",
         ]
         assert "M31" in case["material_types"] and "M31" not in case["selectable_material_types"]
@@ -537,3 +540,99 @@ def test_ai_only_refresh_preserves_edits_and_invalidates_changed_metrics(
         cleared = patch(5, {"资产总计（本期）": ""})
         assert "资产负债率" not in cleared["values"]
         assert key in cleared["stale"]
+
+
+def test_financial_scope_review_and_word(monkeypatch, fake_model_factory):
+    async def handler(schema, messages):
+        if schema.__name__ == "MaterialClassification":
+            return schema(type_id="M39")
+        if schema.__name__ == "MaterialExtraction":
+            return schema(fields=[])
+        return schema(paragraphs=[])
+
+    monkeypatch.setattr("app.main.create_llm_service", lambda _: fake_model_factory(handler))
+    with TestClient(
+        create_app(Settings(_env_file=None, llm_api_key="test-key", llm_model="test-model"))
+    ) as client:
+        sid = _create_case(client)
+        path = f"{PREFIX}/{sid}"
+        for kind, body in [
+            (
+                "",
+                "企业名称：示例制造有限公司\n报表期间：2025年\n合并利润表\n营业收入：12000万元\n母公司利润表\n营业收入：8200万元\n母公司资产负债表\n资产总计：1000万元\n负债合计：600万元\n所有者权益合计：380万元",
+            ),
+            (
+                "M40",
+                "被审计单位：示例制造有限公司\n审计期间：2025年\n母公司利润表\n营业收入：8000万元\n营业成本：6000万元",
+            ),
+        ]:
+            upload = client.post(
+                path + "/materials",
+                files={"file": (f"报表{kind}.docx", _document(body))},
+                data={"type_id": kind} if kind else {},
+            )
+            assert upload.status_code == 201, upload.text
+        reply = client.post(
+            path + "/runs",
+            json={"action": "recognize", "revision": 2, "client_request_id": str(uuid4())},
+        )
+        outcome = await_result(client, sid, reply)
+        assert outcome["status"] == "succeeded", outcome
+        view = client.get(path).json()
+        key = "营业收入（本期）"
+        assert view["modules"]["finance"]["report_scope"] is None
+        assert key not in view["draft"]["values"]
+
+        def save(**values):
+            response = client.patch(path + "/draft", json={"revision": view["revision"], **values})
+            assert response.status_code == 200, response.text
+            view.update(response.json())
+            assert client.get(path).json()["draft"] == view["draft"]
+
+        def verify(revenue, rate):
+            draft = view["draft"]["values"]
+            assert draft[key] == revenue
+            assert draft["资产负债率"] == "60.00%"
+            assert "20 万元" in draft["风险分析"]
+            scopes = view["modules"]["finance"]["scopes"]
+            parent = scopes["母公司"]
+            assert len(parent["modules"]) == 9
+            assert any("200 万元" in x["message"] for x in parent["risks"])
+            assert "2025 现金流量表" in parent["missing"]
+            assert next(m["value"] for m in parent["metrics"] if m["label"] == "毛利率") == rate
+            assert (
+                next(m["value"] for m in scopes["合并"]["metrics"] if m["label"] == "营业收入")
+                == "120000000.00"
+            )
+
+        save(report_scope="母公司")
+        verify("8000", "25.00")
+        edit = dict(scope="母公司", statement="利润表", period="2025", label="营业收入")
+        save(finance_edits=[dict(**edit, operation="set", value="8200")])
+        verify("8200", "26.83")
+        save(report_scope="合并")
+        assert view["draft"]["values"][key] == "12000"
+        save(report_scope="母公司")
+        verify("8200", "26.83")
+        save(changes={key: ""})
+        assert view["draft"]["values"][key] == ""
+        save(finance_edits=[dict(**edit, operation="reset")])
+        verify("8000", "25.00")
+        duplicate = client.patch(
+            path + "/draft",
+            json={
+                "revision": view["revision"],
+                "changes": {key: "1"},
+                "finance_edits": [dict(**edit, operation="clear")],
+            },
+        )
+        assert duplicate.status_code == 422
+        report = client.post(
+            path + "/reports",
+            json={"revision": view["revision"], "client_request_id": str(uuid4())},
+        )
+        assert report.status_code == 200
+        doc = Document(BytesIO(report.content))
+        text = " ".join(doc.element.body.itertext())
+        assert "8000" in text and "60.00%" in text and "20 万元" in text
+        assert "12000" not in text
