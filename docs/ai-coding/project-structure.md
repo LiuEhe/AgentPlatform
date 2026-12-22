@@ -25,6 +25,7 @@ AgentPlatform/
 │   │   │   ├── conversation_assistant/ # 会话图、节点、提示与审核调用
 │   │   │   ├── institution_review/   # 审核图、条款子图、节点与提示
 │   │   │   ├── due_diligence/        # 授信材料识别、脱敏与证据核验
+│   │   │   │   └── subagents/finance/ # 三表提取、口径归集、指标、风险和专业评价
 │   │   │   └── anti_money_laundering/ # 流水勾稽、证据研判与人工复核
 │   │   ├── nodes/
 │   │   │   ├── document/             # DOCX、PDF、XLSX、PPTX 解析
@@ -92,7 +93,7 @@ AgentPlatform/
 | 前端账号 | `client/features/auth/` 管表单，`shared/identity/` 管共享认证及本人头像读取，`shared/http/client.ts` 管通用请求，`router/access.ts` 管访问判断 |
 | 前端会话状态 | `client/features/conversation-assistant/useConversation.ts` 协调历史、消息和流式运行；`conversationSnapshots.ts` 保存/恢复快照并失效引用，`conversationDeletions.ts` 维护删除待重试项与请求生命周期 |
 | 前端会话模板 | `ConversationWorkspace.vue` 组合会话部件，按 `workspaceProfiles.ts` 展示不同助手文案与附件类型。`AgentConversationView.vue` 接收路由工作区配置，按工作区创建独立缓存实例 |
-| 授信尽调工作台 | `client/features/due-diligence/DueDiligenceWorkbench.vue` 调用专用案件接口，组织建档与材料、材料识别、草稿复核和报告下载。`due_diligence_store.py` 持久化案件和人工覆盖，报告服务按已保存修订生成 Word |
+| 授信尽调工作台 | `client/features/due-diligence/DueDiligenceWorkbench.vue` 调用专用案件接口，组织建档与材料、材料识别、草稿复核和报告下载。`CaseReview.vue` 挂载 `finance/FinancePanel.vue` 展示报表、指标和风险。`due_diligence_store.py` 持久化案件和人工覆盖，报告服务按已保存修订生成 Word |
 | 智能体目录 | `client/views/AgentPlazaView.vue` 加载目录接口；`client/features/agent-directory/` 将已登记智能体映射到工作入口，展示同一组卡片并管理轮播与网格切换 |
 | 前端样式 | `style.css` 管公共规则；账号的 `auth.css/account.css`、会话的 `conversation.css`、审核的 `review.css`、目录的 `agent-directory.css`、首页的 `public-pages.css` 管各自样式，全部从 `main.ts` 按固定顺序加载 |
 | 通用确认框 | `shared/components/ConfirmDialog.vue` 接收打开状态、标题、说明、目标标签、按钮语气及禁用状态，输出关闭和确认事件；两端共用，业务操作留在调用方 |

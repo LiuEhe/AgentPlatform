@@ -77,6 +77,10 @@ SELECT user_id, 'system_admin' FROM restored_admin;
 
 材料的 `type_manual` 标记用户指定分类。`due_diligence_cases` 保存客户经理、修订号、识别结果及人工覆盖值。逐笔流水和发票保存在 `due_diligence_details`，随案件删除。Word 按当前修订即时生成。
 
+尽调案件空结果为 `{}`。首次识别或保存后，`due_diligence_cases.result.format_version` 为 2，独立于数据库 v8 和案件修订。财务模块结果在 `modules.finance`，口径和人工决定在 `finance_decisions`。人工决定按规范化企业名称隔离，切换建档企业后不会套用另一家企业的财务修订。金额按口径、实际期间、规范科目保存，空字符串表示明确清空。各科目唯一对应一张表。混合章节文字按口径保存。证据、表种、原值、位置和质量保存在 `due_diligence_materials.evidence`，材料移出或改类后重新归集，三表不写入流水明细表。
+
+**部署前检查**　非空旧格式结果需经单独批准的迁移后再使用。案件加载返回 409 `DUE_DILIGENCE_MIGRATION_REQUIRED` 以保护旧稿。先在获准副本清点材料、人工值和清空项，确认备份、无法归属项清单及回滚步骤。仅将可唯一定位的人工值转换到相应口径和期间。旧分析作废，证据不足的原件需重识别。核对各类计数和抽样数据后再切换。应用不执行自动迁移。
+
 | 存在哪里 | 内容 | 实现 |
 | --- | --- | --- |
 | 业务表 | 用户、登录、会话、消息、执行状态、完整审核结果与附件引用 | [身份仓储](../backend/app/infrastructure/identity/postgres_store.py)、[会话仓储](../backend/app/infrastructure/conversation/postgres_store.py) |

@@ -49,6 +49,8 @@
 
 ## 授信尽调验收
 
+财务模块变更需同时运行 `tests/agents/due_diligence/test_finance.py`、案件 API 用例和工作台测试。核对四类材料路由、跨口径引用拒收、单据去重、撤销、期间绑定、冲突和缺表。合成案件核对审计优先的 8,000 万元、改为 8,200 万元后毛利率由 25.00% 变为 26.83%、恢复自动值，以及 Word 中的 20 万元差异。切换查看口径不写入草稿，切换报告口径须先保存当前编辑。
+
 在 backend 目录使用专用 PostgreSQL 测试库，运行 `uv run pytest tests/agents/due_diligence tests/test_due_diligence_api.py tests/test_due_diligence_contracts.py tests/test_due_diligence_local_readers.py tests/test_due_diligence_reports.py tests/test_app_route_contract.py`。本机需有固定银行模板才能验证统一模板的空白及完整 Word 输出。前端使用 `pnpm test tests/features/due-diligence`。
 
 - 合成回归包含三十组不同收入规模的年度财务数据、跨期可比性、证据失效、重复发票、退款与互转、流水余额、疑点披露、图像原件确认、模型数值越界、人工清空、财务复算、AI 失效与并发修订。
