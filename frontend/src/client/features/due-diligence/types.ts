@@ -66,8 +66,10 @@ export interface BankTable {
 export type Block = { parts: Part[] } | { table: BankTable }
 export type Changes = Record<string, string | null>
 export interface CaseView extends Intake {
+  modules: { finance: import('./finance/types').Finance }
   layout: { cover: Part[][]; table: BankTable }
   draft: {
+    needs_scope: string[]
     values: Record<string, string>
     manual: Record<string, string>
     automatic: Record<string, string>

@@ -1,11 +1,16 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import FinancePanel from './finance/FinancePanel.vue'
+import FinanceNotice from './finance/FinanceNotice.vue'
+import ReviewTabs from './ReviewTabs.vue'
+import type { SaveFinance } from './finance/types'
 import DraftBlocks from './DraftBlocks.vue'
 import type { CaseView, Changes } from './types'
 
-const props = defineProps<{ record: CaseView; pending: Changes; disabled: boolean }>()
-const emit = defineEmits<{ change: [key: string, value: string | null]; photo: [key: string, file: File]; next: [] }>()
+const props = defineProps<{ record: CaseView; pending: Changes; disabled: boolean; saveFinance: SaveFinance }>()
+const emit = defineEmits<{ change: [key: string, value: string | null]; photo: [key: string, file: File]; next: []; materials: [] }>()
 const active = ref('')
+const tab = ref('报告草稿')
 const body = ref<HTMLElement>()
 const chapterRows = [1, 4, 32, 45, 66, 75, 77, 80, 83]
 const draft = computed(() => props.record.draft)
@@ -18,7 +23,7 @@ const form = computed(() => {
     else { manual.add(key); values[key] = value }
   }
   return {
-    id: props.record.id, values, manual, disabled: props.disabled,
+    id: props.record.id, values, manual, disabled: props.disabled, locked: new Set(d.needs_scope),
     focus: (key: string) => { active.value = key },
     change: (key: string, value: string) => { active.value = key; emit('change', key, value) },
     photo: (key: string, file: File) => emit('photo', key, file),
@@ -34,9 +39,13 @@ function jump(index: number) {
 </script>
 <template>
   <section class="dd-stack" aria-label="草稿复核">
+    <ReviewTabs v-model="tab" label="复核内容" :items="['报告草稿', '财务概览']" />
+    <FinancePanel v-show="tab === '财务概览'" :record="record" :save="saveFinance" :disabled="disabled" @materials="emit('materials')" />
+    <div v-show="tab === '报告草稿'" class="dd-stack">
+    <FinanceNotice :record="record" @review="tab = '财务概览'" />
     <p v-if="draft.model_error" class="dd-notice">AI 分析未完成，已保留可用内容。可点击「更新 AI 分析」重试。</p>
     <details v-if="stale.length" class="dd-notice">
-      <summary>数据已变化，{{ stale.length }} 处 AI 分析待更新。下载时这些位置将留空。</summary>
+      <summary>数据已变化，{{ stale.length }} 处 AI 分析待更新。下载时仅使用已更新的内容。</summary>
       <p v-for="key in stale" :key="key">{{ key }} · 更新前的内容　{{ draft.stale[key] }}</p>
     </details>
     <details v-if="unresolved.length" class="dd-notice">
@@ -76,5 +85,6 @@ function jump(index: number) {
       </div>
     </article>
     <div class="dd-actions"><button class="button button-primary" @click="emit('next')">前往报告下载 →</button></div>
+    </div>
   </section>
 </template>

@@ -29,8 +29,8 @@ export const original = (id: string, mid: string, signal: AbortSignal) => apiReq
 export type Action = 'recognize' | 'retry' | 'analyze'
 export const runCase = (c: CaseView, action: Action, material_ids: string[], client_request_id: string, signal: AbortSignal, model_id?: string) =>
   json<RunView>(item(c.id) + '/runs', 'POST', { revision: c.revision, action, client_request_id, model_id, ...(action === 'retry' ? { material_ids } : {}) }, signal)
-export const saveDraft = (c: CaseView, changes: Changes, signal: AbortSignal) =>
-  json<Omit<CaseView, 'layout'>>(item(c.id) + '/draft', 'PATCH', { revision: c.revision, changes }, signal)
+export const saveDraft = (c: CaseView, changes: Changes, signal: AbortSignal, finance?: import('./finance/types').FinancePatch) =>
+  json<Omit<CaseView, 'layout'>>(item(c.id) + '/draft', 'PATCH', { revision: c.revision, changes, ...finance }, signal)
 export const downloadReport = (c: CaseView, signal: AbortSignal) =>
   apiRequest<Blob>(item(c.id) + '/reports', {
     method: 'POST', signal, headers: { 'Content-Type': 'application/json' },

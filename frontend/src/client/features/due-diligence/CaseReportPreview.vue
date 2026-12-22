@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import FinanceNotice from './finance/FinanceNotice.vue'
 import { Download } from '@lucide/vue'
 import type { CaseView } from './types'
 defineProps<{ record: CaseView; disabled: boolean; downloading: boolean; error: string }>()
@@ -18,7 +19,8 @@ defineEmits<{ review: []; download: [] }>()
           <Download :size="16" />{{ downloading ? '正在生成…' : '下载报告' }}</button>
       </div>
     </div>
-    <p v-if="Object.keys(record.draft.stale).some(k => !(k in record.draft.manual))" class="inline-note">数据已变化，未更新的 AI 分析将留空。</p>
+    <FinanceNotice :record="record" preview @review="$emit('review')" />
+    <p v-if="Object.keys(record.draft.stale).some(k => !(k in record.draft.manual))" class="inline-note">数据已变化，旧 AI 段落不会写入报告。</p>
     <p v-if="error" class="field-error" role="alert">{{ error }}</p>
   </section>
 </template>

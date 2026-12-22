@@ -7,6 +7,7 @@ const props = defineProps<{
     id: string
     values: Record<string, string>
     disabled: boolean
+    locked: Set<string>
     manual: Set<string>
     focus: (key: string) => void
     change: (key: string, value: string) => void
@@ -40,7 +41,7 @@ function enter(key: string, event: Event) {
           :aria-label="part.key.replace('is_', '')" :disabled="form.disabled" @focus="form.focus(part.key)"
           @change="form.change(part.key, ($event.target as HTMLInputElement).checked ? '1' : '')" />
         <textarea v-else rows="1" maxlength="5000" :aria-label="part.key" :value="form.values[part.key] ?? ''"
-          :class="{ 'dd-manual': form.manual.has(part.key) }" :disabled="form.disabled"
+          :class="{ 'dd-manual': form.manual.has(part.key) }" :disabled="form.disabled || form.locked.has(part.key)"
           @focus="form.focus(part.key)" @input="enter(part.key, $event)" @compositionend="enter(part.key, $event)"></textarea>
       </template>
     </div>

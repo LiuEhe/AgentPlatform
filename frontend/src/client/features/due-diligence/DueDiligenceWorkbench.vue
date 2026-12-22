@@ -83,6 +83,11 @@ async function flush() {
   flight = savePending().finally(() => { flight = undefined })
   return flight
 }
+async function saveFinance(payload: import('./finance/types').FinancePatch) {
+  const id = current.value?.id
+  if (!await flush() || !id || id !== current.value?.id) return false
+  return patch({}, payload)
+}
 async function go(index: number) {
   if (step.value === index || !await flush()) return
   step.value = index
@@ -215,8 +220,10 @@ async function confirm() {
                 @change="(id, change) => update((c, signal) => api.updateMaterial(c, id, change, signal))" />
 
           </div>
-          <CaseReview v-if="step === 2" :key="current.id" :record="current" :pending="pending"
+          <KeepAlive :key="current.id">
+          <CaseReview v-if="step === 2" :save-finance="saveFinance" @materials="go(1)" :key="current.id" :record="current" :pending="pending"
             :disabled="!writable && !saving" @change="change" @photo="photo" @next="go(3)" />
+          </KeepAlive>
           <CaseReportPreview v-if="step === 3" :record="current" :disabled="!writable || downloading"
             :downloading="downloading" :error="downloadError" @review="go(2)" @download="getReport" />
         </template>

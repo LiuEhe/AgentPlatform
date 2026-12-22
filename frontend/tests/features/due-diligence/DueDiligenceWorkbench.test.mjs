@@ -486,3 +486,83 @@ test('a stale save blocks navigation and preserves input on refresh', async () =
   await go('刷新案件')
   expect(wrapper.get('[aria-label="风险分析"]').element.value).toBe('人工值')
 })
+
+function scope(value) {
+  return {
+    periods: ['2025'], missing: ['2025 现金流量表'], warnings: [], risks: [], disclosures: [],
+    metrics: [], modules: [{ name: '综合评价', summary: '有待核实' }],
+    cells: [{ statement: '利润表', label: '营业收入', period: '2025', value, automatic: value, origin: '审计', evidence_ids: ['e'] }],
+  }
+}
+
+async function reviewFinance(scopes, report_scope) {
+  const finance = { report_scope, warnings: [], unassigned: [], scopes }
+  records = [blank('r', { modules: { finance }, evidence: [{ evidence_id: 'note', file_name: '附注.pdf', locator: '第 3 页', text: '资产受限' }] })]
+  await show()
+  await go('草稿复核')
+  await go('财务概览')
+  return wrapper.get('[aria-label="财务分析"]')
+}
+
+test.each([['单体', '单体'], ['母公司', '母公司'], ['合并', '合并'], ['未标明:private-id', '待核实 · 文件 1']])(
+  'shows the single %s scope as text and keeps period navigation', async (name, label) => {
+    const panel = await reviewFinance({ [name]: { ...scope('8000万元'), periods: ['2025', '2024'] } }, name)
+    expect(panel.text()).toContain('报告采用 · ' + label)
+    expect(panel.text()).not.toContain('private-id')
+    expect(panel.text()).not.toContain('查看口径')
+    expect(button(label)).toBeUndefined()
+    await go('2024')
+    expect(button('2024').attributes('aria-pressed')).toBe('true')
+  },
+)
+
+test.each([true, false])('keeps disclosures accessible without offering them as statements (has statements: %s)', async hasStatements => {
+  const notes = { ...scope(), periods: [], cells: [], missing: [], disclosures: ['note'],
+    risks: [{ message: '受限资产待核实', action: '核对披露范围', labels: [], affected: [], evidence_ids: ['note'] }] }
+  const panel = await reviewFinance({ 母公司: notes, ...(hasStatements ? { 合并: scope('8000万元') } : {}) }, null)
+  expect(panel.text()).not.toContain('查看口径')
+  expect(button('母公司')).toBeUndefined()
+  if (hasStatements) {
+    expect(button('将合并用于报告')).toBeDefined()
+    expect(panel.text()).not.toContain('报告采用 · 合并')
+    await go('风险核验')
+  } else {
+    expect(panel.text()).toContain('暂无可分析的报表')
+    expect(panel.text()).not.toContain('用于报告')
+  }
+  expect(panel.text()).toContain('附注.pdf · 第 3 页')
+  expect(panel.text()).toContain('受限资产待核实')
+})
+
+test('keeps inspection local, saves the old scope first and submits only the edited fact', async () => {
+  const finance = { report_scope: '合并', warnings: [], unassigned: [], scopes: { 合并: scope('12000万元'), 母公司: scope('8000万元') } }
+  const c = blank('r', { modules: { finance }, evidence: [{evidence_id:'e', file_name:'审计.pdf', locator:'第 9 页', value:'8000万元'}] })
+  records = [c]
+  const calls = []
+  handle = async (url, init) => {
+    expect(url).toBe(root + '/r/draft')
+    const body = JSON.parse(init.body)
+    calls.push(body)
+    if (body.report_scope) finance.report_scope = body.report_scope
+    return { ...c, revision: calls.length, modules: { finance: { ...finance } } }
+  }
+  await show()
+  await go('草稿复核')
+  await wrapper.get('[aria-label="风险分析"]').setValue('合并风险')
+  await go('财务概览')
+  expect(wrapper.get('[aria-label="查看口径"]').findAll('button').map(b => b.text())).toEqual(['合并', '母公司'])
+  await go('母公司')
+  expect(calls).toHaveLength(0)
+  await go('将母公司用于报告')
+  expect(calls).toEqual([{ revision: 0, changes: {风险分析:'合并风险'} }, {revision:1,changes:{},report_scope:'母公司'}])
+  await go('三大报表')
+  await wrapper.get('[aria-label="2025 营业收入 8000万元 审计"]').trigger('click')
+  expect(wrapper.get('dialog').text()).toContain('第 9 页')
+  await wrapper.get('dialog input').setValue('8200')
+  await go('保存并复算')
+  expect(calls[2]).toEqual({ revision:2, changes:{}, finance_edits:[{scope:'母公司',statement:'利润表',period:'2025',label:'营业收入',operation:'set',value:'8200'}] })
+  await go('合并')
+  await go('报告下载')
+  expect(wrapper.text()).toContain('报告采用 · 母公司')
+  expect(calls).toHaveLength(3)
+})
