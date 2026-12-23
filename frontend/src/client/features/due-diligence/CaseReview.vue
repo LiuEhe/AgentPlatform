@@ -3,11 +3,13 @@ import { computed, ref } from 'vue'
 import FinancePanel from './finance/FinancePanel.vue'
 import FinanceNotice from './finance/FinanceNotice.vue'
 import ReviewTabs from './ReviewTabs.vue'
-import type { SaveFinance } from './finance/types'
+import type { SaveReview } from './types'
+import TaxPanel from './tax/TaxPanel.vue'
+import TaxNotice from './tax/TaxNotice.vue'
 import DraftBlocks from './DraftBlocks.vue'
 import type { CaseView, Changes } from './types'
 
-const props = defineProps<{ record: CaseView; pending: Changes; disabled: boolean; saveFinance: SaveFinance }>()
+const props = defineProps<{ record: CaseView; pending: Changes; disabled: boolean; saveReview: SaveReview }>()
 const emit = defineEmits<{ change: [key: string, value: string | null]; photo: [key: string, file: File]; next: []; materials: [] }>()
 const active = ref('')
 const tab = ref('报告草稿')
@@ -39,10 +41,12 @@ function jump(index: number) {
 </script>
 <template>
   <section class="dd-stack" aria-label="草稿复核">
-    <ReviewTabs v-model="tab" label="复核内容" :items="['报告草稿', '财务概览']" />
-    <FinancePanel v-show="tab === '财务概览'" :record="record" :save="saveFinance" :disabled="disabled" @materials="emit('materials')" />
+    <ReviewTabs v-model="tab" label="复核内容" :items="['报告草稿', '财务概览', '税务分析']" />
+    <TaxPanel v-if="tab === '税务分析' && record.modules?.tax" :key="record.revision" :record="record" :saved="record.modules.tax" :save="saveReview" :disabled="disabled" @materials="emit('materials')" />
+    <FinancePanel v-show="tab === '财务概览'" :record="record" :save="saveReview" :disabled="disabled" @materials="emit('materials')" />
     <div v-show="tab === '报告草稿'" class="dd-stack">
     <FinanceNotice :record="record" @review="tab = '财务概览'" />
+    <TaxNotice :record="record" @review="tab = '税务分析'" />
     <p v-if="draft.model_error" class="dd-notice">AI 分析未完成，已保留可用内容。可点击「更新 AI 分析」重试。</p>
     <details v-if="stale.length" class="dd-notice">
       <summary>数据已变化，{{ stale.length }} 处 AI 分析待更新。下载时仅使用已更新的内容。</summary>

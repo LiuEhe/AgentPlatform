@@ -436,6 +436,36 @@ test('one shared model selector drives recognition without per-file modes', asyn
 
 
 
+test('tax preview does not write until incomplete coverage is explicitly confirmed', async () => {
+  const selection = { subject_ids: ['a'], year: 2025, date_basis: 'treasury', amount_basis: 'net', tax_kinds: ['增值税'] }
+  const tax = { selection, version: 'first', subjects: [{ id: 'a', name: company, tax_id: '123' }], applicant: 'a',
+    kinds: ['增值税'], years: [2025], missing: ['十月待补'], warnings: [], selected_names: [company], by_kind: [], by_subject: [],
+    label: '实际入退库日期 · 实缴净额', amount: '860000.00', gross: '900000.00', net: '860000.00', refund: '40000.00' }
+  const c = blank('tx', { modules: { tax } })
+  records = [c]
+  const writes = []
+  handle = async (url, init) => {
+    if (url.includes('/review-items?')) {
+      const params = new URL(url, 'https://example.test').searchParams
+      const preview = JSON.parse(params.get('selection'))
+      return { revision: 0, summary: { ...tax, version: 'second', selection: preview, amount: '900000.00' } }
+    }
+    writes.push(JSON.parse(init.body))
+    return { ...c, revision: 1 }
+  }
+  await show()
+  await go('草稿复核')
+  await go('税务分析')
+  expect(wrapper.text()).toContain('860,000.00')
+  await go('实缴总额')
+  await go('复核并用于报告')
+  expect(writes).toHaveLength(0)
+  await go('已核对主体及缺项，确认采用 900,000.00 元')
+  expect(writes).toEqual([{ changes: {}, revision: 0, review_actions: [
+    { op: 'tax.confirm_partial', selection: { ...selection, amount_basis: 'gross' }, version: 'second', field: '上年纳税额' },
+  ] }])
+})
+
 async function go(label) {
   await button(label).trigger('click')
   await flushPromises()

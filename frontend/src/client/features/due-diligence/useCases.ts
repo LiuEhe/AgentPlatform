@@ -304,11 +304,11 @@ export function useCases(agentDisabled: () => boolean) {
     catch (reason) { if (!signal.aborted) handleError(reason) }
     finally { if (!signal.aborted) busy.value = false }
   }
-  function patch(changes: Changes, finance?: import('./finance/types').FinancePatch) {
+  function patch(changes: Changes, review?: import('./types').ReviewPatch) {
     const c = current.value
     if (!c) return false
     return write(async signal => {
-      const saved = await api.saveDraft(c, changes, signal, finance)
+      const saved = await api.saveDraft(c, changes, signal, review)
       if (!signal.aborted) accept({ ...c, ...saved })
     })
   }

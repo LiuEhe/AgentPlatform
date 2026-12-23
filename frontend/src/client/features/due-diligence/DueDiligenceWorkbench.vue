@@ -83,7 +83,7 @@ async function flush() {
   flight = savePending().finally(() => { flight = undefined })
   return flight
 }
-async function saveFinance(payload: import('./finance/types').FinancePatch) {
+async function saveReview(payload: import('./types').ReviewPatch) {
   const id = current.value?.id
   if (!await flush() || !id || id !== current.value?.id) return false
   return patch({}, payload)
@@ -221,7 +221,7 @@ async function confirm() {
 
           </div>
           <KeepAlive :key="current.id">
-          <CaseReview v-if="step === 2" :save-finance="saveFinance" @materials="go(1)" :key="current.id" :record="current" :pending="pending"
+          <CaseReview v-if="step === 2" :save-review="saveReview" @materials="go(1)" :key="current.id" :record="current" :pending="pending"
             :disabled="!writable && !saving" @change="change" @photo="photo" @next="go(3)" />
           </KeepAlive>
           <CaseReportPreview v-if="step === 3" :record="current" :disabled="!writable || downloading"
