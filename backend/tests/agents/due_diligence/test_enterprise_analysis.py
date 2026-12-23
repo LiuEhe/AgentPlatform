@@ -6,7 +6,6 @@ from types import SimpleNamespace
 
 import pytest
 
-from app.agents.due_diligence.calculations.ledger import ledger
 from app.agents.due_diligence.credit import extract_evidence, reviewed_case_result
 from app.agents.due_diligence.extraction.tables import table_evidence
 from app.agents.due_diligence.graph.credit_workflow import recognize
@@ -35,7 +34,12 @@ def doc(kind, content, mid=None):
 def sheet(kind, lines, mid=None):
     item = doc(kind, "", mid)
     blocks = [{"locator": f"明细!A{i}:J{i}", "text": line} for i, line in enumerate(lines, 1)]
-    item.update(blocks=blocks, evidence=table_evidence(item["id"], kind, blocks, COMPANY))
+    item.update(
+        blocks=blocks,
+        evidence=extract_evidence(item["id"], kind, blocks)
+        if kind == "M11"
+        else table_evidence(item["id"], kind, blocks, COMPANY),
+    )
     return item
 
 
@@ -146,9 +150,10 @@ def test_incomplete_table_and_transfer_pair():
     left = f"2025-01-02\t{COMPANY}\tA\tB\t100\t"
     right = f"2025-01-02\t{COMPANY}\tB\tA\t\t100"
     for lines in ([header, left, right], [header, left, "2025-02-01\t缺失"]):
-        evidence = sheet("M11", lines)["evidence"]
-        rows, metrics, _, _, _ = ledger([{**e, "file_name": "x"} for e in evidence], {})
-        assert not metrics
+        result = reviewed_case_result(CASE, [sheet("M11", lines)], {})
+        rows = result["details"]
+        assert not result["analysis"]["metrics"]
+        assert rows["transactions"]
         assert all(r.get("excluded") or r.get("linked_id") for r in rows["transactions"])
 
 

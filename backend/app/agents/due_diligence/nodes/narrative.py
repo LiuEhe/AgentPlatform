@@ -5,9 +5,9 @@ import re
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.agents.due_diligence.calculations.ledger import CATEGORIES
 from app.agents.due_diligence.nodes.disclosure import call_material_model
 from app.agents.due_diligence.prompts import ANALYSIS, CLASSIFY
+from app.agents.due_diligence.subagents.bank_flow.schemas import CATEGORIES
 
 
 class Suggestion(BaseModel):
@@ -72,7 +72,10 @@ async def enrich(result, context, *, analysis_only=False):
     unknown = {
         row["id"]: row
         for row in result["details"]["transactions"]
-        if not row.get("excluded") and row["category"] == "待分类" and row["memo"]
+        if row["review_state"] == "pending"
+        and row["category"] == "待分类"
+        and row["memo"]
+        and not row.get("suggestion")
     }
     if unknown and not analysis_only:
         batch = {k: r["memo"][:100] for k, r in list(unknown.items())[:40]}

@@ -11,6 +11,7 @@ from app.api.identity.guard import actor
 from app.core.errors import AppError
 from app.schemas.conversation import RunView
 from app.schemas.due_diligence import (
+    BankQuery,
     CaseCreate,
     CaseUpdate,
     DraftUpdate,
@@ -120,6 +121,11 @@ async def read_material(
 @router.post("/{case_id}/runs", status_code=202, response_model=RunView)
 async def start_run(case_id: UUID, payload: RunRequest, request: Request):
     return await service(request).start_run(actor(request), case_id, payload)
+
+
+@router.post("/{case_id}/review-items")
+async def query_transactions(case_id: UUID, payload: BankQuery, request: Request):
+    return await service(request).query_transactions(actor(request), case_id, payload)
 
 
 @router.get("/{case_id}/review-items")

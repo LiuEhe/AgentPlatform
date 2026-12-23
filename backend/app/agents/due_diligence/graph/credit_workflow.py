@@ -21,6 +21,9 @@ from app.agents.due_diligence.extraction.tables import table_evidence
 from app.agents.due_diligence.nodes.narrative import enrich
 from app.agents.due_diligence.nodes.routing import professional_route
 from app.agents.due_diligence.nodes.semantic_extraction import extract_material_fields
+from app.agents.due_diligence.subagents.bank_flow.extraction.statements import has_title
+from app.agents.due_diligence.subagents.bank_flow.graph.graph import build_bank_graph
+from app.agents.due_diligence.subagents.bank_flow.nodes.analysis import inputs as bank_inputs
 from app.agents.due_diligence.subagents.finance import build_finance_graph, recalculate_finance
 from app.agents.due_diligence.subagents.tax.extraction.documents import title_type
 from app.agents.due_diligence.subagents.tax.graph.graph import build_tax_graph
@@ -30,7 +33,8 @@ from app.schemas.conversation_turn import ConversationTurnResources
 
 FINANCE = build_finance_graph()
 TAX = build_tax_graph()
-PROFESSIONAL = {"finance": FINANCE, "tax": TAX}
+BANK = build_bank_graph()
+PROFESSIONAL = {"finance": FINANCE, "tax": TAX, "bank_flow": BANK}
 MAX_IN_FLIGHT_MATERIALS = 10
 
 
@@ -74,7 +78,9 @@ async def recognize(state: CreditState, runtime: Runtime[CreditContext]):
                 for block in blocks:
                     block.setdefault("method", "ocr" if block.get("quality") == "ocr" else "local")
                 model_entries, model_failed = [], False
-                if context.model is not None:
+                if type_id == "M99" and not item.get("type_manual") and has_title(blocks):
+                    type_id = "M11"
+                if context.model is not None and type_id != "M11":
                     async with context.model_slots:
                         type_id, model_entries, model_failed = await extract_material_fields(
                             context.model, type_id, blocks
@@ -109,7 +115,9 @@ async def recognize(state: CreditState, runtime: Runtime[CreditContext]):
                     item.get("field_key") or item.get("detail") or item.get("tax")
                     for item in evidence
                 ) and all(
-                    block.get("quality") != "partial" and not block.get("tax_incomplete")
+                    block.get("quality") != "partial"
+                    and not block.get("tax_incomplete")
+                    and not block.get("bank_errors")
                     for block in blocks
                 )
                 outcome = "complete" if type_id != "M99" and complete else "review"
@@ -207,7 +215,17 @@ async def investigate(state: CreditState, runtime: Runtime[CreditContext]):
             context=runtime.context,
         )
         tax = output["tax"]
-    result = await asyncio.to_thread(summarize, case, result, previous, finance, materials, tax)
+    flow = None
+    bank = bank_inputs(result, materials, previous)
+    if bank["materials"]:
+        runtime.context.stage("正在核对流水账户、余额、互转及经营收支")
+        out = await BANK.ainvoke(
+            {"sources": bank}, config={"callbacks": []}, context=runtime.context
+        )
+        flow = out["flow"]
+    result = await asyncio.to_thread(
+        summarize, case, result, previous, finance, materials, tax, flow
+    )
     runtime.context.stage("正在更新分析段落")
     await enrich(result, runtime.context, analysis_only=action == "analyze")
     return {"result": result, "completed_run_id": runtime.context.run_id}

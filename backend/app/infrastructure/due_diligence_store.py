@@ -211,6 +211,67 @@ class DueDiligenceStore:
                 review_result=review_result,
             )
 
+    async def transaction_page(self, actor, case_id, query, collect):
+        """Only query a published ledger at the same revision as its case."""
+        async with self.conversations.transaction() as conn:
+            case = await self._case(conn, actor, case_id)
+            require_current(case, query.revision)
+            result = json_value(case, "result")
+            if result.get("details_revision") != query.revision:
+                # Removal, reclassification and applicant changes invalidate the snapshot.
+                files = await conn.fetch(
+                    """SELECT * FROM due_diligence_materials WHERE session_id=$1 AND included
+                       AND type_id='M11' ORDER BY created_at,id""",
+                    case_id,
+                )
+                return collect(
+                    case, [material_view(m, include_extraction=True) for m in files], result
+                )
+            accounts = result["modules"]["bank_flow"]["accounts"]
+            if query.account_id and not any(a["id"] == query.account_id for a in accounts):
+                raise AppError("INVALID_CONVERSATION_INPUT", "请选择当前案件的账户", 422)
+            page = await conn.fetchrow(
+                """WITH matches AS (
+                    SELECT ordinal,detail FROM due_diligence_details
+                    WHERE session_id=$1 AND kind='transactions'
+                    AND ($2::text IS NULL OR detail->>'account_id'=$2)
+                    AND ($3::text IS NULL OR detail->>'review_state'=$3)
+                    AND ($4::text IS NULL OR detail->>'date'>=$4)
+                    AND ($5::text IS NULL OR detail->>'date'<=$5)
+                    AND ($6::numeric IS NULL OR abs((detail->>'amount')::numeric)>=$6)
+                    AND ($7::numeric IS NULL OR abs((detail->>'amount')::numeric)<=$7)
+                    AND ($8::boolean IS NULL OR ((detail->>'amount')::numeric>0)=$8)
+                    AND ($9::text='' OR strpos(lower(detail->>'memo'),lower($9))>0
+                       OR strpos(lower(detail->>'other'),lower($9))>0
+                       OR strpos(lower(detail->>'number'),lower($9))>0
+                       OR strpos(detail->>'id',lower($9))>0)
+                )
+                SELECT revision,(SELECT count(*) FROM matches) AS total,
+                  (SELECT jsonb_agg(p.detail ORDER BY p.ordinal) FROM
+                    (SELECT * FROM matches ORDER BY ordinal LIMIT $10 OFFSET $11) AS p) AS items
+                FROM due_diligence_cases WHERE session_id=$1""",
+                case_id,
+                query.account_id,
+                query.state,
+                query.start.isoformat() if query.start else None,
+                query.end.isoformat() if query.end else None,
+                query.minimum,
+                query.maximum,
+                query.direction == "income" if query.direction else None,
+                query.search,
+                query.size,
+                (query.page - 1) * query.size,
+            )
+            if not page or page["revision"] != query.revision:
+                raise AppError("DUE_DILIGENCE_STALE", "案件已更新，请刷新明细", 409)
+            return dict(
+                revision=query.revision,
+                total=page["total"],
+                page=query.page,
+                size=query.size,
+                items=json.loads(page["items"] or "[]"),
+            )
+
     async def update(self, actor, case_id, payload):
         async with self.conversations.transaction(write=True) as conn:
             case = await self._case(conn, actor, case_id, write=True)
@@ -379,7 +440,8 @@ class DueDiligenceStore:
             )
             result = await self._store_analysis(conn, case_id, result)
             row = await conn.fetchrow(
-                """UPDATE due_diligence_cases SET result=$2,revision=revision+1
+                """UPDATE due_diligence_cases SET result=$2::jsonb ||
+                   jsonb_build_object('details_revision',revision+1),revision=revision+1
                    WHERE session_id=$1 RETURNING *""",
                 case_id,
                 json.dumps(result),
@@ -469,7 +531,8 @@ class DueDiligenceStore:
             summary = await DueDiligenceStore._store_analysis(conn, case_id, outcome["result"])
             updated = await conn.fetchval(
                 """UPDATE due_diligence_cases c
-                   SET phase='review',active_run_id=NULL,revision=c.revision+1,result=$3
+                   SET phase='review',active_run_id=NULL,revision=c.revision+1,
+                   result=$3::jsonb || jsonb_build_object('details_revision',c.revision+1)
                    FROM due_diligence_runs r WHERE c.session_id=$1 AND c.active_run_id=$2
                    AND r.run_id=$2 AND r.revision=c.revision RETURNING c.revision""",
                 case_id,

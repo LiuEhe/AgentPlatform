@@ -179,6 +179,12 @@ def extraction_labels(type_id, *, for_model=False):
 
 
 def extract_evidence(material_id, type_id, blocks, *, model_entries=(), company_name=""):
+    if professional_route(type_id) == "bank_flow":
+        from .subagents.bank_flow.extraction.statements import extract_bank
+
+        return extract_bank(
+            dict(material_id=str(material_id), type_id=type_id, blocks=blocks, model_entries=[])
+        )
     if professional_route(type_id) == "finance":
         return extract_statements(
             dict(
@@ -472,9 +478,11 @@ def finance_basis(inputs):
     )
 
 
-def summarize(case, result, previous, finance, materials, tax=None):
+def summarize(case, result, previous, finance, materials, tax=None, flow=None):
     from app.agents.due_diligence.nodes.analysis import analyze
     from app.agents.due_diligence.subagents.finance.calculations.inputs import project
+
+    from .subagents.bank_flow.nodes.analysis import calculate, inputs
 
     decisions = previous.get("finance_decisions", {})
     selected = finance["report_scope"]
@@ -495,6 +503,19 @@ def summarize(case, result, previous, finance, materials, tax=None):
     if manual:
         projected[SLOT] = manual["value"]
         tax["manual_stale"] = manual["version"] != tax["version"]
+    bank_inputs = inputs(result, materials, previous)
+    flow = flow or calculate(**bank_inputs)
+    result["modules"]["bank_flow"] = flow["summary"]
+    result["bank_anchor"] = bank_inputs["anchor"]
+    result["bank_decisions"] = previous.get("bank_decisions", {})
+    projected.update({k: v["value"] for k, v in bank_inputs["decision"].get("manual", {}).items()})
+    notes = bank_inputs["decision"].get("notes", {})
+    for scope in ("case", selected or "unbound"):
+        for key, version in notes.get(scope, {}).items():
+            if version != flow["summary"]["version"] and (
+                key in projected or key in result["overrides"]
+            ):
+                flow["summary"]["stale"].append(key)
     result["scope_overrides"] = projected
     result["issues"] = [
         i
@@ -502,4 +523,4 @@ def summarize(case, result, previous, finance, materials, tax=None):
         if i["code"] != "BALANCE_MISMATCH"
         and not (i["code"] == "FIELD_CONFLICT" and _base_key(i["field_key"]) in FINANCIAL)
     ]
-    return analyze(case, result, previous)
+    return analyze(case, result, previous, flow)

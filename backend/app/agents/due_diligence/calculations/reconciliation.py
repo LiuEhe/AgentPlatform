@@ -137,7 +137,11 @@ def compare(evidence, rows, metrics, company, ask):
                     growth["evidence_ids"] + m["evidence_ids"],
                 )
     parties = {
-        k: {normalize_name(r["other"]) for r in group if not r.get("excluded") and r["other"]}
+        k: {
+            normalize_name(r["other"])
+            for r in group
+            if not r.get("excluded") and r["other"] and (k != "transactions" or r["included"])
+        }
         for k, group in rows.items()
     }
     for name, refs in contracts.items():

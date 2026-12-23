@@ -18,7 +18,7 @@ def digest(data):
     return hashlib.sha256(json.dumps(data, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
 
 
-def analyze(case, result, old):
+def analyze(case, result, old, flow):
     evidence = scoped_sources(result["evidence"], case["company_name"])
     invalid = {
         issue.get("material_id")
@@ -35,8 +35,7 @@ def analyze(case, result, old):
     usable = [e for e in evidence if e["material_id"] not in invalid]
     settings = old.get("decisions", {})
     ids = {e["id"] for e in usable}
-    overrides = {k: v for k, v in settings.get("transactions", {}).items() if k in ids}
-    rows, totals, monthly, parties, warnings = ledger(usable, overrides)
+    rows, totals, monthly, parties, warnings = ledger(usable, flow)
     manual = result["scope_overrides"]
     finance = result["modules"]["finance"]
     selected = finance["scopes"].get(finance["report_scope"])
@@ -110,6 +109,15 @@ def analyze(case, result, old):
             ("营业成本", "经营支出金额", "请核实付款账期和支出用途。"),
         ):
             left, right = lookup.get((period, first)), lookup.get((period, second))
+            if left and right and second in {"经营回款金额", "经营支出金额"}:
+                ask(
+                    f"{period} {first}与{second}待核对",
+                    f"财报 {left['value']} 元，已核实流水 {right['value']} 元。"
+                    "请先对齐含税、账期与账户范围。",
+                    action,
+                    [*left["evidence_ids"], *right["evidence_ids"]],
+                )
+                continue
             if left and right:
                 diff = Decimal(left["value"]) - Decimal(right["value"])
                 label = f"{first}与{second}差额"
@@ -163,7 +171,14 @@ def analyze(case, result, old):
         if v.get("confirmed") and v["evidence_ids"]
     }
     fingerprint = digest(
-        [case["company_name"], str(case["amount_wan"]), sorted(ids), metrics, confirmed, overrides]
+        [
+            case["company_name"],
+            str(case["amount_wan"]),
+            sorted(ids),
+            metrics,
+            confirmed,
+            flow["summary"]["version"],
+        ]
     )
     same = fingerprint == old.get("analysis", {}).get("fingerprint")
     if not same:
@@ -173,7 +188,6 @@ def analyze(case, result, old):
         previous = {}
     narratives = {}
     decisions = {
-        "transactions": overrides,
         "questions": {
             k: {"text": q["text"], "status": q["status"]}
             for k, q in questions.items()
@@ -181,10 +195,12 @@ def analyze(case, result, old):
         },
         "chapters": {},
     }
-    if same:
-        for row in rows["transactions"]:
-            if hint := old.get("suggestions", {}).get(row["id"]):
-                row.update(hint)
+    hints = {}
+    for row in rows["transactions"]:
+        if row["review_state"] == "pending" and (hint := old.get("suggestions", {}).get(row["id"])):
+            row.update(hint)
+            hints[row["id"]] = hint
+    result["suggestions"] = hints
 
     chapters = []
 

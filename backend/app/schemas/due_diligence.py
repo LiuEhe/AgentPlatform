@@ -1,5 +1,6 @@
 """Contracts for the credit due diligence workbench."""
 
+from datetime import date
 from decimal import Decimal
 from typing import Annotated, Literal
 from uuid import UUID
@@ -113,6 +114,62 @@ class TaxAction(RequestModel):
     version: str = Field(pattern=r"^[0-9a-f]{64}$")
 
 
+BankId = Annotated[str, Field(pattern=r"^[a-f0-9-]{36}$")]
+ReviewReason = Annotated[str, Field(min_length=1, max_length=180)]
+
+
+class BankScope(RequestModel):
+    op: Literal["bank_flow.select_accounts"]
+    account_ids: list[BankId] = Field(max_length=128)
+    personal: dict[BankId, ReviewReason] = Field(default_factory=dict, max_length=128)
+    own_ids: list[BankId] = Field(default_factory=list, max_length=128)
+    flow_basis: Literal["receipts", "inflow", "both"] | None = None
+
+
+class BankClassify(RequestModel):
+    op: Literal["bank_flow.classify"]
+    transaction_ids: list[BankId] = Field(min_length=1, max_length=500)
+    mode: Literal["include", "exclude", "reset"]
+    category: (
+        Literal[
+            "经营回款", "经营支出", "贷款入账", "融资还款", "关联往来", "个人消费", "非经营收支"
+        ]
+        | None
+    ) = None
+    reason: ReviewReason
+
+
+class BankLink(RequestModel):
+    op: Literal["bank_flow.link"]
+    kind: Literal["transfer", "refund", "reset"]
+    source: BankId
+    target: BankId
+    reason: ReviewReason
+
+
+class BankQuery(RequestModel):
+    revision: Revision
+    kind: Literal["transactions"]
+    page: int = Field(default=1, ge=1, le=10000000)
+    size: int = Field(default=25, ge=1, le=100)
+    account_id: BankId | None = None
+    state: Literal["pending", "included", "excluded", "linked", "blocked", "outside"] | None = None
+    search: str = Field(default="", max_length=100)
+    start: date | None = None
+    end: date | None = None
+    minimum: Decimal | None = Field(default=None, ge=0, max_digits=18, decimal_places=2)
+    maximum: Decimal | None = Field(default=None, ge=0, max_digits=18, decimal_places=2)
+    direction: Literal["income", "expense"] | None = None
+
+    @model_validator(mode="after")
+    def ordered(self):
+        if (self.start and self.end and self.start > self.end) or (
+            self.minimum is not None and self.maximum is not None and self.minimum > self.maximum
+        ):
+            raise ValueError("请核对起止日期及金额范围")
+        return self
+
+
 class DraftUpdate(RequestModel):
     model_config = ConfigDict(str_strip_whitespace=False)
     revision: Revision
@@ -121,14 +178,16 @@ class DraftUpdate(RequestModel):
         default_factory=dict, max_length=400
     )
     report_scope: str | None = Field(default=None, min_length=1, max_length=80)
-    review_actions: list[TaxAction] = Field(default_factory=list, max_length=1)
+    review_actions: list[TaxAction | BankScope | BankClassify | BankLink] = Field(
+        default_factory=list, max_length=1
+    )
     finance_edits: list[FinanceEdit] = Field(default_factory=list, max_length=400)
 
     @model_validator(mode="after")
     def require_edit(self):
         if self.review_actions:
             if self.changes or self.report_scope or self.finance_edits:
-                raise ValueError("请单独提交税务复核")
+                raise ValueError("请单独提交专业复核")
             return self
         if not (self.changes or self.report_scope or self.finance_edits):
             raise ValueError("至少提交一项修改")

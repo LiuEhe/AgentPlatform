@@ -167,6 +167,8 @@ async def extract_material_fields(model, type_id, blocks):
             return _UNKNOWN_TYPE, [], True
         if type_id not in MATERIAL_OPTIONS or type_id == _UNKNOWN_TYPE:
             return _UNKNOWN_TYPE, [], False
+    if professional_route(type_id) == "bank_flow":
+        return type_id, [], False
     entries = []
     failed = False
     _, labels = extraction_labels(type_id, for_model=True)

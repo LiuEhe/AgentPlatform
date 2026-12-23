@@ -543,6 +543,86 @@ def test_ai_only_refresh_preserves_edits_and_invalidates_changed_metrics(
         assert key in cleared["stale"]
 
 
+def test_bank_scope_paged_review_and_stale_rejection(monkeypatch, fake_model_factory):
+    async def handler(schema, messages):
+        return schema(paragraphs=[])
+
+    monkeypatch.setattr("app.main.create_llm_service", lambda _: fake_model_factory(handler))
+    with TestClient(
+        create_app(Settings(_env_file=None, llm_api_key="test-key", llm_model="test-model"))
+    ) as client:
+        sid = _create_case(client)
+        path = f"{PREFIX}/{sid}"
+        body = (
+            "中国农业银行对账单\n户名：张三\n账号：622999777888555666\n"
+            "交易日期\t交易流水号\t交易金额\t对方户名\t摘要\n"
+            "2025-01-12\t001\t800\t客户甲\t货款\n"
+            "2025-01-14\t002\t900\t客户甲\t货款"
+        )
+        response = client.post(
+            path + "/materials",
+            files={"file": ("代收.docx", _document(body))},
+            data={"type_id": "M11"},
+        )
+        assert response.status_code == 201
+        reply = client.post(
+            path + "/runs",
+            json={"action": "recognize", "revision": 1, "client_request_id": str(uuid4())},
+        )
+        outcome = await_result(client, sid, reply)
+        assert outcome["status"] == "succeeded", outcome
+        current = client.get(path).json()
+        flow = current["modules"]["bank_flow"]
+        assert "622999777888555666" not in json.dumps(flow)
+        assert flow["income"] == "0.00"
+        aid = flow["accounts"][0]["id"]
+        action = dict(
+            op="bank_flow.select_accounts", account_ids=[aid], personal={aid: "核实经营代收授权"}
+        )
+        saved = client.patch(
+            path + "/draft", json={"revision": current["revision"], "review_actions": [action]}
+        )
+        assert saved.status_code == 200, saved.text
+        revision = saved.json()["revision"]
+        query = dict(
+            kind="transactions",
+            revision=revision,
+            page=2,
+            size=1,
+            search="客户甲",
+            minimum="700",
+            state="pending",
+        )
+        page = client.post(path + "/review-items", json=query)
+        assert page.status_code == 200, page.text
+        assert page.json()["total"] == 2
+        item = page.json()["items"][0]
+        assert item["number"] == "002" and "622999777888555666" not in page.text
+        action = dict(
+            op="bank_flow.classify", transaction_ids=[item["id"]], mode="include", reason="已核实"
+        )
+        payload = dict(revision=revision, review_actions=[action])
+        invalid = dict(action, transaction_ids=[item["id"], str(uuid4())])
+        assert (
+            client.patch(path + "/draft", json=dict(payload, review_actions=[invalid])).status_code
+            == 422
+        )
+        assert client.patch(path + "/draft", json=payload).status_code == 200
+        assert client.patch(path + "/draft", json=payload).status_code == 409
+        assert client.post(path + "/review-items", json=query).status_code == 409
+        flow = client.get(path).json()["modules"]["bank_flow"]
+        assert flow["income"] == "900.00" and flow["pending"] == 1
+        current = client.get(path).json()
+        removed = client.patch(
+            path + "/materials/" + item["material_id"],
+            json={"revision": current["revision"], "included": False},
+        )
+        assert removed.status_code == 200, removed.text
+        query["revision"] = client.get(path).json()["revision"]
+        empty = client.post(path + "/review-items", json=query)
+        assert empty.status_code == 200 and empty.json()["total"] == 0
+
+
 def test_tax_review_preview_commit_and_word(monkeypatch, fake_model_factory):
     async def handler(schema, messages):
         if schema.__name__ == "MaterialExtraction":

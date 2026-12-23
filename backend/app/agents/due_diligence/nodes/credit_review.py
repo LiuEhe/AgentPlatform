@@ -250,6 +250,14 @@ def evaluate(case, materials, fields):
             )
             continue
         names = {normalize_name(e.get("subject", "")) for e in items} - {""}
+        if kind == "M11":
+            # Personal receipts are evaluated by the account and transaction review.
+            items = [
+                e for e in items if e.get("detail") and normalize_name(e["subject"]) == company
+            ]
+            if not items:
+                continue
+            names = {company}
         if kind in TAX_TYPES:
             items = [e for e in items if normalize_name(e["subject"]) == company and e.get("tax")]
             if not items:
