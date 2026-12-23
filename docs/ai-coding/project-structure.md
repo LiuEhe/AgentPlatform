@@ -25,7 +25,9 @@ AgentPlatform/
 │   │   │   ├── conversation_assistant/ # 会话图、节点、提示与审核调用
 │   │   │   ├── institution_review/   # 审核图、条款子图、节点与提示
 │   │   │   ├── due_diligence/        # 授信材料识别、脱敏与证据核验
-│   │   │   │   └── subagents/finance/ # 三表提取、口径归集、指标、风险和专业评价
+│   │   │   │   └── subagents/
+│   │   │   │       ├── finance/      # 三表提取、口径归集、指标、风险和专业评价
+│   │   │   │       └── tax/          # 所得税、增值税申报、缴退税归集与财税核验
 │   │   │   └── anti_money_laundering/ # 流水勾稽、证据研判与人工复核
 │   │   ├── nodes/
 │   │   │   ├── document/             # DOCX、PDF、XLSX、PPTX 解析

@@ -291,7 +291,7 @@ uv run python -m scripts.run_langfuse_experiments --dataset tests/fixtures/langf
 
 ### 财务子智能体
 
-[主流程](app/agents/due_diligence/graph/credit_workflow.py)只分派财务报表 M39、现金流量表 M22、审计报告 M40 和财务报表附注 M15。上传时可以手选。在文件内部按三表、口径、期间、科目归集证据，附注利息可以补充利息保障倍数。合并和母公司各自生成九模块结果。仅有单一可用组时自动采用，口径未标明的文件各自成组，须核对提示。多组未选时报告财务位置暂空。
+[主流程](app/agents/due_diligence/graph/credit_workflow.py)将以下材料分派给财务子图。财务报表 M39、现金流量表 M22、审计报告 M40 和财务报表附注 M15。上传时可以手选。在文件内部按三表、口径、期间、科目归集证据，附注利息可以补充利息保障倍数。合并和母公司各自生成九模块结果。仅有单一可用组时自动采用，口径未标明的文件各自成组，须核对提示。多组未选时报告财务位置暂空。
 
 案件详情和保存响应的 `modules.finance` 含 `status`、`report_scope`、`scopes`、`warnings`、`missing`、`unassigned` 和 `unbound_edits`。口径内的 `cells` 保留原始候选引用、自动值及采用值。用 `evidence_ids` 关联案件证据。取值依次考虑人工决定、范围可核对的经审计主表、企业报表。等位不同值留空，差异保留在 `risks`。金额以元计算，报告表格和编辑接口使用万元。缺项时保留可算指标、复核建议和资料局限。
 
@@ -308,6 +308,16 @@ uv run python -m scripts.run_langfuse_experiments --dataset tests/fixtures/langf
 ```
 
 [复算入口](app/agents/due_diligence/subagents/finance/nodes/analysis.py)供识别、草稿保存、读取与 Word 生成共用。仅识别和更新分析任务调用模型。人工调整后输入签名变化的解读标记失效，系统复算值和风险保持可见。部署前核对[案件格式和存量边界](../docs/database.md)。
+
+### 税务子智能体
+
+[税务子图](app/agents/due_diligence/subagents/tax/graph/graph.py)负责 M38 纳税申报资料中的增值税和企业所得税申报、M10 完税证明。M18 为增值税发票，继续走发票处理。材料在已授权的识别任务内读取。缺少分类结果时可根据明确的申报表或证明标题分派。人工指定主类优先。
+
+- [表单提取](app/agents/due_diligence/subagents/tax/extraction/documents.py)按主体、表头和期间提取有原文位置的字段。金额以元为单位，使用 Decimal。申报已缴额只参与对照。缺失日期、疑似重复、币种不明、金额冲突或无法确认的申报版本保留核对提示。
+- [缴退税归集](app/agents/due_diligence/subagents/tax/calculations/settlement.py)默认使用申请人、自担税种、实际入退库日期及净额。首次保存分析时固定默认年度为当时的上一自然年。可按材料年份切换，年度与默认值不同须确认。多主体汇总需复核代缴。无有效凭证时自动值留空。
+- 案件详情的 `modules.tax` 返回汇总。相对案件路径的 `GET /review-items` 必传 `revision`，`kind` 支持 overview、vat、cit、payments、checks。页号从 1 开始，每页默认 25，最多 100。可传 JSON 编码的 `selection` 预览，含 `year`、`date_basis`（treasury 或 period）、`amount_basis`（net 或 gross）、`subject_ids` 和 `tax_kinds`。该查询复用案件所有权校验，不保存选择。
+- `PATCH /draft` 的 `review_actions` 每次提交一个决定，含 `op`、`field`（上年纳税额）、`selection` 和服务端返回的 `version`。资料完整使用 `tax.select`，缺项采用需使用 `tax.confirm_partial`。服务端验证修订和依据并重算，失效返回 `DUE_DILIGENCE_STALE`。人工金额和自动值分开保存。
+- 生成 Word 和草稿共用投影。金额自带元，披露统计范围和缺项，保留手填内容。点击更新分析时仅将限定的指标和口径发给评价模型，无法验证的数字不写入评价。申报与财报不可比时仅列值和原因。
 
 ### 尽调实现与验证依据
 
