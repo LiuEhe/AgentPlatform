@@ -17,9 +17,12 @@ from app.agents.due_diligence.subagents.finance.schemas import (
     PROFIT_ITEMS,
     statement_for,
 )
+from app.agents.due_diligence.subagents.tax.nodes.analysis import public_summary
+from app.agents.due_diligence.subagents.tax.schemas import SLOT
 from app.core.errors import AppError
 from app.infrastructure.documents.due_diligence_report import PHOTOS
 from app.schemas.due_diligence import IMAGE_FORMATS
+from app.services.client.due_diligence_tax import apply_tax, review_items
 
 
 def as_wan(value):
@@ -140,6 +143,30 @@ def draft_view(case, slots):
         k: v for k, v in edits.items() if k in slots and (k not in PHOTOS or not v or v in photos)
     }
     bound = any(s["periods"] for s in finance.get("scopes", {}).values())
+    tax = case.get("modules", {}).get("tax")
+    if tax:
+        case["modules"]["tax"] = public_summary(tax)
+        if tax["adopted"]:
+            put(SLOT, tax["amount"] + "元", "计算", tax["evidence_ids"])
+            key = "对销售收入真实性的调查和判断"
+            if SLOT not in edits:
+                selected_tax = tax["selection"]
+                note = (
+                    f"纳税统计采用{'、'.join(tax['selected_names'])} "
+                    f"{selected_tax['year']} 年{tax['label']}"
+                    f"（{'、'.join(selected_tax['tax_kinds'])}）。"
+                )
+                if tax["missing"]:
+                    note += "资料不全，仅含已核实记录。" + "。".join(tax["missing"]) + "。"
+                if key not in edits and key in slots:
+                    put(
+                        key,
+                        "\n".join(filter(None, [values.get(key), note])),
+                        origins.get(key, "计算"),
+                        [*references.get(key, []), *tax["evidence_ids"]],
+                    )
+                elif tax["missing"] or tax["selection"]["year"] != tax["base_year"]:
+                    put(SLOT, values[SLOT] + "（" + note + "）", "计算", tax["evidence_ids"])
     case["draft"] = {
         "needs_scope": [key for key in slots if scoped_slot(key)] if bound and not selected else [],
         "values": {**values, **edits},
@@ -156,7 +183,11 @@ def draft_view(case, slots):
 
 def apply_draft(case, previous, materials, request, slots):
     edits = previous.setdefault("overrides", {})
-    current = reviewed_case_result(case, materials, previous)["modules"]["finance"]
+    result = reviewed_case_result(case, materials, previous)
+    if request.review_actions:
+        apply_tax(request.review_actions[0], result, materials, previous)
+        return reviewed_case_result(case, materials, previous)
+    current = result["modules"]["finance"]
     decisions = previous.setdefault("finance_decisions", {}).setdefault(
         normalize_name(case["company_name"]), {}
     )
@@ -208,6 +239,19 @@ def apply_draft(case, previous, materials, request, slots):
                 raise AppError(
                     "INVALID_CONVERSATION_INPUT", f"{key} 请按万元填写数字，最多四位小数", 422
                 )
+        if key == SLOT:
+            edits.pop(key, None)
+            decision = previous.setdefault("tax_decisions", {}).setdefault(
+                result["subject_key"], {}
+            )
+            if value is None:
+                decision.pop("manual", None)
+            else:
+                decision["manual"] = {
+                    "value": value,
+                    "version": result["modules"]["tax"]["version"],
+                }
+            continue
         target = edits
         if scoped_slot(key) and not any(s["periods"] for s in scopes.values()):
             target = decisions.setdefault("unbound", {})
@@ -238,6 +282,9 @@ class DueDiligenceService:
         case = await self.store.read(actor, case_id, reviewed_case_result)
         form = await self.reports.form()
         return {**draft_view(case, form["slots"]), "layout": form}
+
+    async def review_items(self, actor, case_id, revision, kind, page, size, selection):
+        return await review_items(self.store, actor, case_id, revision, kind, page, size, selection)
 
     async def start_run(self, actor, case_id, request):
         return await self.conversations.submit_diligence(actor, str(case_id), request)

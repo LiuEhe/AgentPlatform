@@ -13,6 +13,7 @@ from app.agents.due_diligence.credit import (
     validate_review_value,
 )
 from app.agents.due_diligence.subagents.finance.schemas import TYPES
+from app.agents.due_diligence.subagents.tax.schemas import TYPES as TAX_TYPES
 
 OPERATING = {
     "M01",
@@ -134,6 +135,8 @@ def operating_periods(items):
 
 
 def _proves(kind, items):
+    if kind in TAX_TYPES:
+        return any(e.get("tax") for e in items)
     keys = {e.get("field_key") for e in items}
     labels = {e.get("source_field") for e in items}
     if kind == "M05":
@@ -247,6 +250,11 @@ def evaluate(case, materials, fields):
             )
             continue
         names = {normalize_name(e.get("subject", "")) for e in items} - {""}
+        if kind in TAX_TYPES:
+            items = [e for e in items if normalize_name(e["subject"]) == company and e.get("tax")]
+            if not items:
+                continue
+            names = {company}
         expected = controllers if kind in PERSONAL else {company}
         if any(e.get("mixed_subjects") for e in items) or (expected and not names <= expected):
             issue(

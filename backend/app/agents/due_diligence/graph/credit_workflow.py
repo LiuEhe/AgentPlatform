@@ -11,6 +11,7 @@ from langgraph.runtime import Runtime
 
 from app.agents.due_diligence.credit import (
     extract_evidence,
+    finance_basis,
     finance_inputs,
     review_sources,
     summarize,
@@ -21,10 +22,15 @@ from app.agents.due_diligence.nodes.narrative import enrich
 from app.agents.due_diligence.nodes.routing import professional_route
 from app.agents.due_diligence.nodes.semantic_extraction import extract_material_fields
 from app.agents.due_diligence.subagents.finance import build_finance_graph, recalculate_finance
+from app.agents.due_diligence.subagents.tax.extraction.documents import title_type
+from app.agents.due_diligence.subagents.tax.graph.graph import build_tax_graph
+from app.agents.due_diligence.subagents.tax.schemas import TYPES as TAX_TYPES
 from app.nodes.document.parse import DocumentParseError
 from app.schemas.conversation_turn import ConversationTurnResources
 
 FINANCE = build_finance_graph()
+TAX = build_tax_graph()
+PROFESSIONAL = {"finance": FINANCE, "tax": TAX}
 MAX_IN_FLIGHT_MATERIALS = 10
 
 
@@ -73,8 +79,10 @@ async def recognize(state: CreditState, runtime: Runtime[CreditContext]):
                         type_id, model_entries, model_failed = await extract_material_fields(
                             context.model, type_id, blocks
                         )
-                if professional_route(type_id) == "finance":
-                    output = await FINANCE.ainvoke(
+                if type_id == "M99" and not item.get("type_manual"):
+                    type_id = title_type(blocks) or type_id
+                if graph := PROFESSIONAL.get(professional_route(type_id)):
+                    output = await graph.ainvoke(
                         {
                             "task": dict(
                                 material_id=str(item["id"]),
@@ -98,8 +106,12 @@ async def recognize(state: CreditState, runtime: Runtime[CreditContext]):
                         company_name=case.get("company_name", ""),
                     )
                 complete = any(
-                    item.get("field_key") or item.get("detail") for item in evidence
-                ) and all(block.get("quality") != "partial" for block in blocks)
+                    item.get("field_key") or item.get("detail") or item.get("tax")
+                    for item in evidence
+                ) and all(
+                    block.get("quality") != "partial" and not block.get("tax_incomplete")
+                    for block in blocks
+                )
                 outcome = "complete" if type_id != "M99" and complete else "review"
                 error = "DUE_DILIGENCE_EXTRACTION_FAILED" if model_failed and not complete else None
                 if error and item.get("status") == "complete":
@@ -152,7 +164,14 @@ async def investigate(state: CreditState, runtime: Runtime[CreditContext]):
     materials = state["result"]["current"]
     result = await asyncio.to_thread(review_sources, case, materials, previous)
     sources = finance_inputs(result, materials, previous)
-    if sources["materials"]:
+    prior_finance = sources["previous"]["prior"]
+    if (
+        action != "analyze"
+        and prior_finance
+        and previous.get("finance_basis") == finance_basis(sources)
+    ):
+        finance = prior_finance
+    elif sources["materials"]:
         runtime.context.stage("正在按报表口径核验风险并生成财务评价")
         output = await FINANCE.ainvoke(
             {"sources": sources}, config={"callbacks": []}, context=runtime.context
@@ -160,7 +179,35 @@ async def investigate(state: CreditState, runtime: Runtime[CreditContext]):
         finance = output["finance"]
     else:
         finance = recalculate_finance(**sources)
-    result = await asyncio.to_thread(summarize, case, result, previous, finance)
+    tax_materials = [m for m in materials if m["included"] and m.get("type_id") in TAX_TYPES]
+    tax = None
+    if tax_materials:
+        runtime.context.stage("正在核对纳税主体、申报与完税记录")
+        scope = finance["report_scope"]
+        metrics = finance["scopes"].get(scope, {}).get("metrics", [])
+        comparable = [m for m in metrics if m["label"] in {"营业收入", "利润总额"}]
+        tax_inputs = dict(
+            result=dict(
+                subject_key=result["subject_key"],
+                modules={
+                    "finance": {"report_scope": scope, "scopes": {scope: {"metrics": comparable}}}
+                },
+                evidence=[e for e in result["evidence"] if e["type_id"] in TAX_TYPES],
+            ),
+            materials=tax_materials,
+            previous=dict(
+                subject_key=previous.get("subject_key"),
+                modules={"tax": previous.get("modules", {}).get("tax", {})},
+                tax_decisions=previous.get("tax_decisions", {}),
+            ),
+        )
+        output = await TAX.ainvoke(
+            {"sources": tax_inputs, "update_ai": action == "analyze"},
+            config={"callbacks": []},
+            context=runtime.context,
+        )
+        tax = output["tax"]
+    result = await asyncio.to_thread(summarize, case, result, previous, finance, materials, tax)
     runtime.context.stage("正在更新分析段落")
     await enrich(result, runtime.context, analysis_only=action == "analyze")
     return {"result": result, "completed_run_id": runtime.context.run_id}

@@ -232,8 +232,9 @@ def test_enabled_material_types_and_manager():
             "房产证",
             "车产证",
             "银行流水",
-            "增值税",
+            "增值税发票",
             "完税证明",
+            "纳税申报资料",
             "征信报告",
             "房租信息",
             "财务报表",
@@ -540,6 +541,71 @@ def test_ai_only_refresh_preserves_edits_and_invalidates_changed_metrics(
         cleared = patch(5, {"资产总计（本期）": ""})
         assert "资产负债率" not in cleared["values"]
         assert key in cleared["stale"]
+
+
+def test_tax_review_preview_commit_and_word(monkeypatch, fake_model_factory):
+    async def handler(schema, messages):
+        if schema.__name__ == "MaterialExtraction":
+            return schema(fields=[])
+        return schema(paragraphs=[])
+
+    monkeypatch.setattr("app.main.create_llm_service", lambda _: fake_model_factory(handler))
+    with TestClient(
+        create_app(Settings(_env_file=None, llm_api_key="test-key", llm_model="test-model"))
+    ) as client:
+        sid = _create_case(client)
+        path = f"{PREFIX}/{sid}"
+        body = (
+            "税收完税证明\n纳税人名称：示例制造有限公司\n"
+            "纳税人识别号：91440101MA00000018\n税种：增值税\n"
+            "原凭证号：V123\n税款所属期：2025年9月\n"
+            "入库日期：2025-10-10\n实缴金额：860000.00"
+        )
+        response = client.post(
+            path + "/materials",
+            files={"file": ("完税证明.docx", _document(body))},
+            data={"type_id": "M10"},
+        )
+        assert response.status_code == 201
+        reply = client.post(
+            path + "/runs",
+            json={"action": "recognize", "revision": 1, "client_request_id": str(uuid4())},
+        )
+        outcome = await_result(client, sid, reply)
+        assert outcome["status"] == "succeeded", outcome
+        view = client.get(path).json()
+        tax = view["modules"]["tax"]
+        assert "payments" not in tax and "上年纳税额" not in view["draft"]["values"]
+        selection = dict(tax["selection"], year=2025)
+        query = {
+            "kind": "payments",
+            "revision": view["revision"],
+            "selection": json.dumps(selection),
+        }
+        preview = client.get(path + "/review-items", params=query)
+        assert preview.status_code == 200, preview.text
+        assert preview.json()["items"][0]["number"] == "V123"
+        assert client.get(path).json()["revision"] == view["revision"]
+        action = dict(
+            op="tax.confirm_partial",
+            field="上年纳税额",
+            selection=selection,
+            version=preview.json()["summary"]["version"],
+        )
+        saved = client.patch(
+            path + "/draft", json={"revision": view["revision"], "review_actions": [action]}
+        )
+        assert saved.status_code == 200, saved.text
+        assert client.get(path + "/review-items", params=query).status_code == 409
+        current = client.get(path).json()
+        assert current["draft"]["values"]["上年纳税额"] == "860000.00元"
+        output = client.post(
+            path + "/reports",
+            json={"revision": current["revision"], "client_request_id": str(uuid4())},
+        )
+        assert output.status_code == 200
+        xml = Document(BytesIO(output.content)).element.xml
+        assert "860000.00元" in xml and "资料不全" in xml
 
 
 def test_financial_scope_review_and_word(monkeypatch, fake_model_factory):

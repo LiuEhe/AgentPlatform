@@ -12,6 +12,7 @@ from app.agents.due_diligence.nodes.disclosure import call_material_model
 from app.agents.due_diligence.nodes.routing import professional_route
 from app.agents.due_diligence.prompts import CHARTER_EXTRACTION, MATERIAL_CLASSIFICATION
 from app.agents.due_diligence.subagents.finance.prompts import EXTRACT
+from app.agents.due_diligence.subagents.tax.prompts import EXTRACT as TAX_EXTRACT
 
 logger = logging.getLogger(__name__)
 _MAX_BATCH_CHARS = 14_000
@@ -173,6 +174,8 @@ async def extract_material_fields(model, type_id, blocks):
     if professional_route(type_id) == "finance":
         instruction += EXTRACT
         batches = _model_batches(blocks, finance=True)
+    elif professional_route(type_id) == "tax":
+        instruction += TAX_EXTRACT
     for batch in batches:
         payload = json.dumps(
             {

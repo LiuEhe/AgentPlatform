@@ -1,6 +1,7 @@
 from app.agents.due_diligence.subagents.finance.schemas import TYPES
+from app.agents.due_diligence.subagents.tax.schemas import TYPES as TAX_TYPES
 
-OWNERS = dict.fromkeys(TYPES, "finance")
+OWNERS = dict.fromkeys(TYPES, "finance") | dict.fromkeys(TAX_TYPES, "tax")
 
 
 def professional_route(type_id):

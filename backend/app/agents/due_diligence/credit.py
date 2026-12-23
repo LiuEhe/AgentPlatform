@@ -4,6 +4,7 @@ import json
 import re
 import unicodedata
 from collections import defaultdict
+from copy import deepcopy
 from decimal import Decimal
 from pathlib import Path
 from uuid import NAMESPACE_URL, uuid5
@@ -17,6 +18,9 @@ from app.agents.due_diligence.subagents.finance.schemas import (
     PERIOD,
     TYPES,
 )
+from app.agents.due_diligence.subagents.tax.extraction.documents import extract_tax
+from app.agents.due_diligence.subagents.tax.nodes.analysis import recalculate_tax
+from app.agents.due_diligence.subagents.tax.schemas import LABELS, SLOT, signature
 
 _CATALOG = {
     row["id"]: row
@@ -43,6 +47,7 @@ SELECTABLE_MATERIAL_TYPES = (
     "M11",
     "M18",
     "M10",
+    "M38",
     "M21",
     "M07",
     *TYPES,
@@ -168,12 +173,23 @@ def extraction_labels(type_id, *, for_model=False):
     accepted = set(row["fields"]) | _DIRECT.get(type_id, {}).keys() | subjects | _PERIOD_LABELS
     if professional_route(type_id) == "finance":
         accepted |= FINANCIAL | DISCLOSURES | {"报表口径", "币种", "单位"}
+    if professional_route(type_id) == "tax":
+        accepted |= LABELS
     return subjects, accepted
 
 
 def extract_evidence(material_id, type_id, blocks, *, model_entries=(), company_name=""):
     if professional_route(type_id) == "finance":
         return extract_statements(
+            dict(
+                material_id=str(material_id),
+                type_id=type_id,
+                blocks=blocks,
+                model_entries=list(model_entries),
+            )
+        )
+    if professional_route(type_id) == "tax":
+        return extract_tax(
             dict(
                 material_id=str(material_id),
                 type_id=type_id,
@@ -434,17 +450,39 @@ def reviewed_case_result(case, materials, previous):
     from app.agents.due_diligence.subagents.finance import recalculate_finance
 
     result = review_sources(case, materials, previous)
-    finance = recalculate_finance(**finance_inputs(result, materials, previous))
-    return summarize(case, result, previous, finance)
+    inputs = finance_inputs(result, materials, previous)
+    cached = inputs["previous"]["prior"]
+    if cached and previous.get("finance_basis") == finance_basis(inputs):
+        finance = deepcopy(cached)
+    else:
+        finance = recalculate_finance(**inputs)
+    return summarize(case, result, previous, finance, materials)
 
 
-def summarize(case, result, previous, finance):
+def finance_basis(inputs):
+    return signature(
+        [
+            inputs["evidence"],
+            inputs["previous"]["decisions"],
+            [
+                [str(m["id"]), m.get("status"), m.get("error"), m.get("blocks")]
+                for m in inputs["materials"]
+            ],
+        ]
+    )
+
+
+def summarize(case, result, previous, finance, materials, tax=None):
     from app.agents.due_diligence.nodes.analysis import analyze
     from app.agents.due_diligence.subagents.finance.calculations.inputs import project
 
     decisions = previous.get("finance_decisions", {})
     selected = finance["report_scope"]
     result.update(format_version=2, modules={"finance": finance}, finance_decisions=decisions)
+    result["finance_basis"] = finance_basis(finance_inputs(result, materials, previous))
+    result["tax_decisions"] = previous.get("tax_decisions", {})
+    tax = tax or recalculate_tax(result, materials, previous)
+    result["modules"]["tax"] = tax
     current = decisions.get(result["subject_key"], {})
     unbound = current.get("unbound", {})
     projected = dict(current.get("text", {}).get(selected, {}))
@@ -453,6 +491,10 @@ def summarize(case, result, previous, finance):
     else:
         projected.update(unbound)
     project(finance, result["fields"], projected)
+    manual = result["tax_decisions"].get(result["subject_key"], {}).get("manual")
+    if manual:
+        projected[SLOT] = manual["value"]
+        tax["manual_stale"] = manual["version"] != tax["version"]
     result["scope_overrides"] = projected
     result["issues"] = [
         i

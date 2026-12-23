@@ -89,6 +89,30 @@ class FinanceEdit(RequestModel):
         return self
 
 
+class TaxSelection(RequestModel):
+    year: int = Field(ge=1900, le=2199, strict=True)
+    date_basis: Literal["treasury", "period"]
+    amount_basis: Literal["net", "gross"]
+    subject_ids: list[Annotated[str, Field(pattern=r"^[0-9a-f]{24}$")]] = Field(
+        min_length=1, max_length=64
+    )
+    tax_kinds: list[Annotated[str, Field(min_length=1, max_length=50)]] = Field(max_length=64)
+
+    @field_validator("subject_ids", "tax_kinds")
+    @classmethod
+    def distinct(cls, values):
+        if len(set(values)) != len(values):
+            raise ValueError("选择范围重复")
+        return sorted(values)
+
+
+class TaxAction(RequestModel):
+    op: Literal["tax.select", "tax.confirm_partial"]
+    field: Literal["上年纳税额"]
+    selection: TaxSelection
+    version: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
 class DraftUpdate(RequestModel):
     model_config = ConfigDict(str_strip_whitespace=False)
     revision: Revision
@@ -97,10 +121,15 @@ class DraftUpdate(RequestModel):
         default_factory=dict, max_length=400
     )
     report_scope: str | None = Field(default=None, min_length=1, max_length=80)
+    review_actions: list[TaxAction] = Field(default_factory=list, max_length=1)
     finance_edits: list[FinanceEdit] = Field(default_factory=list, max_length=400)
 
     @model_validator(mode="after")
     def require_edit(self):
+        if self.review_actions:
+            if self.changes or self.report_scope or self.finance_edits:
+                raise ValueError("请单独提交税务复核")
+            return self
         if not (self.changes or self.report_scope or self.finance_edits):
             raise ValueError("至少提交一项修改")
         return self

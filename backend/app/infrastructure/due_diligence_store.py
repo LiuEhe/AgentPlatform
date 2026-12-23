@@ -133,7 +133,9 @@ class DueDiligenceStore:
             "overrides": {**result.get("overrides", {}), **result.get("scope_overrides", {})},
             "modules": result.get("modules", {}),
             "fields": result.get("fields", {}),
-            "evidence": [item for item in evidence if not item.get("detail")],
+            "evidence": [
+                item for item in evidence if not item.get("detail") and not item.get("tax")
+            ],
             "analysis": result.get("analysis", {}),
             "issues": result.get("issues", []),
             "has_assessment": has_assessment,
@@ -336,6 +338,13 @@ class DueDiligenceStore:
 
     @staticmethod
     async def _store_analysis(conn, case_id, result):
+        # Tax facts already live on their materials. Only retain the derived summary.
+        if "tax" in result.get("modules", {}):
+            tax = {
+                key: result["modules"]["tax"][key]
+                for key in ("base_year", "signature", "stale", "text", "model_error")
+            }
+            result = {**result, "modules": {**result["modules"], "tax": tax}}
         if "details" not in result:
             return result
         await conn.execute("DELETE FROM due_diligence_details WHERE session_id=$1", case_id)

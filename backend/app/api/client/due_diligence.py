@@ -122,6 +122,21 @@ async def start_run(case_id: UUID, payload: RunRequest, request: Request):
     return await service(request).start_run(actor(request), case_id, payload)
 
 
+@router.get("/{case_id}/review-items")
+async def review_items(
+    case_id: UUID,
+    request: Request,
+    revision: Annotated[int, Query(ge=0)],
+    kind: Literal["overview", "vat", "cit", "payments", "checks"] = "overview",
+    page: Annotated[int, Query(ge=1)] = 1,
+    size: Annotated[int, Query(ge=1, le=100)] = 25,
+    selection: Annotated[str | None, Query(max_length=7000)] = None,
+):
+    return await service(request).review_items(
+        actor(request), case_id, revision, kind, page, size, selection
+    )
+
+
 @router.patch("/{case_id}/draft")
 async def save_draft(case_id: UUID, payload: DraftUpdate, request: Request):
     return await service(request).save_draft(actor(request), case_id, payload)
