@@ -466,6 +466,48 @@ test('tax preview does not write until incomplete coverage is explicitly confirm
   ] }])
 })
 
+test('bank review confirms only explicit transactions across pages', async () => {
+  const account = { id: 'acc', role: 'personal', owner: '张三', masked: '••••5678', selected: true, sources: ['对账单.xlsx'],
+    complete_months: [], warnings: [], count: 3, pending: 3 }
+  const flow = { accounts: [account], report: {}, window: ['2025-01','2025-06'], stale: [], pending: 3, risks: [], warnings: [] }
+  const c = blank('bank', { modules: { bank_flow: flow } })
+  records = [c]
+  const writes = []
+  handle = async (url, init) => {
+    const body = JSON.parse(init.body)
+    if (url.endsWith('/review-items')) {
+      expect(init.method).toBe('POST')
+      const id = String(body.page)
+      return { revision: body.revision, total: 3, page: body.page, size: 1, items: [
+        { id, account_id:'acc', amount: id === '1' ? '800.10' : '-100.20', review_state:'pending',
+          date:'2025-01-01', memo:'货款', other:'测试商户', category:'经营回款', linked_ids:[] },
+      ] }
+    }
+    writes.push(body)
+    return { ...c, revision: 1 }
+  }
+  await show()
+  await go('草稿复核')
+  await go('流水分析')
+  await go('明细复核')
+  await wrapper.get('.bank tbody input').setValue(true)
+  await go('下一页')
+  await wrapper.get('.bank tbody input').setValue(true)
+  await go('纳入经营')
+  const dialog = wrapper.get('dialog[open]')
+  expect(dialog.text()).toContain('已选 2 笔 · 收入 800.10 元 · 支出 100.20 元')
+  await go('确认纳入经营')
+  expect(dialog.text()).toContain('请填写本次核实依据')
+  expect(writes).toHaveLength(0)
+  await dialog.get('input').setValue('核实个人代收凭证')
+  await go('确认纳入经营')
+  expect(writes).toEqual([{ revision: 0, changes: {}, review_actions: [
+    { op: 'bank_flow.classify', mode:'include', transaction_ids:['1','2'], reason:'核实个人代收凭证' },
+  ] }])
+  expect(wrapper.find('dialog[open]').exists()).toBe(false)
+  expect(wrapper.text()).not.toContain('已选 2 笔')
+})
+
 async function go(label) {
   await button(label).trigger('click')
   await flushPromises()

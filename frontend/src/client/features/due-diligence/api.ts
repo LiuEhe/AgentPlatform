@@ -31,6 +31,8 @@ export const runCase = (c: CaseView, action: Action, material_ids: string[], cli
   json<RunView>(item(c.id) + '/runs', 'POST', { revision: c.revision, action, client_request_id, model_id, ...(action === 'retry' ? { material_ids } : {}) }, signal)
 export const saveDraft = (c: CaseView, changes: Changes, signal: AbortSignal, review?: import('./types').ReviewPatch) =>
   json<Omit<CaseView, 'layout'>>(item(c.id) + '/draft', 'PATCH', { revision: c.revision, changes, ...review }, signal)
+export const transactionPage = (c: CaseView, page: number, filters: Record<string,string>, signal: AbortSignal) =>
+  json<import('./bank-flow/types').TransactionPage>(item(c.id) + '/review-items', 'POST', { ...filters, kind: 'transactions', page, revision: c.revision }, signal)
 export function taxPage(c: CaseView, kind: string, page: number, selection: import('./tax/types').Selection | null, signal: AbortSignal) {
   const params = new URLSearchParams({ revision: String(c.revision), kind, page: String(page) })
   if (selection) params.set('selection', JSON.stringify(selection))

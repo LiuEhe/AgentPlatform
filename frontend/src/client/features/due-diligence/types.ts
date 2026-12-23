@@ -65,11 +65,11 @@ export interface BankTable {
 }
 export type Block = { parts: Part[] } | { table: BankTable }
 export type Changes = Record<string, string | null>
-export type ReviewPatch = import('./finance/types').FinancePatch | import('./tax/types').TaxPatch
+export type ReviewPatch = import('./finance/types').FinancePatch | import('./tax/types').TaxPatch | import('./bank-flow/types').BankPatch
 export type SaveReview = (payload: ReviewPatch) => Promise<boolean>
 
 export interface CaseView extends Intake {
-  modules: { finance: import('./finance/types').Finance; tax?: import('./tax/types').TaxSummary }
+  modules: { finance: import('./finance/types').Finance; tax?: import('./tax/types').TaxSummary; bank_flow?: import('./bank-flow/types').Flow }
   layout: { cover: Part[][]; table: BankTable }
   draft: {
     needs_scope: string[]

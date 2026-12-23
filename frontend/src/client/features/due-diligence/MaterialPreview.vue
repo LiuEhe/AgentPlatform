@@ -1,10 +1,22 @@
 <script setup lang="ts">
-import { onBeforeUnmount, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import * as api from './api'
 import { errorMessage, isMaterialImage, type Material, type Preview } from './types'
 
-const props = defineProps<{ caseId: string; material: Material }>()
+const props = defineProps<{ caseId: string; material: Material; locator?: string }>()
 const preview = ref<Preview>()
+const blocks = computed(() => {
+  const all = preview.value?.blocks ?? []
+  const locator = props.locator
+  if (!locator) return all
+  const exact = all.find(b => b.locator === locator)
+  if (exact) return [exact]
+  const match = /^(.*) 行 (\d+)$/.exec(locator)
+  if (!match) return []
+  const block = all.find(b => b.locator === match[1])
+  const text = block?.text.split(/\r\n?|\n/)[Number(match[2]) - 1]
+  return text ? [{ locator, text }] : []
+})
 const image = ref('')
 const error = ref('')
 let controller: AbortController | undefined
@@ -47,7 +59,8 @@ onBeforeUnmount(clear)
       <p v-else class="muted" role="status">正在读取原图…</p>
     </template>
     <template v-else-if="preview">
-      <div v-if="preview.blocks.length" class="dd-preview-blocks"><p v-for="(block, index) in preview.blocks" :key="index" class="dd-text"><b>{{ block.locator }}</b><br />{{ block.text }}</p></div>
+      <div v-if="blocks.length" class="dd-preview-blocks"><p v-for="(block, index) in blocks" :key="index" class="dd-text"><b>{{ block.locator }}</b><br />{{ block.text }}</p></div>
+      <p v-else-if="locator" class="muted">未定位到该笔交易，请在材料列表查看原件。</p>
       <p v-else class="muted">这份材料没有可显示的文字，请下载原件查看。</p>
     </template>
     <p v-else class="muted" role="status">正在读取材料…</p>
