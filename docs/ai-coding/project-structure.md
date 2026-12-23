@@ -27,7 +27,8 @@ AgentPlatform/
 │   │   │   ├── due_diligence/        # 授信材料识别、脱敏与证据核验
 │   │   │   │   └── subagents/
 │   │   │   │       ├── finance/      # 三表提取、口径归集、指标、风险和专业评价
-│   │   │   │       └── tax/          # 所得税、增值税申报、缴退税归集与财税核验
+│   │   │   │       ├── tax/          # 所得税、增值税申报、缴退税归集与财税核验
+│   │   │   │       └── bank_flow/    # M11 账户、交易复核、经营收支及流水报告字段
 │   │   │   └── anti_money_laundering/ # 流水勾稽、证据研判与人工复核
 │   │   ├── nodes/
 │   │   │   ├── document/             # DOCX、PDF、XLSX、PPTX 解析

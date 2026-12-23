@@ -4,7 +4,9 @@
 
 **评审版 · 基线 `beea4d3`。** 本文是建设方案。正文中“已确定”表示已确认的业务行为。“拟议”“建议”以及新增目录、字段、接口和数值上限属于技术设计，待评审后实施。示例为合成数据。验收状态以本节实施记录为准。
 
-**第一期实施记录**　已接入 [税务子图](../../backend/app/agents/due_diligence/subagents/tax/graph/graph.py)、[工作台](../../frontend/src/client/features/due-diligence/tax/TaxPanel.vue)及原有模板。按实际 [接口](../../backend/README.md#税务子智能体)和[数据存储](../database.md#存储与维护)执行。税务可以在现有案件格式 2 内扩展，无需升级到拟议版本 3。采用原有案件修订控制，税务明细按需查询。案件缺少单独调查基准日，默认年份在首次持久化时确定，调查人可以按材料年度切换。合成材料、临时 PostgreSQL 库和真实模板已用于验证。生产脱敏样本、真实 OCR 和模型准确率仍待独立验收。第二、三期保留为计划。
+**第一期实施记录**　已接入 [税务子图](../../backend/app/agents/due_diligence/subagents/tax/graph/graph.py)、[工作台](../../frontend/src/client/features/due-diligence/tax/TaxPanel.vue)及原有模板。按实际 [接口](../../backend/README.md#税务子智能体)和[数据存储](../database.md#存储与维护)执行。税务可以在现有案件格式 2 内扩展，无需升级到拟议版本 3。采用原有案件修订控制，税务明细按需查询。案件缺少单独调查基准日，默认年份在首次持久化时确定，调查人可以按材料年度切换。合成材料、临时 PostgreSQL 库和真实模板已用于验证。生产脱敏样本、真实 OCR 和模型准确率仍待独立验收。
+
+**第二期实施记录**　已接入[银行流水子图](../../backend/app/agents/due_diligence/subagents/bank_flow/graph/graph.py)、[流水分析工作台](../../frontend/src/client/features/due-diligence/bank-flow/BankPanel.vue)和原有 Word 模板。复用案件格式 2 和明细表，接口及统计窗口见[银行流水子智能体](../../backend/README.md#银行流水子智能体)。当前处理人民币。个人经营收支按显式交易清单确认，跨日等额互转可人工关联，拆分或含手续费的转账保留待核，部分退款支持多笔冲减。测试使用合成流水与项目模板，真实银行样本和 OCR 准确率待验收。第三期经营分析仍为计划。
 
 | 阅读入口 | 章节 |
 | --- | --- |

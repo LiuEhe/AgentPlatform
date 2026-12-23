@@ -75,6 +75,8 @@ SELECT user_id, 'system_admin' FROM restored_admin;
 
 ## 存储与维护
 
+银行流水沿用案件结果格式 2 和现有明细表。M11 原始证据留在材料内，`result.modules.bank_flow` 保存汇总，`bank_anchor` 固定统计基准日，`bank_decisions` 按规范化申请企业记录范围、授权、复核、关联及手填依据版本。案件识别成功和草稿保存时，在同一事务内更新脱敏明细与 `details_revision`。仅当它与案件修订一致时才对 `due_diligence_details` 中的 transactions 做数据库筛选分页。补件、移出、改类或变更申请人后，按本次有效 M11 证据即时重算。原件及材料预览仍含敏感信息。
+
 材料的 `type_manual` 标记用户指定分类。`due_diligence_cases` 保存客户经理、修订号、识别结果及人工覆盖值。逐笔流水和发票保存在 `due_diligence_details`，随案件删除。Word 按当前修订即时生成。
 
 尽调案件空结果为 `{}`。首次识别或保存后，`due_diligence_cases.result.format_version` 为 2，独立于数据库 v8 和案件修订。财务模块结果在 `modules.finance`，口径和人工决定在 `finance_decisions`。人工决定按规范化企业名称隔离，切换建档企业后不会套用另一家企业的财务修订。金额按口径、实际期间、规范科目保存，空字符串表示明确清空。各科目唯一对应一张表。混合章节文字按口径保存。证据、表种、原值、位置和质量保存在 `due_diligence_materials.evidence`，材料移出或改类后重新归集，三表不写入流水明细表。

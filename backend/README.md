@@ -319,6 +319,15 @@ uv run python -m scripts.run_langfuse_experiments --dataset tests/fixtures/langf
 - `PATCH /draft` 的 `review_actions` 每次提交一个决定，含 `op`、`field`（上年纳税额）、`selection` 和服务端返回的 `version`。资料完整使用 `tax.select`，缺项采用需使用 `tax.confirm_partial`。服务端验证修订和依据并重算，失效返回 `DUE_DILIGENCE_STALE`。人工金额和自动值分开保存。
 - 生成 Word 和草稿共用投影。金额自带元，披露统计范围和缺项，保留手填内容。点击更新分析时仅将限定的指标和口径发给评价模型，无法验证的数字不写入评价。申报与财报不可比时仅列值和原因。
 
+### 银行流水子智能体
+
+[银行流水子图](app/agents/due_diligence/subagents/bank_flow/graph/graph.py)接收 M11。识别任务先逐份提取，再按案件统一去重、核对互转和退款、归集经营收支。读取、复核及 Word 使用[同一计算入口](app/agents/due_diligence/subagents/bank_flow/nodes/analysis.py)。模型只能建议分类，金额、纳入状态和报告值由服务端核算。
+
+- 当前处理人民币元，支持借贷列、收支列和带符号金额。优先使用人工分类。保留来源行和材料质量，账号不全、同号冲突、明细断行等情况提示复核。对公账户默认限申请企业。个人账户先登记关系和授权，逐笔或批量确认后才计入经营收支。
+- 案件详情返回 `modules.bank_flow`。相对案件路径的 `POST /review-items` 在请求体传 `kind=transactions`、`revision`，可传 `account_id`、`state`、`direction`、`start`、`end`、绝对金额下上限 `minimum` 和 `maximum`、关键词 `search`。页号 `page` 从 1 开始，`size` 默认 25，最多 100。返回当前修订、总数、页码、页长和脱敏明细。搜索词不进 URL。
+- `PATCH /draft` 每次提交一个 `review_actions` 决定。[请求模型](app/schemas/due_diligence.py)中 `bank_flow.select_accounts` 保存账户范围、我行账户、个人授权说明和流量口径。`bank_flow.classify` 按明确的 1 至 500 个交易 ID 纳入、排除或撤销。`bank_flow.link` 关联互转、退款或解除关联，退款以退款行为 source、原交易为 target。跨账户互转要求等额反向，退款累计不超过原额。交易操作需要原因。旧修订返回 409，批次中任一笔非法则整批拒绝。
+- [报告投影](app/agents/due_diligence/subagents/bank_flow/calculations/report.py)按首次持久化基准日之前的完整自然月统计。近 12 个月齐全才勾选已提供流水，固定公账栏使用同期有完整依据的共同月份，日均余额还需期初依据和连续余额。近 6 个月齐全、待核交易处理后按选定口径填流量。含个人账户限经营净回款。我行账户需明确指定。手填保留，依据变化后提示复核。
+
 ### 尽调实现与验证依据
 
 已核对安装包源码（以下路径相对虚拟环境 site-packages）。不新增依赖。
