@@ -6,35 +6,9 @@ from decimal import Decimal
 from app.agents.due_diligence.calculations.financial import decimal_text, metric
 
 
-def ledger(evidence, flow):
-    details = {"transactions": flow["transactions"], "invoices": []}
-    warnings = []
-    seen = {}
-    for e in evidence:
-        if not e.get("detail") or e["type_id"] not in {"M18", "M69"}:
-            continue
-        item = dict(
-            e["detail"],
-            id=e["id"],
-            locator=e["locator"],
-            file_name=e["file_name"],
-            material_id=e["material_id"],
-        )
-        details["invoices"].append(item)
-        key = (item["seller"], item["number"])
-        if e.get("incomplete"):
-            item["excluded"] = "明细存在未读取行"
-            warnings.append(("明细不完整，未参与合计", e["id"]))
-        elif key in seen:
-            item["excluded"] = "疑似重复"
-            if any(
-                item.get(k) != seen[key].get(k)
-                for k in ("amount", "date", "other", "tax", "balance")
-            ):
-                seen[key]["excluded"] = item["excluded"] = "重复编号存在冲突"
-            warnings.append((item["excluded"] + "，请核对原件", e["id"]))
-        else:
-            seen[key] = item
+def ledger(invoices, flow):
+    details = {"transactions": flow["transactions"], "invoices": invoices}
+    warnings = [(i["excluded"], i["id"]) for i in invoices if i.get("excluded")]
     totals = defaultdict(list)
     parties = defaultdict(list)
     for kind, rows in details.items():

@@ -46,6 +46,7 @@ SELECTABLE_MATERIAL_TYPES = (
     "M02",
     "M11",
     "M18",
+    "M16",
     "M10",
     "M38",
     "M21",
@@ -171,6 +172,10 @@ def extraction_labels(type_id, *, for_model=False):
     if for_model and type_id == "M04":
         return subjects, set(row["fields"]) | {"实际控制人"}
     accepted = set(row["fields"]) | _DIRECT.get(type_id, {}).keys() | subjects | _PERIOD_LABELS
+    if professional_route(type_id) == "business":
+        from .subagents.business.schemas import ALIASES
+
+        accepted |= ALIASES.keys()
     if professional_route(type_id) == "finance":
         accepted |= FINANCIAL | DISCLOSURES | {"报表口径", "币种", "单位"}
     if professional_route(type_id) == "tax":
@@ -203,6 +208,24 @@ def extract_evidence(material_id, type_id, blocks, *, model_entries=(), company_
                 model_entries=list(model_entries),
             )
         )
+    if professional_route(type_id) == "business":
+        from .subagents.business.extraction.documents import extract_business
+
+        return extract_business(
+            dict(
+                material_id=str(material_id),
+                type_id=type_id,
+                blocks=blocks,
+                model_entries=list(model_entries),
+                company_name=company_name,
+            )
+        )
+    return extract_fields(
+        material_id, type_id, blocks, model_entries=model_entries, company_name=company_name
+    )
+
+
+def extract_fields(material_id, type_id, blocks, *, model_entries, company_name):
     direct = _DIRECT.get(type_id, {})
     subjects, accepted = extraction_labels(type_id)
     local = (
@@ -478,7 +501,7 @@ def finance_basis(inputs):
     )
 
 
-def summarize(case, result, previous, finance, materials, tax=None, flow=None):
+def summarize(case, result, previous, finance, materials, tax=None, flow=None, business=None):
     from app.agents.due_diligence.nodes.analysis import analyze
     from app.agents.due_diligence.subagents.finance.calculations.inputs import project
 
@@ -516,6 +539,25 @@ def summarize(case, result, previous, finance, materials, tax=None, flow=None):
                 key in projected or key in result["overrides"]
             ):
                 flow["summary"]["stale"].append(key)
+    from .subagents.business.nodes.analysis import calculate as verify
+    from .subagents.business.nodes.analysis import inputs as business_inputs
+
+    business = business or verify(**business_inputs(result, materials, previous, flow))
+    result["business_review"] = business
+    summary = business["summary"]
+    result["modules"]["business"] = summary
+    decisions = deepcopy(previous.get("business_decisions", {}))
+    result["business_decisions"] = decisions
+    state = decisions.get(result["subject_key"], {})
+    for edit in business["invalid"]:
+        state["allocations"][edit["source_id"]]["invalid"] = True
+    for key, edit in state.get("manual", {}).items():
+        projected[key] = edit["value"]
+        if edit["version"] != summary["version"]:
+            summary["stale"].append(key)
+    for key, version in state.get("notes", {}).get(selected or "unbound", {}).items():
+        if version != summary["version"] and key in projected:
+            summary["stale"].append(key)
     result["scope_overrides"] = projected
     result["issues"] = [
         i

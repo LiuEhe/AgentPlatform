@@ -134,7 +134,9 @@ class DueDiligenceStore:
             "modules": result.get("modules", {}),
             "fields": result.get("fields", {}),
             "evidence": [
-                item for item in evidence if not item.get("detail") and not item.get("tax")
+                item
+                for item in evidence
+                if not item.get("detail") and not item.get("tax") and not item.get("contract")
             ],
             "analysis": result.get("analysis", {}),
             "issues": result.get("issues", []),
@@ -221,7 +223,7 @@ class DueDiligenceStore:
                 # Removal, reclassification and applicant changes invalidate the snapshot.
                 files = await conn.fetch(
                     """SELECT * FROM due_diligence_materials WHERE session_id=$1 AND included
-                       AND type_id='M11' ORDER BY created_at,id""",
+                       AND type_id IN ('M11','M01','M16','M18','M69') ORDER BY created_at,id""",
                     case_id,
                 )
                 return collect(
@@ -421,7 +423,9 @@ class DueDiligenceStore:
                     json.dumps(rows[offset : offset + 500]),
                 )
         return {
-            k: v for k, v in result.items() if k not in {"details", "evidence", "scope_overrides"}
+            k: v
+            for k, v in result.items()
+            if k not in {"details", "evidence", "scope_overrides", "business_review"}
         }
 
     async def save_draft(self, actor, case_id, payload, apply_edits, review_result):

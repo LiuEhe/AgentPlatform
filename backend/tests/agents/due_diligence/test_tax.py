@@ -89,7 +89,7 @@ def confirm(t):
 
 
 def test_cross_year_credits_duplicates_fees_and_scope():
-    assert professional_route("M18") == "general"
+    assert professional_route("M18") == "business"
     assert professional_route("M10") == professional_route("M38") == "tax"
     docs = [
         receipt(

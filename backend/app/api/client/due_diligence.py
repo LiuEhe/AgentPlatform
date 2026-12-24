@@ -12,6 +12,7 @@ from app.core.errors import AppError
 from app.schemas.conversation import RunView
 from app.schemas.due_diligence import (
     BankQuery,
+    BusinessQuery,
     CaseCreate,
     CaseUpdate,
     DraftUpdate,
@@ -124,7 +125,9 @@ async def start_run(case_id: UUID, payload: RunRequest, request: Request):
 
 
 @router.post("/{case_id}/review-items")
-async def query_transactions(case_id: UUID, payload: BankQuery, request: Request):
+async def query_transactions(case_id: UUID, payload: BankQuery | BusinessQuery, request: Request):
+    if isinstance(payload, BusinessQuery):
+        return await service(request).business_items(actor(request), case_id, payload)
     return await service(request).query_transactions(actor(request), case_id, payload)
 
 

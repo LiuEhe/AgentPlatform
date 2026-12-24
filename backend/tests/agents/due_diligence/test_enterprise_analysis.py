@@ -7,7 +7,6 @@ from types import SimpleNamespace
 import pytest
 
 from app.agents.due_diligence.credit import extract_evidence, reviewed_case_result
-from app.agents.due_diligence.extraction.tables import table_evidence
 from app.agents.due_diligence.graph.credit_workflow import recognize
 from app.agents.due_diligence.nodes.credit_review import _has_date, risk_message
 from app.agents.due_diligence.nodes.narrative import verified_text
@@ -36,9 +35,7 @@ def sheet(kind, lines, mid=None):
     blocks = [{"locator": f"明细!A{i}:J{i}", "text": line} for i, line in enumerate(lines, 1)]
     item.update(
         blocks=blocks,
-        evidence=extract_evidence(item["id"], kind, blocks)
-        if kind == "M11"
-        else table_evidence(item["id"], kind, blocks, COMPANY),
+        evidence=extract_evidence(item["id"], kind, blocks, company_name=COMPANY),
     )
     return item
 
@@ -122,10 +119,10 @@ def test_reconciliation_reclassify_and_revoke():
     invoice = sheet(
         "M69",
         [
-            "发票号码\t开票日期\t销方名称\t购方名称\t不含税金额\t税额\t发票状态",
+            "发票号码\t开票日期\t销方名称\t购方名称\t不含税金额\t税额\t发票状态\t原发票号码",
             f"01\t2025-01-01\t{COMPANY}\t甲公司\t200\t26\t正常",
             f"01\t2025-01-01\t{COMPANY}\t甲公司\t200\t26\t正常",
-            f"02\t2025-01-02\t{COMPANY}\t甲公司\t30\t3.9\t红字",
+            f"02\t2025-01-02\t{COMPANY}\t甲公司\t30\t3.9\t红字\t01",
             f"03\t2025-01-03\t{COMPANY}\t甲公司\t20\t2.6\t作废",
         ],
     )

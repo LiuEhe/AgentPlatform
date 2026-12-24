@@ -170,6 +170,41 @@ class BankQuery(RequestModel):
         return self
 
 
+BusinessId = Annotated[str, Field(pattern=r"^[a-f0-9-]{36}$")]
+
+
+class Allocation(RequestModel):
+    contract_id: BusinessId
+    amount_yuan: Annotated[str, Field(pattern=r"^(?:0|[1-9][0-9]{0,18})(?:\.[0-9]{1,2})?$")]
+
+
+class BusinessAllocate(RequestModel):
+    op: Literal["business.allocate"]
+    source_kind: Literal["transaction", "invoice"]
+    source_id: BusinessId
+    source_version: str = Field(pattern=r"^[a-f0-9]{64}$")
+    allocations: list[Allocation] = Field(max_length=200)
+    reason: ReviewReason
+    evidence_ids: list[BusinessId] = Field(default_factory=list, max_length=200)
+
+
+class BusinessRank(RequestModel):
+    op: Literal["business.rank"]
+    basis: Literal["invoice", "contract", "transaction"]
+    year: str = Field(pattern=r"^(?:[0-9]{4})?$")
+
+
+class BusinessQuery(RequestModel):
+    kind: Literal["contracts", "invoices", "allocations", "invalid", "cross_checks"]
+    revision: Revision
+    page: int = Field(default=1, ge=1, le=10000000)
+    size: int = Field(default=25, ge=1, le=100)
+    search: str = Field(default="", max_length=100)
+    contract_id: BusinessId | None = None
+    source_id: BusinessId | None = None
+    unassigned: bool = False
+
+
 class DraftUpdate(RequestModel):
     model_config = ConfigDict(str_strip_whitespace=False)
     revision: Revision
@@ -178,9 +213,9 @@ class DraftUpdate(RequestModel):
         default_factory=dict, max_length=400
     )
     report_scope: str | None = Field(default=None, min_length=1, max_length=80)
-    review_actions: list[TaxAction | BankScope | BankClassify | BankLink] = Field(
-        default_factory=list, max_length=1
-    )
+    review_actions: list[
+        TaxAction | BankScope | BankClassify | BankLink | BusinessAllocate | BusinessRank
+    ] = Field(default_factory=list, max_length=1)
     finance_edits: list[FinanceEdit] = Field(default_factory=list, max_length=400)
 
     @model_validator(mode="after")

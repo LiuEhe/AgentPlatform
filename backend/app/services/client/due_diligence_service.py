@@ -10,6 +10,16 @@ from app.agents.due_diligence.subagents.bank_flow.calculations.report import (
 from app.agents.due_diligence.subagents.bank_flow.calculations.report import (
     SLOTS as BANK_SLOTS,
 )
+from app.agents.due_diligence.subagents.business.calculations.report import (
+    project as project_business,
+)
+from app.agents.due_diligence.subagents.business.schemas import (
+    RELATED,
+    SALES_NOTE,
+)
+from app.agents.due_diligence.subagents.business.schemas import (
+    SLOTS as BUSINESS_SLOTS,
+)
 from app.agents.due_diligence.subagents.finance.calculations.inputs import (
     PERIOD_SUFFIXES,
     SCOPED_TEXT,
@@ -29,6 +39,7 @@ from app.core.errors import AppError
 from app.infrastructure.documents.due_diligence_report import PHOTOS
 from app.schemas.due_diligence import IMAGE_FORMATS
 from app.services.client.due_diligence_bank import apply_bank, query_transactions
+from app.services.client.due_diligence_business import apply_business, business_items
 from app.services.client.due_diligence_tax import apply_tax, review_items
 
 
@@ -150,6 +161,11 @@ def draft_view(case, slots):
         k: v for k, v in edits.items() if k in slots and (k not in PHOTOS or not v or v in photos)
     }
     bound = any(s["periods"] for s in finance.get("scopes", {}).values())
+    if business := case.get("modules", {}).get("business"):
+        for key, value in project_business(business).items():
+            if key == SALES_NOTE and values.get(key):
+                value = values[key] + "\n" + value
+            put(key, value, origins.get(key, "计算"), references.get(key, []))
     bank = case.get("modules", {}).get("bank_flow")
     if bank:
         for key, value in bank["report"].items():
@@ -197,7 +213,9 @@ def apply_draft(case, previous, materials, request, slots):
     result = reviewed_case_result(case, materials, previous)
     if request.review_actions:
         action = request.review_actions[0]
-        if action.op.startswith("bank_flow."):
+        if action.op.startswith("business."):
+            apply_business(action, result, previous, request.revision)
+        elif action.op.startswith("bank_flow."):
             apply_bank(action, result, previous)
         else:
             apply_tax(action, result, materials, previous)
@@ -254,6 +272,24 @@ def apply_draft(case, previous, materials, request, slots):
                 raise AppError(
                     "INVALID_CONVERSATION_INPUT", f"{key} 请按万元填写数字，最多四位小数", 422
                 )
+        if key in BUSINESS_SLOTS or key in RELATED:
+            state = previous.setdefault("business_decisions", {}).setdefault(
+                result["subject_key"], {}
+            )
+            version = result["modules"]["business"]["version"]
+            if key in BUSINESS_SLOTS:
+                edits.pop(key, None)
+                manual = state.setdefault("manual", {})
+                if value is None:
+                    manual.pop(key, None)
+                else:
+                    manual[key] = dict(value=value, version=version)
+                continue
+            versions = state.setdefault("notes", {}).setdefault(selected or "unbound", {})
+            if value is None:
+                versions.pop(key, None)
+            else:
+                versions[key] = version
         if key in BANK_SLOTS:
             edits.pop(key, None)
             bank_edits = (
@@ -323,6 +359,9 @@ class DueDiligenceService:
         case = await self.store.read(actor, case_id, reviewed_case_result)
         form = await self.reports.form()
         return {**draft_view(case, form["slots"]), "layout": form}
+
+    async def business_items(self, actor, case_id, payload):
+        return await business_items(self.store, actor, case_id, payload)
 
     async def query_transactions(self, actor, case_id, payload):
         return await query_transactions(self.store, actor, case_id, payload)

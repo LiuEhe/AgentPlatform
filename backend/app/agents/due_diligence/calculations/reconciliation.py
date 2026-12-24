@@ -5,14 +5,13 @@ from collections import defaultdict
 from decimal import Decimal
 
 from app.agents.due_diligence.calculations.financial import metric
-from app.agents.due_diligence.credit import MONEY, normalize_name
+from app.agents.due_diligence.credit import MONEY
 
 
-def compare(evidence, rows, metrics, company, ask):
+def compare(evidence, metrics, ask):
     values = {(m["period"], m["label"]): m for m in metrics if m["value"] is not None}
     credit = defaultdict(list)
     utilities = defaultdict(list)
-    contracts = defaultdict(list)
     dates = {e["material_id"]: e["value"] for e in evidence if e["source_field"] == "报告日期"}
     for e in evidence:
         kind, label = e["type_id"], e["source_field"]
@@ -25,10 +24,6 @@ def compare(evidence, rows, metrics, company, ask):
             m = re.fullmatch(r"(\d+(?:\.\d+)?)(千瓦时|度|吨|立方米)", e["value"])
             if m and re.fullmatch(r"\d{4}年?", e["period"]):
                 utilities[e["period"][:4], label, m[2]].append((e, Decimal(m[1])))
-        if kind == "M01" and label in {"甲方", "乙方", "购买方", "销售方"}:
-            party = normalize_name(e["value"])
-            if party != normalize_name(company):
-                contracts[party].append(e["id"])
     for year, label in values:
         if label != "营业收入增长率" or not year.isdigit():
             continue
@@ -136,19 +131,3 @@ def compare(evidence, rows, metrics, company, ask):
                     "请核实经营地点、代缴及生产方式变化。",
                     growth["evidence_ids"] + m["evidence_ids"],
                 )
-    parties = {
-        k: {
-            normalize_name(r["other"])
-            for r in group
-            if not r.get("excluded") and r["other"] and (k != "transactions" or r["included"])
-        }
-        for k, group in rows.items()
-    }
-    for name, refs in contracts.items():
-        if name not in parties["transactions"] or name not in parties["invoices"]:
-            ask(
-                "合同履约待核实",
-                name + " 未同时匹配开票及收付款对手方。",
-                "请核对合同执行、代收代付与发票明细。",
-                refs,
-            )

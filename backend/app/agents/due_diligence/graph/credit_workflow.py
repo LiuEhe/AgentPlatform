@@ -17,13 +17,14 @@ from app.agents.due_diligence.credit import (
     summarize,
 )
 from app.agents.due_diligence.extraction.routing import read_images
-from app.agents.due_diligence.extraction.tables import table_evidence
 from app.agents.due_diligence.nodes.narrative import enrich
 from app.agents.due_diligence.nodes.routing import professional_route
 from app.agents.due_diligence.nodes.semantic_extraction import extract_material_fields
 from app.agents.due_diligence.subagents.bank_flow.extraction.statements import has_title
 from app.agents.due_diligence.subagents.bank_flow.graph.graph import build_bank_graph
 from app.agents.due_diligence.subagents.bank_flow.nodes.analysis import inputs as bank_inputs
+from app.agents.due_diligence.subagents.business.graph.graph import build_business_graph
+from app.agents.due_diligence.subagents.business.nodes.analysis import inputs as business_inputs
 from app.agents.due_diligence.subagents.finance import build_finance_graph, recalculate_finance
 from app.agents.due_diligence.subagents.tax.extraction.documents import title_type
 from app.agents.due_diligence.subagents.tax.graph.graph import build_tax_graph
@@ -34,7 +35,8 @@ from app.schemas.conversation_turn import ConversationTurnResources
 FINANCE = build_finance_graph()
 TAX = build_tax_graph()
 BANK = build_bank_graph()
-PROFESSIONAL = {"finance": FINANCE, "tax": TAX, "bank_flow": BANK}
+BUSINESS = build_business_graph()
+PROFESSIONAL = {"business": BUSINESS, "finance": FINANCE, "tax": TAX, "bank_flow": BANK}
 MAX_IN_FLIGHT_MATERIALS = 10
 
 
@@ -95,6 +97,11 @@ async def recognize(state: CreditState, runtime: Runtime[CreditContext]):
                                 type_id=type_id,
                                 blocks=blocks,
                                 model_entries=model_entries,
+                                **(
+                                    {"company_name": case["company_name"]}
+                                    if graph is BUSINESS
+                                    else {}
+                                ),
                             )
                         },
                         config={"callbacks": []},
@@ -102,9 +109,7 @@ async def recognize(state: CreditState, runtime: Runtime[CreditContext]):
                     )
                     evidence = output["evidence"]
                 else:
-                    evidence = table_evidence(
-                        item["id"], type_id, blocks, case.get("company_name", "")
-                    ) or extract_evidence(
+                    evidence = extract_evidence(
                         item["id"],
                         type_id,
                         blocks,
@@ -112,12 +117,16 @@ async def recognize(state: CreditState, runtime: Runtime[CreditContext]):
                         company_name=case.get("company_name", ""),
                     )
                 complete = any(
-                    item.get("field_key") or item.get("detail") or item.get("tax")
+                    item.get("field_key")
+                    or item.get("contract")
+                    or item.get("detail")
+                    or item.get("tax")
                     for item in evidence
                 ) and all(
                     block.get("quality") != "partial"
                     and not block.get("tax_incomplete")
                     and not block.get("bank_errors")
+                    and not block.get("business_errors")
                     for block in blocks
                 )
                 outcome = "complete" if type_id != "M99" and complete else "review"
@@ -223,8 +232,16 @@ async def investigate(state: CreditState, runtime: Runtime[CreditContext]):
             {"sources": bank}, config={"callbacks": []}, context=runtime.context
         )
         flow = out["flow"]
+    business = None
+    sources = business_inputs(result, materials, previous, flow)
+    if sources["materials"] or sources["decisions"]:
+        runtime.context.stage("正在核对购销合同、发票及已确认经营收付")
+        output = await BUSINESS.ainvoke(
+            {"sources": sources}, config={"callbacks": []}, context=runtime.context
+        )
+        business = output["business"]
     result = await asyncio.to_thread(
-        summarize, case, result, previous, finance, materials, tax, flow
+        summarize, case, result, previous, finance, materials, tax, flow, business
     )
     runtime.context.stage("正在更新分析段落")
     await enrich(result, runtime.context, analysis_only=action == "analyze")

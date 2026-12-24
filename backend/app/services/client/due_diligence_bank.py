@@ -181,6 +181,14 @@ def unpublished_page(case, materials, previous, query):
         subject_key=normalize_name(case["company_name"]), evidence=recognized_evidence(bank)
     )
     flow = calculate(**inputs(data, bank, previous))
+    from app.agents.due_diligence.subagents.business.nodes import analysis as business
+
+    data["evidence"].extend(
+        recognized_evidence([m for m in materials if m.get("type_id") in business.TYPES])
+    )
+    business.show_allocated(
+        flow, business.calculate(**business.inputs(data, materials, previous, flow))
+    )
     if query.account_id:
         require(
             any(a["id"] == query.account_id for a in flow["summary"]["accounts"]),

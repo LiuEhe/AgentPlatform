@@ -233,6 +233,7 @@ def test_enabled_material_types_and_manager():
             "车产证",
             "银行流水",
             "增值税发票",
+            "开票明细",
             "完税证明",
             "纳税申报资料",
             "征信报告",
@@ -541,6 +542,85 @@ def test_ai_only_refresh_preserves_edits_and_invalidates_changed_metrics(
         cleared = patch(5, {"资产总计（本期）": ""})
         assert "资产负债率" not in cleared["values"]
         assert key in cleared["stale"]
+
+
+def test_business_case_graph_page_and_locked_allocation(monkeypatch, fake_model_factory):
+    async def handler(schema, messages):
+        if schema.__name__ == "MaterialExtraction":
+            return schema(fields=[])
+        return schema(paragraphs=[])
+
+    monkeypatch.setattr("app.main.create_llm_service", lambda _: fake_model_factory(handler))
+    with TestClient(
+        create_app(Settings(_env_file=None, llm_api_key="test-key", llm_model="test-model"))
+    ) as client:
+        sid = _create_case(client)
+        path = f"{PREFIX}/{sid}"
+        for kind, body in [
+            (
+                "M01",
+                "购销合同\n供方：示例制造有限公司\n需方：客户甲\n合同号：XS-01\n含税总金额：100万元",
+            ),
+            (
+                "M18",
+                "增值税发票\n销售方名称：示例制造有限公司\n购买方名称：客户甲\n发票号码：1234\n开票日期：2025-02-02\n金额：750000\n税额：50000\n合同号：XS-01",
+            ),
+            (
+                "M11",
+                "银行流水\n户名：示例制造有限公司\n账号：622500004321\n交易日期\t交易金额\t对方户名\t摘要\n2025-02-01\t600000\t客户甲\t货款",
+            ),
+        ]:
+            response = client.post(
+                path + "/materials",
+                files={"file": (kind + ".docx", _document(body))},
+                data={"type_id": kind},
+            )
+            assert response.status_code == 201, response.text
+        reply = client.post(
+            path + "/runs",
+            json=dict(action="recognize", revision=3, client_request_id=str(uuid4())),
+        )
+        outcome = await_result(client, sid, reply)
+        assert outcome["status"] == "succeeded", outcome
+        case = client.get(path).json()
+
+        def page(kind):
+            res = client.post(
+                path + "/review-items", json=dict(revision=case["revision"], kind=kind)
+            )
+            assert res.status_code == 200, res.text
+            return res.json()["items"]
+
+        contracts = page("contracts")
+        assert contracts[0]["invoiced"] == "800000.00", contracts
+        source = next(i for i in page("allocations") if i["source_kind"] == "transaction")
+        request = dict(
+            revision=case["revision"],
+            review_actions=[
+                dict(
+                    op="business.allocate",
+                    source_kind="transaction",
+                    source_id=source["id"],
+                    source_version=source["version"],
+                    allocations=[dict(contract_id=contracts[0]["id"], amount_yuan="600000")],
+                    reason="已核对合同与付款人",
+                )
+            ],
+        )
+        saved = client.patch(path + "/draft", json=request)
+        assert saved.status_code == 200, saved.text
+        assert client.patch(path + "/draft", json=request).status_code == 409
+        assert (
+            client.post(
+                path + "/review-items", json=dict(kind="contracts", revision=case["revision"])
+            ).status_code
+            == 409
+        )
+        case = client.get(path).json()
+        assert case["modules"]["business"]["matched"] == 1
+        assert page("contracts")[0]["difference"] == "200000.00"
+        entry = page("transactions")[0]
+        assert entry["effective"] == entry["allocated"] == "600000.00"
 
 
 def test_bank_scope_paged_review_and_stale_rejection(monkeypatch, fake_model_factory):

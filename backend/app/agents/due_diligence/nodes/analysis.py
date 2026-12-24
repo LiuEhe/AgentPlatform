@@ -35,7 +35,11 @@ def analyze(case, result, old, flow):
     usable = [e for e in evidence if e["material_id"] not in invalid]
     settings = old.get("decisions", {})
     ids = {e["id"] for e in usable}
-    rows, totals, monthly, parties, warnings = ledger(usable, flow)
+    business = result["business_review"]
+    from ..subagents.business.nodes.analysis import show_allocated
+
+    show_allocated(flow, business)
+    rows, totals, monthly, parties, warnings = ledger(business["invoices"], flow)
     manual = result["scope_overrides"]
     finance = result["modules"]["finance"]
     selected = finance["scopes"].get(finance["report_scope"])
@@ -162,7 +166,20 @@ def analyze(case, result, old, flow):
                 "请核实成本及费用变动。",
                 d["evidence_ids"] + r["evidence_ids"],
             )
-    compare(usable, rows, metrics, case["company_name"], ask)
+    compare(usable, metrics, ask)
+    from ..calculations.business_checks import cross_checks
+    from ..subagents.business.schemas import RELATED
+
+    business["cross_checks"] = cross_checks(result, business, metrics)
+    business["summary"]["check_count"] = len(business["cross_checks"])
+    for contract in business["contracts"]:
+        if contract["warnings"]:
+            ask(
+                "购销合同待核实 · " + (contract["number"] or contract["file_name"]),
+                "，".join(contract["warnings"]),
+                "在经营分析中核对合同、发票及收付款，补充履约凭证。",
+                [contract["id"], *[a["source_id"] for a in contract["links"]]],
+            )
     for m in metrics:
         m.setdefault("id", "m" + digest([m["period"], m["label"]])[:12])
     confirmed = {
@@ -178,6 +195,7 @@ def analyze(case, result, old, flow):
             metrics,
             confirmed,
             flow["summary"]["version"],
+            business["summary"]["version"],
         ]
     )
     same = fingerprint == old.get("analysis", {}).get("fingerprint")
@@ -227,6 +245,7 @@ def analyze(case, result, old, flow):
                 refs,
                 lines,
                 finance["report_scope"],
+                business["summary"]["version"] if key in RELATED else None,
             ]
         )
         prior = previous.get(key, {})

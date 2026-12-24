@@ -31,7 +31,7 @@ OPERATING = {
     "M68",
     "M69",
 }
-OPERATING_GROUPS = {"M67": "M12", "M68": "M12", "M69": "M18"}
+OPERATING_GROUPS = {"M16": "M18", "M67": "M12", "M68": "M12", "M69": "M18"}
 CRITICAL = (
     "申请人名称",
     "统一社会信用代码",
@@ -151,6 +151,14 @@ def _proves(kind, items):
         return "申请授信额度" in keys
     if kind in TYPES:
         return bool(keys & FINANCIAL)
+    if kind == "M01":
+        return any(
+            e.get("contract")
+            and not e["contract"].get("issue")
+            and e["contract"].get("buyer")
+            and e["contract"].get("seller")
+            for e in items
+        )
     if kind in OPERATING:
         return bool(operating_periods(items))
     return any(e.get("source_field") for e in items)
