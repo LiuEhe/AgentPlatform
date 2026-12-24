@@ -51,7 +51,9 @@ pnpm dev
 
 会话助手和反洗钱报告助手共用 `ConversationWorkspace.vue` 的会话管理。反洗钱入口使用专属审核工作台。授信尽调使用独立案件工作台。
 
-草稿复核由 [CaseReview.vue](src/client/features/due-diligence/CaseReview.vue) 管理“报告草稿”“财务概览”“税务分析”和“流水分析”。
+草稿复核由 [CaseReview.vue](src/client/features/due-diligence/CaseReview.vue) 管理“报告草稿”“财务概览”“税务分析”“流水分析”和“经营分析”。
+
+[经营分析](src/client/features/due-diligence/business/BusinessPanel.vue)在经营概览中分销售和采购展示有效票款及剩余金额。购销合同和经营发票可回看原件。三方核验按合同查看已分配与同对手候选，选择全部来源可核对代付。在核实分配中编辑整笔的所有合同，核对实时余额和将撤销的记录，填写依据后提交。失效分配单列。上下游可切换排名口径及年度，综合核验并列展示财务、税务、开票和流水。草稿及下载预览提示人工内容复核。
 
 [流水分析](src/client/features/due-diligence/bank-flow/BankPanel.vue)包含账户概览、收支趋势、交易对手、明细复核和风险核验。先在“账户与报告范围”核实个人账户授权、选择账户及流量口径，在明细页跨页勾选交易并填写原因后提交。可筛选待确认项、查看来源、配对互转与退款、撤销决定。个人账户的原始流水和已确认经营收支分开显示，只有后者参与经营汇总。报告草稿与预览均提示需复核的手填内容。
 

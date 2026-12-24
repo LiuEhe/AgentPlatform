@@ -328,6 +328,17 @@ uv run python -m scripts.run_langfuse_experiments --dataset tests/fixtures/langf
 - `PATCH /draft` 每次提交一个 `review_actions` 决定。[请求模型](app/schemas/due_diligence.py)中 `bank_flow.select_accounts` 保存账户范围、我行账户、个人授权说明和流量口径。`bank_flow.classify` 按明确的 1 至 500 个交易 ID 纳入、排除或撤销。`bank_flow.link` 关联互转、退款或解除关联，退款以退款行为 source、原交易为 target。跨账户互转要求等额反向，退款累计不超过原额。交易操作需要原因。旧修订返回 409，批次中任一笔非法则整批拒绝。
 - [报告投影](app/agents/due_diligence/subagents/bank_flow/calculations/report.py)按首次持久化基准日之前的完整自然月统计。近 12 个月齐全才勾选已提供流水，固定公账栏使用同期有完整依据的共同月份，日均余额还需期初依据和连续余额。近 6 个月齐全、待核交易处理后按选定口径填流量。含个人账户限经营净回款。我行账户需明确指定。手填保留，依据变化后提示复核。
 
+### 经营分析子智能体
+
+[经营子图](app/agents/due_diligence/subagents/business/graph/graph.py)接收购销合同 M01、增值税发票 M18、经营发票 M69、开票明细 M16。逐份材料保留原件位置。案件核验在银行流水归集之后执行，使用本次修订的有效经营收付款。合同和票据可以独立核对。读取、保存、草稿和导出复用[同一计算入口](app/agents/due_diligence/subagents/business/nodes/analysis.py)。
+
+- 合同需要编号、供需双方及可识别的主体角色。仅有甲乙方顺序时提示核对。金额统一为人民币元，缺少总额或含税约定时保留已知发生额，相关进度留空。购销方向分开，开票和收付款独立占用余额。未经证实的交付条件或付款节点不产生逾期结论。
+- 票据按销方和票号归集，多来源保留原件位置。代码、日期、金额等有冲突时隔离。逐票表需提供号码、日期、销方、购方和金额。多商品行须有唯一明细行号、行金额与税额、可勾稽的整票价税合计。红字凭原票号回溯同一销购双方，扣减一次。缺少原票关联的红字单列待核。来源金额优先使用价税合计，只有不含税金额的发票单列。仅有价税合计且缺少不含税额与税额时保留原值，待补充同票资料后再纳入。排名按原票日期归集冲红后的净额。
+- 交易双方、编号、方向及口径明确且无冲突时自动分配。个人交易、代收付、预收付、图像来源或多合同歧义须人工确认。含逐项合同编号与金额的结算摘要只有合计与可分配金额一致时才自动拆分。已失效的人工关系退出合计，历史保留供核对。分配不修改原交易金额与经营归属。
+- 案件 `modules.business` 返回摘要。相对案件路径 `POST /review-items` 传 `revision`，`kind` 可取 `contracts`、`invoices`、`allocations`、`invalid`、`cross_checks`。支持 `page`、`size`（最多 100）、`search`。按合同查看来源用 `contract_id`，按来源找可分配合同用 `source_id`，仅查尚有余额的来源用 `unassigned`。跨专业对照在主流程完成，未对齐的口径并列展示。
+- `PATCH /draft` 按同一案件修订提交一条 `review_actions`。`business.allocate` 传 `source_kind`（invoice 或 transaction）、`source_id`、`source_version`（查询返回的依据签名）、`reason`、完整的 `allocations` 数组。每项含 `contract_id` 与正数金额字符串 `amount_yuan`，最多两位小数。空数组表示明确不分配，自动分配也可撤销。可选 `evidence_ids` 限当前来源及目标合同。事务内重查来源和合同，超额整组拒绝。排名操作 `business.rank` 指定 `basis`（invoice、transaction 或 contract）与 `year`（空字符串表示全部期间）。默认按所提供期间的不含税净开票额排名。
+- Word 沿用原模板。主要产品、主要上下游、前五大客户活跃月份和销售收入核验摘要按已提供资料填入。人工内容优先，依据变化提示复核。
+
 ### 尽调实现与验证依据
 
 已核对安装包源码（以下路径相对虚拟环境 site-packages）。不新增依赖。

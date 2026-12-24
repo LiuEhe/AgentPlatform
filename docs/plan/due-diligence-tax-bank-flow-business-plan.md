@@ -6,7 +6,9 @@
 
 **第一期实施记录**　已接入 [税务子图](../../backend/app/agents/due_diligence/subagents/tax/graph/graph.py)、[工作台](../../frontend/src/client/features/due-diligence/tax/TaxPanel.vue)及原有模板。按实际 [接口](../../backend/README.md#税务子智能体)和[数据存储](../database.md#存储与维护)执行。税务可以在现有案件格式 2 内扩展，无需升级到拟议版本 3。采用原有案件修订控制，税务明细按需查询。案件缺少单独调查基准日，默认年份在首次持久化时确定，调查人可以按材料年度切换。合成材料、临时 PostgreSQL 库和真实模板已用于验证。生产脱敏样本、真实 OCR 和模型准确率仍待独立验收。
 
-**第二期实施记录**　已接入[银行流水子图](../../backend/app/agents/due_diligence/subagents/bank_flow/graph/graph.py)、[流水分析工作台](../../frontend/src/client/features/due-diligence/bank-flow/BankPanel.vue)和原有 Word 模板。复用案件格式 2 和明细表，接口及统计窗口见[银行流水子智能体](../../backend/README.md#银行流水子智能体)。当前处理人民币。个人经营收支按显式交易清单确认，跨日等额互转可人工关联，拆分或含手续费的转账保留待核，部分退款支持多笔冲减。测试使用合成流水与项目模板，真实银行样本和 OCR 准确率待验收。第三期经营分析仍为计划。
+**第二期实施记录**　已接入[银行流水子图](../../backend/app/agents/due_diligence/subagents/bank_flow/graph/graph.py)、[流水分析工作台](../../frontend/src/client/features/due-diligence/bank-flow/BankPanel.vue)和原有 Word 模板。复用案件格式 2 和明细表，接口及统计窗口见[银行流水子智能体](../../backend/README.md#银行流水子智能体)。当前处理人民币。个人经营收支按显式交易清单确认，跨日等额互转可人工关联，拆分或含手续费的转账保留待核，部分退款支持多笔冲减。测试使用合成流水与项目模板，真实银行样本和 OCR 准确率待验收。
+
+**第三期实施记录**　已接入[经营分析子图](../../backend/app/agents/due_diligence/subagents/business/graph/graph.py)、[核验与分配工作台](../../frontend/src/client/features/due-diligence/business/BusinessPanel.vue)及原模板。M16 开放逐票清单和有明确行号、整票价税合计的明细行。经营子图读取当前已核实流水，按来源替换分配，主流程汇总跨专业核验。沿用案件修订、格式 2 及既有明细表。实际接口和限制见[后端说明](../../backend/README.md#经营分析子智能体)。使用合成样本、独立 PostgreSQL 测试库和项目模板核验，实际客户材料、OCR 和模型准确率待独立验收。
 
 | 阅读入口 | 章节 |
 | --- | --- |

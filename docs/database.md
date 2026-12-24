@@ -75,6 +75,8 @@ SELECT user_id, 'system_admin' FROM restored_admin;
 
 ## 存储与维护
 
+经营分析复用 v8 和案件格式 2。`due_diligence_materials.evidence` 保存合同事实和逐票来源，`due_diligence_details` 的 invoices 存去重后的票据，transactions 附已分配合同金额。`result.modules.business` 保存摘要，`business_decisions` 按规范化申请人保存排名口径、人工分配、理由、修订、历史及手填依据。临时核验清单 `business_review` 不写入案件结果，也不随普通详情返回。复核明细按当前材料复算后筛选分页。保存复用案件写锁与修订校验。同一事务发布台账和报告依据。没有新增表或迁移脚本。
+
 银行流水沿用案件结果格式 2 和现有明细表。M11 原始证据留在材料内，`result.modules.bank_flow` 保存汇总，`bank_anchor` 固定统计基准日，`bank_decisions` 按规范化申请企业记录范围、授权、复核、关联及手填依据版本。案件识别成功和草稿保存时，在同一事务内更新脱敏明细与 `details_revision`。仅当它与案件修订一致时才对 `due_diligence_details` 中的 transactions 做数据库筛选分页。补件、移出、改类或变更申请人后，按本次有效 M11 证据即时重算。原件及材料预览仍含敏感信息。
 
 材料的 `type_manual` 标记用户指定分类。`due_diligence_cases` 保存客户经理、修订号、识别结果及人工覆盖值。逐笔流水和发票保存在 `due_diligence_details`，随案件删除。Word 按当前修订即时生成。

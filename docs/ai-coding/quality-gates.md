@@ -49,6 +49,8 @@
 
 ## 授信尽调验收
 
+经营分析按[建设方案](../plan/due-diligence-tax-bank-flow-business-plan.md) C01 至 C04 验收。运行 `tests/agents/due_diligence/test_business.py`、独立测试库的 `tests/test_due_diligence_api.py -k business_case_graph` 以及前端工作台测试。覆盖跨材料逐票去重、冲红、整票与商品行勾稽、个人代收、超额及撤销、失效重核、旧修订、排名与模板落位。核实 80 万元拆分后银行总额不变，缺少履约凭证时不推定交货。
+
 银行流水按[建设方案](../plan/due-diligence-tax-bank-flow-business-plan.md) B01 至 B04 验收。运行 `tests/agents/due_diligence/test_bank_flow.py` 和独立测试库中的 `tests/test_due_diligence_api.py -k bank_scope`，核对个人账户授权与撤销、跨页显式选择、重复提交、退款上限、失效关联、互转消除、余额连续性和 Word 同修订。补件、改类、移出材料后须检查明细与汇总一致。前端覆盖复核选中项，交付前用授权脱敏样本核对来源行及模板落位。
 
 税务变更运行 `tests/agents/due_diligence/test_tax.py`、案件 API、报告、路由契约和工作台测试。核对发票分流、申请人与子公司分开、重复缴款、缺日期、代扣代缴、跨年退库、累计与更正、不可比财报、确认失效和人工覆盖。合成案件的 86 万元应在确认后填为 860000.00元，实际模板仍有 336 个位置，缺项说明保留。独立核验真实扫描件和不同表式，不能用合成回归替代。
