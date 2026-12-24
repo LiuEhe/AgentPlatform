@@ -33,6 +33,8 @@ export const saveDraft = (c: CaseView, changes: Changes, signal: AbortSignal, re
   json<Omit<CaseView, 'layout'>>(item(c.id) + '/draft', 'PATCH', { revision: c.revision, changes, ...review }, signal)
 export const businessPage = <T,>(c: CaseView, filters: object, signal: AbortSignal) =>
   json<{ items: T[]; revision: number; page: number; total: number; size: number }>(item(c.id) + '/review-items', 'POST', { ...filters, revision: c.revision }, signal)
+export const creditPage = (c: CaseView, filters: object, signal: AbortSignal) =>
+  json<{items: import('./credit-report/types').Row[]; revision:number;total:number}>(item(c.id)+'/review-items','POST',{...filters,revision:c.revision},signal)
 export const transactionPage = (c: CaseView, page: number, filters: Record<string,string>, signal: AbortSignal) =>
   json<import('./bank-flow/types').TransactionPage>(item(c.id) + '/review-items', 'POST', { ...filters, kind: 'transactions', page, revision: c.revision }, signal)
 export function taxPage(c: CaseView, kind: string, page: number, selection: import('./tax/types').Selection | null, signal: AbortSignal) {

@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import CreditPanel from './credit-report/CreditPanel.vue'
+import CreditNotice from './credit-report/CreditNotice.vue'
 import FinancePanel from './finance/FinancePanel.vue'
 import FinanceNotice from './finance/FinanceNotice.vue'
 import ReviewTabs from './ReviewTabs.vue'
@@ -23,6 +25,7 @@ const draft = computed(() => props.record.draft)
 const form = computed(() => {
   const d = draft.value
   const values = { ...d.values }
+  if(d.supplements?.length) values['风险分析']=d.manual['风险分析']??d.automatic['风险分析']??''
   const manual = new Set(Object.keys(d.manual))
   for (const [key, value] of Object.entries(props.pending)) {
     if (value === null) { manual.delete(key); values[key] = d.automatic[key] ?? '' }
@@ -45,12 +48,14 @@ function jump(index: number) {
 </script>
 <template>
   <section class="dd-stack" aria-label="草稿复核">
-    <ReviewTabs v-model="tab" label="复核内容" :items="['报告草稿', '财务概览', '税务分析', '流水分析', '经营分析']" />
+    <ReviewTabs v-model="tab" label="复核内容" :items="['报告草稿', '财务概览', '税务分析', '流水分析', '经营分析','征信分析']" />
+    <CreditPanel v-if="tab==='征信分析'" :key="record.id" :record="record" :data="record.modules?.credit_report ?? {subjects:[],policy:{},slots:{},risk_counts:{},authorizations:[],notes:[],sections:[]}" :disabled="disabled" :save="saveReview" @materials="emit('materials')" />
     <BusinessPanel v-if="tab === '经营分析' && record.modules?.business" :record="record" :summary="record.modules.business" :save="saveReview" :disabled="disabled" @materials="emit('materials')" />
     <BankPanel v-if="tab === '流水分析' && record.modules?.bank_flow" :flow="record.modules.bank_flow" :record="record" :save="saveReview" :disabled="disabled" @materials="emit('materials')" />
     <TaxPanel v-if="tab === '税务分析' && record.modules?.tax" :key="record.revision" :record="record" :saved="record.modules.tax" :save="saveReview" :disabled="disabled" @materials="emit('materials')" />
     <FinancePanel v-show="tab === '财务概览'" :record="record" :save="saveReview" :disabled="disabled" @materials="emit('materials')" />
     <div v-show="tab === '报告草稿'" class="dd-stack">
+    <CreditNotice :record="record" @review="tab='征信分析'" />
     <FinanceNotice :record="record" @review="tab = '财务概览'" />
     <BusinessNotice :record="record" @review="tab = '经营分析'" />
     <BankNotice :record="record" @review="tab = '流水分析'" />

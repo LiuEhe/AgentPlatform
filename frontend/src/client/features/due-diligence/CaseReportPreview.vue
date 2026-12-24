@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import CreditNotice from './credit-report/CreditNotice.vue'
 import FinanceNotice from './finance/FinanceNotice.vue'
 import TaxNotice from './tax/TaxNotice.vue'
 import BusinessNotice from './business/BusinessNotice.vue'
@@ -22,6 +23,7 @@ defineEmits<{ review: []; download: [] }>()
           <Download :size="16" />{{ downloading ? '正在生成…' : '下载报告' }}</button>
       </div>
     </div>
+    <CreditNotice :record="record" preview @review="$emit('review')" />
     <FinanceNotice :record="record" preview @review="$emit('review')" />
     <BusinessNotice :record="record" preview @review="$emit('review')" />
     <BankNotice :record="record" preview @review="$emit('review')" />
