@@ -5,21 +5,13 @@ from collections import defaultdict
 from decimal import Decimal
 
 from app.agents.due_diligence.calculations.financial import metric
-from app.agents.due_diligence.credit import MONEY
 
 
 def compare(evidence, metrics, ask):
     values = {(m["period"], m["label"]): m for m in metrics if m["value"] is not None}
-    credit = defaultdict(list)
     utilities = defaultdict(list)
-    dates = {e["material_id"]: e["value"] for e in evidence if e["source_field"] == "报告日期"}
     for e in evidence:
         kind, label = e["type_id"], e["source_field"]
-        if kind == "M21" and label == "余额":
-            day = dates.get(e["material_id"], "").replace("年", "-").replace("月", "-").rstrip("日")
-            match = re.fullmatch(MONEY, e["value"])
-            if day and match:
-                credit[day].append((e, Decimal(match[1]) * (10000 if match[2] == "万元" else 1)))
         if kind in {"M67", "M68"} and label in {"用电量", "用水量"} and e.get("period"):
             m = re.fullmatch(r"(\d+(?:\.\d+)?)(千瓦时|度|吨|立方米)", e["value"])
             if m and re.fullmatch(r"\d{4}年?", e["period"]):
@@ -53,53 +45,6 @@ def compare(evidence, metrics, ask):
                 "请补充账龄及期后回款明细。",
                 growth["evidence_ids"] + revenue["evidence_ids"],
             )
-    for day, entries in credit.items():
-        refs = [e["id"] for e, _ in entries]
-        if len(entries) > 1:
-            ask(
-                "征信余额口径待核对",
-                "同一日期存在多项余额，明细与合计可能重复。",
-                "请区分账户明细与汇总余额。",
-                refs,
-            )
-            continue
-        amount = entries[0][1]
-        item = metric(
-            "征信报告余额",
-            day,
-            "原始余额换算为元",
-            "元",
-            [dict(label="余额", period=day, value=str(amount), unit="元", evidence_ids=refs)],
-            amount,
-        )
-        metrics.append(item)
-        year = day[:4]
-        short, long = values.get((year, "短期借款")), values.get((year, "长期借款"))
-        if not day.endswith("-12-31") or not short or not long:
-            ask(
-                "借款与征信余额待核实",
-                "缺少同一时点的短期、长期借款及征信余额。",
-                "请核对查询日期与负债范围。",
-                refs,
-            )
-        else:
-            diff = Decimal(short["value"]) + Decimal(long["value"]) - amount
-            check = metric(
-                "借款与征信余额差额",
-                year,
-                "短期借款 + 长期借款 − 年末征信余额",
-                "元",
-                [short, long, item],
-                diff,
-            )
-            metrics.append(check)
-            if diff:
-                ask(
-                    "年末借款余额差异",
-                    check["value"] + "元",
-                    "请核实授信机构、借款范围及未入账项目。",
-                    check["evidence_ids"],
-                )
     for (year, label, unit), entries in utilities.items():
         prev = utilities.get((str(int(year) - 1), label, unit), [])
         growth = values.get((year, "营业收入增长率"))

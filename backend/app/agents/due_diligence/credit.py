@@ -50,6 +50,7 @@ SELECTABLE_MATERIAL_TYPES = (
     "M10",
     "M38",
     "M21",
+    "M32",
     "M07",
     *TYPES,
     "M51",
@@ -84,14 +85,6 @@ _DIRECT = {
     },
     "M05": {"证件号码": "身份证号", "公民身份号码": "身份证号"},
     "M07": {"建筑面积": "建筑面积", "租赁期限": "租期", "用地面积": "用地面积"},
-    "M21": {
-        "征信结论": "借款人征信情况及不良记录",
-        "借款人征信情况及不良记录": "借款人征信情况及不良记录",
-        "五级分类": "借款人征信情况及不良记录",
-        "账户状态": "借款人征信情况及不良记录",
-        "逾期次数": "借款人征信情况及不良记录",
-        "逾期金额": "借款人征信情况及不良记录",
-    },
     "M31": {
         "申请事项": "申请产品",
         "申请金额": "申请授信额度",
@@ -184,6 +177,10 @@ def extraction_labels(type_id, *, for_model=False):
 
 
 def extract_evidence(material_id, type_id, blocks, *, model_entries=(), company_name=""):
+    if professional_route(type_id) == "credit_report":
+        from .subagents.credit_report.extraction.pages import header
+
+        return header(material_id, type_id, blocks)
     if professional_route(type_id) == "bank_flow":
         from .subagents.bank_flow.extraction.statements import extract_bank
 
@@ -279,8 +276,6 @@ def extract_fields(material_id, type_id, blocks, *, model_entries, company_name)
                 and any("审批" in b["text"] and "申请" not in b["text"] for b in blocks)
             ):
                 key = ""
-        if type_id == "M21" and any("授权书" in b["text"] for b in blocks):
-            key = ""
         quality = block.get("quality", "")
         if "\ufffd" in quote or len(subject_names) > 1 or quality == "partial":
             key = ""
@@ -422,7 +417,7 @@ def recognized_evidence(materials):
 
 
 def review_sources(case, materials, previous):
-    evidence = recognized_evidence(materials)
+    evidence = [e for e in recognized_evidence(materials) if e.get("type_id") not in {"M21", "M32"}]
     candidates = field_candidates(evidence, company_name=case["company_name"])
     fields = {f["field_key"]: f for f in candidates}
     check = assess_case(case, materials, fields)
@@ -565,4 +560,7 @@ def summarize(case, result, previous, finance, materials, tax=None, flow=None, b
         if i["code"] != "BALANCE_MISMATCH"
         and not (i["code"] == "FIELD_CONFLICT" and _base_key(i["field_key"]) in FINANCIAL)
     ]
+    from .subagents.credit_report.nodes.analysis import recalculate
+
+    recalculate(result, materials, previous, finance, flow)
     return analyze(case, result, previous, flow)

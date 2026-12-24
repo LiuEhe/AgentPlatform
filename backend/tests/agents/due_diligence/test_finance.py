@@ -41,7 +41,9 @@ def metrics(scope):
 
 @pytest.mark.parametrize("kind", ["M41", "M42", "M43", "M99", "M04", "M11", "M21"])
 def test_non_finance_material_is_not_promoted(kind):
-    assert professional_route(kind) == ("bank_flow" if kind == "M11" else "general")
+    assert professional_route(kind) == {"M11": "bank_flow", "M21": "credit_report"}.get(
+        kind, "general"
+    )
     assert not module([doc(kind, "合并利润表\n营业收入：800万元")])["scopes"]
 
 

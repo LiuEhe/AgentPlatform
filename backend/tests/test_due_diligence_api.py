@@ -45,6 +45,95 @@ def _create_case(client):
     return response.json()["id"]
 
 
+def test_credit_report_subject_review_and_export(fake_model_factory, monkeypatch):
+    def reject_credit(schema, messages):
+        raise AssertionError("credit report must not go to the general model")
+
+    monkeypatch.setattr("app.main.create_llm_service", lambda _: fake_model_factory(reject_credit))
+    settings = Settings(_env_file=None, llm_api_key="test-key", llm_model="test-model")
+    with TestClient(create_app(settings)) as client:
+        case_id = _create_case(client)
+        path = f"{PREFIX}/{case_id}"
+        content = (
+            "企业信用报告\n主体名称：示例制造有限公司\n报告日期：2025-12-31\n"
+            "数据截至日：2025-12-31\n"
+            "账户编号：A000001 贷款余额：120万元 当前逾期金额：800元"
+        )
+        doc = client.post(
+            path + "/materials",
+            files={"file": ("报告.docx", _document(content))},
+            data={"type_id": "M21"},
+        )
+        assert doc.status_code == 201
+        mid = doc.json()["id"]
+
+        def run(revision, action="recognize"):
+            body = dict(revision=revision, action=action, client_request_id=str(uuid4()))
+            if action == "retry":
+                body["material_ids"] = [mid]
+            result = await_result(client, case_id, client.post(path + "/runs", json=body))
+            assert result["status"] == "succeeded", result
+            return client.get(path).json()
+
+        current = run(1)
+
+        def subject():
+            return current["modules"]["credit_report"]["subjects"][0]
+
+        sid = subject()["id"]
+
+        def save(kind, **fields):
+            response = client.patch(
+                path + "/draft",
+                json=dict(
+                    revision=current["revision"],
+                    review_actions=[dict(kind="credit_" + kind, subject_id=sid, **fields)],
+                ),
+            )
+            assert response.status_code == 200, response.text
+            return response.json()
+
+        assert not subject()["authorized"]
+        assert not any("A000001" in str(x) for x in current["evidence"])
+        current = save(
+            "authorize",
+            reference="TEST01",
+            agency="示例银行",
+            scope="本次申请",
+            purpose="授信",
+            opinion="核实归档",
+            since="2020-01-01",
+            until="2099-12-31",
+        )
+        assert subject()["metrics"]["balance"] == "1200000.00"
+        current = run(current["revision"], "retry")
+        before = current["revision"]
+        query = dict(revision=before, kind="credit_risks", subject_id=sid)
+        page = client.post(path + "/review-items", json=query).json()
+        risk = page["items"][0]
+        assert risk["state"] == "pending"
+
+        def download():
+            response = client.post(
+                path + "/reports",
+                json=dict(revision=current["revision"], client_request_id=str(uuid4())),
+            )
+            assert response.status_code == 200
+            return Document(BytesIO(response.content)).element.xml
+
+        assert "高风险·待复核" in download()
+        current = save(
+            "review_risks",
+            items=[dict(id=risk["id"], basis_version=risk["basis_version"])],
+            opinion="已调阅回执",
+        )
+        assert "已调阅回执" in download()
+        assert client.post(path + "/review-items", json=query).status_code == 409
+        current = save("revoke")
+        assert "已调阅回执" not in download()
+        assert not subject()["metrics"]
+
+
 def test_removed_material_can_be_uploaded_again_or_used_as_replacement():
     with TestClient(create_app(Settings(_env_file=None))) as client:
         path = f"{PREFIX}/{_create_case(client)}"
@@ -237,6 +326,7 @@ def test_enabled_material_types_and_manager():
             "完税证明",
             "纳税申报资料",
             "征信报告",
+            "征信查询授权材料",
             "房租信息",
             "财务报表",
             "现金流量表",

@@ -306,10 +306,10 @@ def test_confirmed_field_is_distinct_from_missing_formal_report_support():
     key = "借款人征信情况及不良记录"
     report = material("M21", f"企业征信报告\n主体名称：{COMPANY}\n征信结论：无逾期记录")
     result = assessment([report])
-    assert any(issue["code"] == "MISSING_CREDIT" for issue in result["issues"])
-    assert [issue["code"] for issue in result["issues"] if issue.get("field_key") == key] == [
-        "FIELD_EVIDENCE_INCOMPLETE"
-    ]
+    # General field review cannot certify credit. The subject workflow owns this check.
+    assert not any(issue.get("field_key") == key for issue in result["issues"])
+    assert report["evidence"][0]["credit"]["issued"] == ""
+    assert not report["evidence"][0]["field_key"]
 
 
 def test_financial_identity_conflict_is_period_and_unit_aware():

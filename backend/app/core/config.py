@@ -40,6 +40,8 @@ class Settings(BaseSettings):
     cors_origins: list[str] = Field(default_factory=lambda: ["http://localhost:5173"])
     log_level: str = "INFO"
     langfuse_enabled: bool = False
+    credit_local_model_id: str = ""
+    credit_external_model_id: str = ""
     langfuse_public_key: SecretStr | None = None
     langfuse_secret_key: SecretStr | None = None
     langfuse_base_url: str = "http://127.0.0.1:3000"

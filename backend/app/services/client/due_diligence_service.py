@@ -20,6 +20,7 @@ from app.agents.due_diligence.subagents.business.schemas import (
 from app.agents.due_diligence.subagents.business.schemas import (
     SLOTS as BUSINESS_SLOTS,
 )
+from app.agents.due_diligence.subagents.credit_report.schemas import SLOTS as CREDIT_SLOTS
 from app.agents.due_diligence.subagents.finance.calculations.inputs import (
     PERIOD_SUFFIXES,
     SCOPED_TEXT,
@@ -37,10 +38,12 @@ from app.agents.due_diligence.subagents.tax.nodes.analysis import public_summary
 from app.agents.due_diligence.subagents.tax.schemas import SLOT
 from app.core.errors import AppError
 from app.infrastructure.documents.due_diligence_report import PHOTOS
-from app.schemas.due_diligence import IMAGE_FORMATS
+from app.schemas.due_diligence import IMAGE_FORMATS, CreditAction
 from app.services.client.due_diligence_bank import apply_bank, query_transactions
 from app.services.client.due_diligence_business import apply_business, business_items
 from app.services.client.due_diligence_tax import apply_tax, review_items
+
+from .due_diligence_credit import apply_credit, credit_items
 
 
 def as_wan(value):
@@ -156,7 +159,11 @@ def draft_view(case, slots):
                     "AI" if origins.get(key) == "AI" else "计算",
                     references.get(key, []),
                 )
-    photos = {m["id"] for m in case["materials"] if m["included"] and m["suffix"] in IMAGE_FORMATS}
+    photos = {
+        m["id"]
+        for m in case["materials"]
+        if m["included"] and m.get("type_id") not in {"M21", "M32"} and m["suffix"] in IMAGE_FORMATS
+    }
     edits = {
         k: v for k, v in edits.items() if k in slots and (k not in PHOTOS or not v or v in photos)
     }
@@ -194,9 +201,17 @@ def draft_view(case, slots):
                     )
                 elif tax["missing"] or tax["selection"]["year"] != tax["base_year"]:
                     put(SLOT, values[SLOT] + "（" + note + "）", "计算", tax["evidence_ids"])
+    credit = case.get("modules", {}).get("credit_report", {})
+    for slot_name, line in credit.get("slots", {}).items():
+        put(slot_name, line, "征信")
+    final = {**values, **edits}
+    supplements = [*credit.get("sections", []), *credit.get("notes", [])]
+    if supplements and "风险分析" in slots:
+        final["风险分析"] = "\n".join(filter(None, [final.get("风险分析", ""), *supplements]))
     case["draft"] = {
+        "supplements": supplements,
         "needs_scope": [key for key in slots if scoped_slot(key)] if bound and not selected else [],
-        "values": {**values, **edits},
+        "values": final,
         "manual": edits,
         "automatic": values,
         "origins": origins,
@@ -208,12 +223,14 @@ def draft_view(case, slots):
     return case
 
 
-def apply_draft(case, previous, materials, request, slots):
+def apply_draft(case, previous, materials, request, slots, user=None):
     edits = previous.setdefault("overrides", {})
     result = reviewed_case_result(case, materials, previous)
     if request.review_actions:
         action = request.review_actions[0]
-        if action.op.startswith("business."):
+        if isinstance(action, CreditAction):
+            apply_credit(action, result, materials, previous, user)
+        elif action.op.startswith("business."):
             apply_business(action, result, previous, request.revision)
         elif action.op.startswith("bank_flow."):
             apply_bank(action, result, previous)
@@ -257,7 +274,11 @@ def apply_draft(case, previous, materials, request, slots):
         for label in FINANCIAL
         for n, suffix in enumerate(PERIOD_SUFFIXES)
     }
-    photos = {m["id"] for m in materials if m["included"] and m["suffix"] in IMAGE_FORMATS}
+    photos = {
+        m["id"]
+        for m in materials
+        if m["included"] and m.get("type_id") not in {"M21", "M32"} and m["suffix"] in IMAGE_FORMATS
+    }
     for key, value in request.changes.items():
         if key not in slots:
             raise AppError("INVALID_CONVERSATION_INPUT", "未知的报告位置", 422)
@@ -272,6 +293,22 @@ def apply_draft(case, previous, materials, request, slots):
                 raise AppError(
                     "INVALID_CONVERSATION_INPUT", f"{key} 请按万元填写数字，最多四位小数", 422
                 )
+        if key in CREDIT_SLOTS:
+            edits.pop(key, None)
+            state = previous.setdefault("credit_decisions", {}).setdefault(
+                result["subject_key"], {}
+            )
+            manual = state.setdefault("manual_slots", {})
+            old = manual.pop(key, None)
+            if old is not None:
+                state.setdefault("replaced_slots", []).append(dict(slot=key, **old))
+            if value is not None:
+                manual[key] = dict(
+                    value=value,
+                    version=result["modules"]["credit_report"]["slot_versions"][key],
+                    user=str(user),
+                )
+            continue
         if key in BUSINESS_SLOTS or key in RELATED:
             state = previous.setdefault("business_decisions", {}).setdefault(
                 result["subject_key"], {}
@@ -360,6 +397,9 @@ class DueDiligenceService:
         form = await self.reports.form()
         return {**draft_view(case, form["slots"]), "layout": form}
 
+    async def credit_items(self, actor, case_id, payload):
+        return await credit_items(self.store, actor, case_id, payload)
+
     async def business_items(self, actor, case_id, payload):
         return await business_items(self.store, actor, case_id, payload)
 
@@ -376,7 +416,9 @@ class DueDiligenceService:
         form = await self.reports.form()
 
         def apply(case, previous, materials, payload):
-            return apply_draft(case, previous, materials, payload, form["slots"])
+            return apply_draft(
+                case, previous, materials, payload, form["slots"], actor.user.user_id
+            )
 
         case = await self.store.save_draft(actor, case_id, request, apply, reviewed_case_result)
         return draft_view(case, form["slots"])

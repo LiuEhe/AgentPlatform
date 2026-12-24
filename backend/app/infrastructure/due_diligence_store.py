@@ -85,6 +85,22 @@ class DueDiligenceStore:
         if row is None:
             raise unavailable()
         require_result_format(row)
+        result = json_value(row, "result")
+        if (
+            result
+            and "credit_decisions" not in result
+            and await conn.fetchval(
+                """SELECT EXISTS(SELECT FROM due_diligence_materials
+               WHERE session_id=$1 AND type_id IN ('M21','M32')
+                 AND (jsonb_array_length(evidence)>0 OR status IN ('review','complete')))""",
+                case_id,
+            )
+        ):
+            raise AppError(
+                "DUE_DILIGENCE_MIGRATION_REQUIRED",
+                "旧征信材料和人工草稿需先核实迁移，原始内容已保留。",
+                409,
+            )
         return row
 
     @staticmethod
@@ -131,12 +147,19 @@ class DueDiligenceStore:
                 for item in files
             ],
             "overrides": {**result.get("overrides", {}), **result.get("scope_overrides", {})},
-            "modules": result.get("modules", {}),
+            "modules": {
+                k: v
+                for k, v in result.get("modules", {}).items()
+                if review_result is not None or k != "credit_report"
+            },
             "fields": result.get("fields", {}),
             "evidence": [
                 item
                 for item in evidence
-                if not item.get("detail") and not item.get("tax") and not item.get("contract")
+                if item.get("type_id") not in {"M21", "M32"}
+                and not item.get("detail")
+                and not item.get("tax")
+                and not item.get("contract")
             ],
             "analysis": result.get("analysis", {}),
             "issues": result.get("issues", []),
@@ -408,6 +431,16 @@ class DueDiligenceStore:
                 for key in ("base_year", "signature", "stale", "text", "model_error")
             }
             result = {**result, "modules": {**result["modules"], "tax": tax}}
+        if "credit_report" in result.get("modules", {}):
+            # Recompute projections on every read, including time-sensitive authorization.
+            credit = {
+                "subjects": [
+                    dict(basis_version=s["basis_version"], evaluation=s["evaluation"])
+                    for s in result["modules"]["credit_report"]["subjects"]
+                    if s.get("evaluation")
+                ]
+            }
+            result = {**result, "modules": {**result["modules"], "credit_report": credit}}
         if "details" not in result:
             return result
         await conn.execute("DELETE FROM due_diligence_details WHERE session_id=$1", case_id)
@@ -425,7 +458,8 @@ class DueDiligenceStore:
         return {
             k: v
             for k, v in result.items()
-            if k not in {"details", "evidence", "scope_overrides", "business_review"}
+            if k
+            not in {"details", "evidence", "scope_overrides", "business_review", "credit_detail"}
         }
 
     async def save_draft(self, actor, case_id, payload, apply_edits, review_result):

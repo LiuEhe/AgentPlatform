@@ -205,6 +205,86 @@ class BusinessQuery(RequestModel):
     unassigned: bool = False
 
 
+CreditId = Annotated[str, Field(pattern=r"^[a-f0-9]{32}$")]
+CreditText = Annotated[str, Field(max_length=500, pattern=r"^[^\x00-\x08\x0b\x0c\x0e-\x1f]*$")]
+
+
+class CreditQuery(RequestModel):
+    kind: Literal[
+        "credit_reports",
+        "credit_accounts",
+        "credit_months",
+        "credit_grid",
+        "credit_guarantees",
+        "credit_inquiries",
+        "credit_checks",
+        "credit_risks",
+        "credit_evidence",
+    ]
+    subject_id: CreditId
+    report_id: CreditId | None = None
+    account_id: CreditId | None = None
+    evidence_ids: list[str] = Field(default_factory=list, max_length=1000)
+    severity: Literal["high", "medium", "info"] | None = None
+    state: Literal["pending", "confirmed", "info"] | None = None
+    period: str = Field(default="", max_length=10)
+    revision: Revision
+    page: int = Field(default=1, ge=1, le=1000000)
+    size: int = Field(default=25, ge=1, le=100)
+
+
+class CreditRiskItem(RequestModel):
+    id: CreditId
+    basis_version: CreditId
+
+
+class CreditAction(RequestModel):
+    kind: Literal[
+        "credit_bind_subject",
+        "credit_authorize",
+        "credit_revoke",
+        "credit_select_report",
+        "credit_accept_stale",
+        "credit_correct_fact",
+        "credit_split_payment",
+        "credit_review_risks",
+        "credit_confirm_section",
+        "credit_revoke_section",
+        "credit_policy",
+    ]
+    subject_id: CreditId
+    report_id: CreditId | None = None
+    target: CreditId | None = None
+    roles: list[Literal["申请企业", "实际控制人", "法定代表人", "自然人股东", "自然人保证人"]] = (
+        Field(default_factory=list, max_length=4)
+    )
+    document: CreditId | None = None
+    reference: CreditText = ""
+    agency: CreditText = ""
+    purpose: CreditText = ""
+    scope: CreditText = ""
+    since: date | None = None
+    until: date | None = None
+    external: bool = False
+    basis_version: CreditId | None = None
+    items: list[CreditRiskItem] = Field(default_factory=list, max_length=100)
+    opinion: CreditText = ""
+    evidence_id: CreditId | None = None
+    field: CreditText = ""
+    value: CreditText = ""
+    principal: CreditText = ""
+    interest: CreditText = ""
+    fee: CreditText = "0"
+    text: str = Field(default="", max_length=3000, pattern=r"^[^\x00-\x08\x0b\x0c\x0e-\x1f]*$")
+    enterprise_days: int = Field(default=0, ge=0, le=3650)
+    personal_days: int = Field(default=0, ge=0, le=3650)
+    window: int = Field(default=90, ge=1, le=3650)
+    concentration: int = Field(default=0, ge=0, le=100)
+    tolerance_cents: int = Field(default=0, ge=0, le=1000000000)
+    institutions: int = Field(default=0, ge=0, le=10000)
+    queries: int = Field(default=0, ge=0, le=10000)
+
+
 class DraftUpdate(RequestModel):
     model_config = ConfigDict(str_strip_whitespace=False)
     revision: Revision
@@ -214,7 +294,13 @@ class DraftUpdate(RequestModel):
     )
     report_scope: str | None = Field(default=None, min_length=1, max_length=80)
     review_actions: list[
-        TaxAction | BankScope | BankClassify | BankLink | BusinessAllocate | BusinessRank
+        TaxAction
+        | BankScope
+        | BankClassify
+        | BankLink
+        | BusinessAllocate
+        | BusinessRank
+        | CreditAction
     ] = Field(default_factory=list, max_length=1)
     finance_edits: list[FinanceEdit] = Field(default_factory=list, max_length=400)
 

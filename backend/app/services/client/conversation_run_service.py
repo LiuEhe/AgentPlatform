@@ -282,12 +282,41 @@ class ConversationRunService:
         async def load():
             return await self._store.diligence.load_run_input(owner, case_id, UUID(turn.run_id))
 
+        async def credit_models(external):
+            from app.infrastructure.llm.chat_model import build_chat_model
+
+            identifier = (
+                self.settings.credit_external_model_id
+                if external
+                else self.settings.credit_local_model_id
+            )
+            provider = "gateway" if external else "ollama"
+            candidates = [
+                o
+                for o in self.settings.model_options()
+                if o.provider == provider and (o.id == identifier if identifier else not external)
+            ]
+            if not candidates:
+                return None
+            target = candidates[0]
+            if external:
+                # Load also checks active run and case revision immediately before disclosure.
+                await load()
+            return (
+                build_chat_model(self.settings.model_settings(target)),
+                target.diligence_vision,
+                target.id,
+            )
+
         async def parse(material):
             return await self.diligence_materials.parse(case_id, material)
 
         return ConversationTurnResources(
-            self._material_reader(owner, session_id), load_diligence=load, parse_diligence=parse,
+            self._material_reader(owner, session_id),
+            load_diligence=load,
+            parse_diligence=parse,
             diligence_vision=bool(option and option.diligence_vision),
+            credit_models=credit_models,
         )
 
     async def _execute(self, owner, session_id, run, *, case_run=False):

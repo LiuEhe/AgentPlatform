@@ -6,7 +6,7 @@ OWNERS = (
     dict.fromkeys(BUSINESS_TYPES, "business")
     | dict.fromkeys(TYPES, "finance")
     | dict.fromkeys(TAX_TYPES, "tax")
-    | {"M11": "bank_flow"}
+    | {"M11": "bank_flow", "M21": "credit_report", "M32": "credit_report"}
 )
 
 

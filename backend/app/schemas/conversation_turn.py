@@ -52,6 +52,7 @@ class ConversationTurnResources:
     read_completed_reply: Callable[[str], Awaitable[str]] | None = None
     load_diligence: Callable[[], Awaitable[tuple]] | None = None
     diligence_vision: bool = False
+    credit_models: Callable | None = None
     parse_diligence: Callable[[dict], Awaitable[list[dict]]] | None = None
 
 

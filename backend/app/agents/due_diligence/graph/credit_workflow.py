@@ -10,9 +10,11 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.runtime import Runtime
 
 from app.agents.due_diligence.credit import (
+    MATERIAL_OPTIONS,
     extract_evidence,
     finance_basis,
     finance_inputs,
+    normalize_name,
     review_sources,
     summarize,
 )
@@ -31,6 +33,11 @@ from app.agents.due_diligence.subagents.tax.graph.graph import build_tax_graph
 from app.agents.due_diligence.subagents.tax.schemas import TYPES as TAX_TYPES
 from app.nodes.document.parse import DocumentParseError
 from app.schemas.conversation_turn import ConversationTurnResources
+
+from ..subagents.credit_report.extraction.pages import detect
+from ..subagents.credit_report.graph.graph import evaluate as evaluate_credit
+from ..subagents.credit_report.graph.graph import recognize_reports
+from ..subagents.credit_report.schemas import TYPES as CREDIT_TYPES
 
 FINANCE = build_finance_graph()
 TAX = build_tax_graph()
@@ -60,6 +67,29 @@ async def load(_state, runtime: Runtime[CreditContext]):
     return {"input": await runtime.context.resources.load_diligence()}
 
 
+def locally_identified(blocks):
+    # An unknown scan must not be disclosed to identify whether it is credit data.
+    content = normalize_name("".join(b.get("text", "") for b in blocks))
+    return any(
+        word in content
+        for code, opt in MATERIAL_OPTIONS.items()
+        if code not in CREDIT_TYPES | {"M99"}
+        for word in (opt["name"], *opt["aliases"])
+        if len(word) > 1
+    ) or any(
+        term in content
+        for term in (
+            "拟向贵行借款",
+            "营业收入",
+            "资产总计",
+            "经营范围",
+            "开户银行",
+            "交易日期",
+            "公民身份号码",
+        )
+    )
+
+
 async def recognize(state: CreditState, runtime: Runtime[CreditContext]):
     case, materials, requested, _ = state["input"]
     selected = [item for item in materials if item["id"] in requested]
@@ -69,20 +99,40 @@ async def recognize(state: CreditState, runtime: Runtime[CreditContext]):
         async with file_slots:
             try:
                 context = runtime.context
-                type_id = item["type_id"] if item.get("type_manual") else "M99"
+                type_id = (
+                    item["type_id"]
+                    if item.get("type_manual") or item.get("type_id") in CREDIT_TYPES
+                    else "M99"
+                )
                 vision = context.model is not None and getattr(
                     context.resources, "diligence_vision", False
                 )
-                blocks = await context.resources.parse_diligence(
-                    {**item, "vision": vision and type_id != "M05"}
+                # Local read happens before any visual or semantic disclosure.
+                blocks = await context.resources.parse_diligence({**item, "vision": False})
+                type_id = detect(type_id, blocks, item.get("file_name", ""))
+                uncertain = any(b.get("quality") == "partial" for b in blocks) or (
+                    type_id == "M99" and not locally_identified(blocks)
                 )
-                await read_images(blocks, context)
+                if type_id in CREDIT_TYPES:
+                    for b in blocks:
+                        b.pop("image", None)
+                elif vision and not uncertain and type_id != "M05":
+                    if not any(b.get("image") for b in blocks) and any(
+                        b.get("quality") == "ocr" for b in blocks
+                    ):
+                        blocks = await context.resources.parse_diligence({**item, "vision": True})
+                    await read_images(blocks, context)
                 for block in blocks:
                     block.setdefault("method", "ocr" if block.get("quality") == "ocr" else "local")
                 model_entries, model_failed = [], False
                 if type_id == "M99" and not item.get("type_manual") and has_title(blocks):
                     type_id = "M11"
-                if context.model is not None and type_id != "M11":
+                if (
+                    context.model is not None
+                    and type_id != "M11"
+                    and type_id not in CREDIT_TYPES
+                    and not uncertain
+                ):
                     async with context.model_slots:
                         type_id, model_entries, model_failed = await extract_material_fields(
                             context.model, type_id, blocks
@@ -118,6 +168,7 @@ async def recognize(state: CreditState, runtime: Runtime[CreditContext]):
                     )
                 complete = any(
                     item.get("field_key")
+                    or item.get("credit")
                     or item.get("contract")
                     or item.get("detail")
                     or item.get("tax")
@@ -171,7 +222,17 @@ async def review(state: CreditState, runtime: Runtime[CreditContext]):
     case, materials, _, _ = state["input"]
     changed = {item["id"]: item for item in state["changed"]}
     current = [changed.get(item["id"], item) for item in materials]
-    return {"result": {"current": current}}
+    if any(m.get("type_id") in CREDIT_TYPES for m in state["changed"]):
+        for m in state["changed"]:
+            if m["type_id"] in CREDIT_TYPES:
+                old = next((x for x in materials if x["id"] == m["id"]), {})
+                m["prior_credit"] = next(
+                    (e["credit"] for e in old.get("evidence", []) if "credit" in e), {}
+                )
+        await recognize_reports(case, current, {str(mid) for mid in changed}, runtime.context)
+        for m in state["changed"]:
+            m.pop("prior_credit", None)
+    return {"result": {"current": current}, "changed": state["changed"]}
 
 
 async def investigate(state: CreditState, runtime: Runtime[CreditContext]):
@@ -245,6 +306,7 @@ async def investigate(state: CreditState, runtime: Runtime[CreditContext]):
     )
     runtime.context.stage("正在更新分析段落")
     await enrich(result, runtime.context, analysis_only=action == "analyze")
+    await evaluate_credit(result, runtime.context)
     return {"result": result, "completed_run_id": runtime.context.run_id}
 
 

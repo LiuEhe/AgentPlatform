@@ -15,6 +15,7 @@ from app.schemas.due_diligence import (
     BusinessQuery,
     CaseCreate,
     CaseUpdate,
+    CreditQuery,
     DraftUpdate,
     MaterialType,
     MaterialUpdate,
@@ -125,7 +126,11 @@ async def start_run(case_id: UUID, payload: RunRequest, request: Request):
 
 
 @router.post("/{case_id}/review-items")
-async def query_transactions(case_id: UUID, payload: BankQuery | BusinessQuery, request: Request):
+async def query_transactions(
+    case_id: UUID, payload: BankQuery | BusinessQuery | CreditQuery, request: Request
+):
+    if isinstance(payload, CreditQuery):
+        return await service(request).credit_items(actor(request), case_id, payload)
     if isinstance(payload, BusinessQuery):
         return await service(request).business_items(actor(request), case_id, payload)
     return await service(request).query_transactions(actor(request), case_id, payload)

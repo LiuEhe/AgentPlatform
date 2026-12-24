@@ -1,6 +1,7 @@
 """Render a revision-checked Word document without archiving copies."""
 
 import asyncio
+from datetime import date
 from hashlib import sha256
 from uuid import UUID
 
@@ -66,13 +67,14 @@ class DueDiligenceReportService:
 
     async def generate(self, actor, case_id, request):
         async with self.operation(str(case_id)), self.slots:
+            started = date.today()
             case = await self.store.read(actor, case_id, reviewed_case_result)
             if case["revision"] != request.revision:
                 raise AppError("DUE_DILIGENCE_STALE", "请刷新后再下载", 409)
             data = await asyncio.to_thread(self._render, case_id, case)
             async with self.store.conversations.transaction() as conn:
                 current = await self.store._case(conn, actor, case_id)
-                if current["revision"] != request.revision:
+                if current["revision"] != request.revision or date.today() != started:
                     raise AppError(
                         "DUE_DILIGENCE_STALE", "报告生成期间草稿已变更，请刷新后重试", 409
                     )

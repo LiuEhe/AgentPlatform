@@ -39,7 +39,6 @@ CRITICAL = (
     "授信用途_借款人申请",
     "期限_借款人申请",
     "利率_借款人申请",
-    "借款人征信情况及不良记录",
     "借款人涉诉情况",
 )
 REQUIRED = (
@@ -47,7 +46,6 @@ REQUIRED = (
     ("GOVERNANCE", "股权与实际控制人", {"M04", "M35"}),
     ("REQUEST", "本次授信申请方案", {"M31"}),
     ("CONTROLLER", "实际控制人身份证明", {"M05"}),
-    ("CREDIT", "征信及负债风险", {"M21"}),
     ("LITIGATION", "司法及公共风险查询", {"M49", "M61"}),
 )
 CONDITIONAL = (
@@ -141,8 +139,6 @@ def _proves(kind, items):
     labels = {e.get("source_field") for e in items}
     if kind == "M05":
         return "姓名" in labels and "身份证号" in keys
-    if kind == "M21":
-        return "借款人征信情况及不良记录" in keys and _has_date(items, {"报告日期"})
     if kind == "M49":
         return "借款人涉诉情况" in keys and "查询范围" in labels and _has_date(items, {"查询日期"})
     if kind == "M61":
@@ -206,7 +202,9 @@ def evaluate(case, materials, fields):
     if not isinstance(fields, dict):
         fields = {row["field_key"]: row for row in fields}
     company = normalize_name(case.get("company_name", ""))
-    active = [m for m in materials if m.get("included", True)]
+    active = [
+        m for m in materials if m.get("included", True) and m.get("type_id") not in {"M21", "M32"}
+    ]
     reviewed_materials = {"complete", "completed", "review"}
     evidence = [
         row
@@ -289,9 +287,9 @@ def evaluate(case, materials, fields):
         if not names:
             issue("SUBJECT_UNVERIFIED", "材料主体有待核验", **context)
             continue
-        if kind in {"M21", "M49", "M61"}:
+        if kind in {"M49", "M61"}:
             for e in items:
-                if e["field_key"] not in {"借款人征信情况及不良记录", "借款人涉诉情况"}:
+                if e["field_key"] != "借款人涉诉情况":
                     continue
                 if message := risk_message(e):
                     issue("CREDIT_RISK", message, blocking=False, evidence_id=e["id"], **context)

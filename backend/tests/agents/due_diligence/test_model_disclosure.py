@@ -272,6 +272,15 @@ def test_ambiguous_certificate_is_not_sent_to_model_on_partial_read():
     assert result["status"] == "review" and not probe.calls
 
 
+@pytest.mark.parametrize(
+    "text", ["无法确定的扫描页", "个人信用报告\\n姓名：示例", "征信查询授权书"]
+)
+def test_unknown_and_credit_skip_generic_model(text):
+    probe = Probe(lambda _: pytest.fail("credit pages require local checks"))
+    result = recognize_material(probe, [{"locator": "图 1", "quality": "ocr", "text": text}])
+    assert not probe.calls and result["type_id"] in {"M99", "M21", "M32"}
+
+
 @pytest.mark.parametrize("kind", ["M03", "M05", "M08", "M09"])
 @pytest.mark.parametrize("manual", [True, False])
 def test_certificate_model_routing(kind, manual):
@@ -281,7 +290,7 @@ def test_certificate_model_routing(kind, manual):
 
     async def parse(item):
         calls.append(item["vision"])
-        return [{"locator": "图 1 OCR 行 1", "quality": "ocr", "text": "合成材料内容"}]
+        return [{"locator": "图 1 OCR 行 1", "quality": "ocr", "text": "合成营业执照材料"}]
 
     def respond(request):
         if "type_options" in request:
@@ -308,7 +317,7 @@ def test_certificate_model_routing(kind, manual):
     result = asyncio.run(
         recognize(state, SimpleNamespace(context=ctx)), loop_factory=asyncio.SelectorEventLoop
     )
-    assert calls == [not (manual and kind == "M05")]
+    assert calls == ([False] if manual and kind == "M05" else [False, True])
     assert len(model.calls) == (1 if manual else 2)
     assert model.calls[-1][0]["type_hint"] == kind
     assert result["changed"][0]["type_id"] == kind

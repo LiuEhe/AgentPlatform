@@ -169,7 +169,9 @@ def test_risk_disclosed_in_formal_bank_report():
         statement(2025, 200, 30, "z"),
     ]
     result = reviewed_case_result(CASE, rows, {})
-    assert "逾期" in result["fields"]["借款人征信情况及不良记录"]["value"]
+    assert "借款人征信情况及不良记录" not in result["fields"]
+    assert not result["modules"]["credit_report"]["subjects"][0]["authorized"]
+    assert any(i["code"] == "MISSING_CREDIT" for i in result["issues"])
     assert not result["narratives"]
 
 
@@ -287,7 +289,8 @@ def test_scope_counters_and_refunds():
     ]
     result = reviewed_case_result(CASE, docs, {})
     metrics = by_metric(result["analysis"])
-    assert metrics["2025", "借款与征信余额差额"] == "20000.00"
+    assert ("2025", "借款与征信余额差额") not in metrics
+    assert not result["modules"]["credit_report"]["slots"]
     assert metrics["2025", "用电量增长率"] == "-20.00"
     assert ("2025", "经营回款金额") not in metrics
     assert all(r["linked_id"] for r in result["details"]["transactions"])
