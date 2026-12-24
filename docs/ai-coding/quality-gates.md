@@ -49,6 +49,8 @@
 
 ## 授信尽调验收
 
+征信变更运行 `tests/agents/due_diligence/test_credit_report.py`、`test_model_disclosure.py`、案件 API 和 Word 测试，以及前端 `CreditPanel.test.mjs`。核对错分与未授权隔离、授权书移出、同日版本、共享额度、月度冲突、跨期缺口、本息拆分、人工修改、风险复核、过期修订、撤权后导出与历史数据保护。真实版式适配、机构配置和外部模型按[建设方案](../plan/due-diligence-credit-report-plan.md#可复现的验收矩阵)单独验收。
+
 经营分析按[建设方案](../plan/due-diligence-tax-bank-flow-business-plan.md) C01 至 C04 验收。运行 `tests/agents/due_diligence/test_business.py`、独立测试库的 `tests/test_due_diligence_api.py -k business_case_graph` 以及前端工作台测试。覆盖跨材料逐票去重、冲红、整票与商品行勾稽、个人代收、超额及撤销、失效重核、旧修订、排名与模板落位。核实 80 万元拆分后银行总额不变，缺少履约凭证时不推定交货。
 
 银行流水按[建设方案](../plan/due-diligence-tax-bank-flow-business-plan.md) B01 至 B04 验收。运行 `tests/agents/due_diligence/test_bank_flow.py` 和独立测试库中的 `tests/test_due_diligence_api.py -k bank_scope`，核对个人账户授权与撤销、跨页显式选择、重复提交、退款上限、失效关联、互转消除、余额连续性和 Word 同修订。补件、改类、移出材料后须检查明细与汇总一致。前端覆盖复核选中项，交付前用授权脱敏样本核对来源行及模板落位。

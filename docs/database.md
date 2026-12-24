@@ -106,6 +106,12 @@ SELECT user_id, 'system_admin' FROM restored_admin;
 
 已使用旧版 v8 的环境，经审批后执行一次 [图片后缀约束变更](../backend/database/expand_v8_material_images.sql)。脚本仅更新 public 下尽调材料的后缀白名单，增加 jpeg、png，不重写原件或业务记录。新建库的 schema_v8.sql 已包含这两种后缀。图片原件保存在本地文件目录，按案件 ID、材料 ID 和后缀定位。数据库记录文件元数据、识别文字和证据，不保存图像字节或 Base64。
 
+## 征信专业证据
+
+沿用 v8 表结构和案件结果格式 2。M21、M32 的 `due_diligence_materials.evidence[].credit` 使用 `schema_version=1`，原文来自同一材料的 blocks。案件结果以 `credit_decisions` 按申请企业隔离身份绑定、授权、采用、人工更正、风险复核、摘要和操作记录。征信投影随读取重建，仅保存带依据版本的建议缓存。页图仅供当次模型调用使用，不作为新增证据字段落库。
+
+发布前只读盘点旧格式 2 的征信材料、误分类记录、人工覆盖及旧 AI 段落。缺少新决定结构并有已识别 M21 或 M32 材料的旧案件触发 `DUE_DILIGENCE_MIGRATION_REQUIRED`。保护范围不能代替数据盘点。若存在待转换数据，按[迁移与恢复方案](plan/due-diligence-credit-report-plan.md#历史案件与恢复)单独审批、备份、演练并核对，禁止运行时双读或自动推断授权。
+
 ## 测试与维护
 
 数据库测试须在运行测试的终端显式设置 `TEST_DATABASE_URL`，库名必须为 `agent_platform_test`。未设置时相关测试失败，不会跳过或回退应用库。
