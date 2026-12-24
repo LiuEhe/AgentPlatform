@@ -154,7 +154,8 @@ onDeactivated(() => { active.value = false; action.value = undefined; shown.valu
           <td><AppCheckbox :model-value="selected.has(r.id)" :disabled="!eligible(r) || (!selected.has(r.id) && selected.size >= 500)" @update:model-value="toggle(r)"><span class="visually-hidden">选择 {{ r.date }} {{ r.other }} {{ r.amount }}</span></AppCheckbox></td>
           <td>{{ r.date }} {{ r.clock }}<br>{{ accountName(r.account_id)?.owner }} {{ accountName(r.account_id)?.masked }}</td>
           <td>{{ r.other || '对手未知' }} {{ r.other_account }}<br><span class="muted">{{ r.memo }}</span></td>
-          <td><b>{{ money(r.amount) }}</b><br>{{ money(r.balance) }}<br><span v-if="r.balance_error">余额断点</span><span v-if="r.effective && r.link_kind === 'refund'">冲减后 {{ money(r.effective) }}</span></td>
+          <td><b>{{ money(r.amount) }}</b><br>{{ money(r.balance) }}<br><span v-if="r.balance_error">余额断点</span><span v-if="r.effective && r.link_kind === 'refund'">冲减后 {{ money(r.effective) }}</span>
+            <p v-if="r.allocated" class="small muted">已分配合同 {{ money(r.allocated) }}</p></td>
           <td>{{ r.category }} · {{ states[r.review_state] }}
             <p class="small muted">{{ r.excluded || r.reason }}</p>
             <p v-if="r.manual" class="small">原建议 {{ r.suggested }}</p>

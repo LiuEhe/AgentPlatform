@@ -54,6 +54,7 @@ export interface Transaction {
   amount: string
   balance: string
   effective?: string
+  allocated?: string
   other: string
   other_account: string
   memo: string

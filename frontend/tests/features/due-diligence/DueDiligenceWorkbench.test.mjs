@@ -508,6 +508,47 @@ test('bank review confirms only explicit transactions across pages', async () =>
   expect(wrapper.text()).not.toContain('已选 2 笔')
 })
 
+test('splits a verified receipt, rejects excess amounts and previews revocation before saving', async () => {
+  const business = { contract_count: 2, invoice_count: 0, matched: 0, unassigned: 1, invalid: 0,
+    year: '', basis: 'invoice', totals: {}, stale: [], warnings: [], warning_count: 0, net_only: 0 }
+  const c = blank('business', { modules: { business } })
+  records = [c]
+  const writes = []
+  const contracts = ['A','B'].map(id => ({ id, number: id, other: '客户甲', total: '1000000.00', direction: '销售', basis: '含税' }))
+  const source = { id: 'txn', version: 'v', number: '123', other: '客户甲', available: '800000.00', remaining: '100000.00',
+    refs: [], candidates: ['A','B'], source_kind: 'transaction', allocations: contracts.map(c => ({
+      contract_id: c.id, number: c.id, amount_yuan: c.id === 'A' ? '500000.00' : '200000.00',
+    })) }
+  handle = async (url, init) => {
+    const body = JSON.parse(init.body)
+    if (url.endsWith('/review-items')) {
+      const items = body.kind === 'contracts' ? contracts : [source]
+      return { revision:body.revision, total:items.length, page:1, size:12, items }
+    }
+    writes.push(body)
+    return { ...c, revision: 1 }
+  }
+  await show()
+  await go('草稿复核')
+  await go('经营分析')
+  await go('三方核验')
+  await go('核实分配')
+  const dialog = wrapper.get('dialog[open]')
+  expect(dialog.text()).toContain('剩余 100,000.00 元')
+  await dialog.get('[aria-label="B 分配金额"]').setValue('350000')
+  expect(dialog.text()).toContain('超出 50,000.00 元')
+  await go('确认分配')
+  expect(writes).toHaveLength(0)
+  await dialog.findAll('button').filter(b => b.text() === '移除')[1].trigger('click')
+  expect(dialog.text()).toContain('将撤销 B 200,000.00 元')
+  expect(dialog.text()).toContain('剩余 300,000.00 元')
+  await dialog.get('input[maxlength="180"]').setValue('核实业务凭证')
+  await go('确认分配')
+  expect(writes).toEqual([{ revision:0, changes:{}, review_actions:[{ op:'business.allocate', source_id:'txn',
+    source_kind:'transaction', source_version:'v', allocations:[{contract_id:'A', amount_yuan:'500000.00'}], reason:'核实业务凭证' }] }])
+  expect(wrapper.find('dialog[open]').exists()).toBe(false)
+})
+
 async function go(label) {
   await button(label).trigger('click')
   await flushPromises()

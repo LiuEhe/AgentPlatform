@@ -5,6 +5,8 @@ import FinanceNotice from './finance/FinanceNotice.vue'
 import ReviewTabs from './ReviewTabs.vue'
 import type { SaveReview } from './types'
 import TaxPanel from './tax/TaxPanel.vue'
+import BusinessPanel from './business/BusinessPanel.vue'
+import BusinessNotice from './business/BusinessNotice.vue'
 import BankPanel from './bank-flow/BankPanel.vue'
 import BankNotice from './bank-flow/BankNotice.vue'
 import TaxNotice from './tax/TaxNotice.vue'
@@ -43,12 +45,14 @@ function jump(index: number) {
 </script>
 <template>
   <section class="dd-stack" aria-label="草稿复核">
-    <ReviewTabs v-model="tab" label="复核内容" :items="['报告草稿', '财务概览', '税务分析', '流水分析']" />
+    <ReviewTabs v-model="tab" label="复核内容" :items="['报告草稿', '财务概览', '税务分析', '流水分析', '经营分析']" />
+    <BusinessPanel v-if="tab === '经营分析' && record.modules?.business" :record="record" :summary="record.modules.business" :save="saveReview" :disabled="disabled" @materials="emit('materials')" />
     <BankPanel v-if="tab === '流水分析' && record.modules?.bank_flow" :flow="record.modules.bank_flow" :record="record" :save="saveReview" :disabled="disabled" @materials="emit('materials')" />
     <TaxPanel v-if="tab === '税务分析' && record.modules?.tax" :key="record.revision" :record="record" :saved="record.modules.tax" :save="saveReview" :disabled="disabled" @materials="emit('materials')" />
     <FinancePanel v-show="tab === '财务概览'" :record="record" :save="saveReview" :disabled="disabled" @materials="emit('materials')" />
     <div v-show="tab === '报告草稿'" class="dd-stack">
     <FinanceNotice :record="record" @review="tab = '财务概览'" />
+    <BusinessNotice :record="record" @review="tab = '经营分析'" />
     <BankNotice :record="record" @review="tab = '流水分析'" />
     <TaxNotice :record="record" @review="tab = '税务分析'" />
     <p v-if="draft.model_error" class="dd-notice">AI 分析未完成，已保留可用内容。可点击「更新 AI 分析」重试。</p>
