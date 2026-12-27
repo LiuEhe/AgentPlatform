@@ -296,3 +296,7 @@ SELECT user_id, 'system_admin' FROM restored_admin;
 | --- | --- | --- | --- |
 | `singleton` | boolean | 否 | 主键且只能为 true，保证最多一条记录 |
 | `version` | integer | 否 | 当前结构版本为 7，应用启动时校验 |
+
+### 基础尽调与交叉校验
+
+沿用 v8、案件结果格式 2。`due_diligence_cases.result` 的 `basic_decisions` 和 `validation_decisions` 按企业及稳定事项 ID 组织，记录依据版本、调查人、操作时间和理由。`review_history` 保留动作记录。`modules.basic_diligence`、`modules.cross_validation` 持久化时仅保留版本与可选建议。字段详情和逐项校验按当前有效材料重算，复用材料证据和专业明细，不另建表。

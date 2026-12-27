@@ -341,9 +341,19 @@ uv run python -m scripts.run_langfuse_experiments --dataset tests/fixtures/langf
 - 合同需要编号、供需双方及可识别的主体角色。仅有甲乙方顺序时提示核对。金额统一为人民币元，缺少总额或含税约定时保留已知发生额，相关进度留空。购销方向分开，开票和收付款独立占用余额。未经证实的交付条件或付款节点不产生逾期结论。
 - 票据按销方和票号归集，多来源保留原件位置。代码、日期、金额等有冲突时隔离。逐票表需提供号码、日期、销方、购方和金额。多商品行须有唯一明细行号、行金额与税额、可勾稽的整票价税合计。红字凭原票号回溯同一销购双方，扣减一次。缺少原票关联的红字单列待核。来源金额优先使用价税合计，只有不含税金额的发票单列。仅有价税合计且缺少不含税额与税额时保留原值，待补充同票资料后再纳入。排名按原票日期归集冲红后的净额。
 - 交易双方、编号、方向及口径明确且无冲突时自动分配。个人交易、代收付、预收付、图像来源或多合同歧义须人工确认。含逐项合同编号与金额的结算摘要只有合计与可分配金额一致时才自动拆分。已失效的人工关系退出合计，历史保留供核对。分配不修改原交易金额与经营归属。
-- 案件 `modules.business` 返回摘要。相对案件路径 `POST /review-items` 传 `revision`，`kind` 可取 `contracts`、`invoices`、`allocations`、`invalid`、`cross_checks`。支持 `page`、`size`（最多 100）、`search`。按合同查看来源用 `contract_id`，按来源找可分配合同用 `source_id`，仅查尚有余额的来源用 `unassigned`。跨专业对照在主流程完成，未对齐的口径并列展示。
+- 案件 `modules.business` 返回摘要。相对案件路径 `POST /review-items` 传 `revision`，`kind` 可取 `contracts`、`invoices`、`allocations`、`invalid`。支持 `page`、`size`（最多 100）、`search`。按合同查看来源用 `contract_id`，按来源找可分配合同用 `source_id`，仅查尚有余额的来源用 `unassigned`。跨专业对照在主流程完成，未对齐的口径并列展示。
 - `PATCH /draft` 按同一案件修订提交一条 `review_actions`。`business.allocate` 传 `source_kind`（invoice 或 transaction）、`source_id`、`source_version`（查询返回的依据签名）、`reason`、完整的 `allocations` 数组。每项含 `contract_id` 与正数金额字符串 `amount_yuan`，最多两位小数。空数组表示明确不分配，自动分配也可撤销。可选 `evidence_ids` 限当前来源及目标合同。事务内重查来源和合同，超额整组拒绝。排名操作 `business.rank` 指定 `basis`（invoice、transaction 或 contract）与 `year`（空字符串表示全部期间）。默认按所提供期间的不含税净开票额排名。
 - Word 沿用原模板。主要产品、主要上下游、前五大客户活跃月份和销售收入核验摘要按已提供资料填入。人工内容优先，依据变化提示复核。
+
+### 基础尽调与交叉校验
+
+`basic_diligence` 处理营业执照 M03、公司章程 M04、实控人身份证 M05、授信申请与审批材料 M31、司法及公共风险查询 M49。只凭有效证件和独立的控制关系依据核实角色，征信仍需独立授权。明确标为身份证时，原图只走本地识别，文字按通用字段提取流程处理。基础摘要与证据清单隐藏完整证件号码。查看原件和报告遵循案件权限。
+
+`cross_validation` 在财务、税务、流水、经营及征信结果生成后执行 A 至 F 六类 30 条规则。多期间与多合同可产生多条明细。B01 必须有同一主体和完整年度，调查人明确确认收入与不含税销售范围后才计算差额。B02、B03、B04、C01、C02 等覆盖或定义未齐的指标并列显示。点击更新 AI 分析时，两模块共用一次候选问题排序请求，模型只从候选核实问题中选择引用，服务端校验后展示优先建议。模型失败不阻断复核和导出。
+
+- `POST /review-items` 使用案件修订 `revision`、`page`、`size` 和 `kind`。基础查询支持 `basic_shareholders`、`basic_identities`、`basic_judicial`、`basic_evidence`。`validation_items` 支持 `category`、`period`、`status`、`review` 筛选。`validation_evidence` 需传事项 `id`。
+- `PATCH /draft` 单次只提交一个 `review_actions` 动作。提供 `op`、`id`、`version` 及 `reason`。基础核实使用 `basic.confirm_field`、`basic.correct_field`、`basic.bind_role`、`basic.review_judicial`，选择 `evidence_id`，更正时提供 `value`。撤销用 `basic.reset`。交叉复核支持 `validation.confirm`、`validation.request_material`、`validation.not_applicable`、`validation.reopen`。仅可比的 B01 可随确认传 `aligned=true`。补件意见只保存到本案。
+- LangGraph 使用既有 `StateGraph` 和 `compile(checkpointer=False)`，随主图运行。读取、保存和导出均从当前原件和复核决定重新投影，不调用模型，不增加表、依赖或材料上传入口。
 
 ### 尽调实现与验证依据
 

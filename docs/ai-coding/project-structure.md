@@ -113,3 +113,7 @@ AgentPlatform/
 ## 维护方式
 
 目录、职责或关键调用关系变化时更新对应条目。变更确认和文档维护按[治理流程](governance.md)执行。
+
+### 尽调档案和跨专业复核
+
+`backend/app/agents/due_diligence/subagents/basic_diligence` 负责五类基础材料，`cross_validation` 消费当前有效来源，`review_basis.py` 与 `review_guidance.py` 负责依据版本和建议引用。`backend/app/services/client/due_diligence_review.py` 负责分页、复核与章节投影。前端位于 `frontend/src/client/features/due-diligence` 下的 `basic-diligence`、`cross-validation` 和共用 `review`。

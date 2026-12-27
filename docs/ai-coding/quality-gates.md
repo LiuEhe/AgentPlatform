@@ -59,8 +59,12 @@
 
 财务模块变更需同时运行 `tests/agents/due_diligence/test_finance.py`、案件 API 用例和工作台测试。核对四类材料路由、跨口径引用拒收、单据去重、撤销、期间绑定、冲突和缺表。合成案件核对审计优先的 8,000 万元、改为 8,200 万元后毛利率由 25.00% 变为 26.83%、恢复自动值，以及 Word 中的 20 万元差异。切换查看口径不写入草稿，切换报告口径须先保存当前编辑。
 
-在 backend 目录使用专用 PostgreSQL 测试库，运行 `uv run pytest tests/agents/due_diligence tests/test_due_diligence_api.py tests/test_due_diligence_contracts.py tests/test_due_diligence_local_readers.py tests/test_due_diligence_reports.py tests/test_app_route_contract.py`。本机需有固定银行模板才能验证统一模板的空白及完整 Word 输出。前端使用 `pnpm test tests/features/due-diligence`。
+在 backend 目录使用专用 PostgreSQL 测试库，运行 `uv run pytest tests/agents/due_diligence tests/test_due_diligence_api.py tests/test_due_diligence_contracts.py tests/test_due_diligence_local_readers.py tests/test_due_diligence_reports.py tests/test_due_diligence_full_workflow.py tests/test_app_route_contract.py`。本机需有固定银行模板才能验证统一模板的空白及完整 Word 输出。前端使用 `pnpm test tests/features/due-diligence`。
 
 - 合成回归包含三十组不同收入规模的年度财务数据、跨期可比性、证据失效、重复发票、退款与互转、流水余额、疑点披露、图像原件确认、模型数值越界、人工清空、财务复算、AI 失效与并发修订。
 - 图像调用使用替身，真实 OCR、混合 PDF 页路由和实际模型准确率分开验收。银行使用前需用获准的脱敏样本核对识别召回率、金额准确率、分析段落及原件定位，还要核验模型网关的图像接收与保留策略。
 - 核对全量范围、金额单位、期间和主体。缺行、币种不明、口径冲突、未分类记录、无法唯一配对的冲正和人工覆盖均需调查人复核，不能将已提供材料等同于企业全部数据。
+
+### 基础尽调和交叉校验
+
+运行尽调验收命令，覆盖 `test_basic_diligence.py`、`test_cross_validation.py`、`test_basic_validation_review_and_export` 和前端 `DiligenceReview.test.mjs`。重点核实同额多股东、证件过期、审批隔离、司法查询失败、年度范围、变更失效和重开后 Word 内容。合成数据通过后，真实扫描件、生产模型和人工业务判断仍需独立验收。
