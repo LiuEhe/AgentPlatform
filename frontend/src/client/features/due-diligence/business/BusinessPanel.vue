@@ -10,7 +10,7 @@ import BusinessList from './BusinessList.vue'
 import AllocationEditor from './AllocationEditor.vue'
 
 const props = defineProps<{ record: CaseView; summary: Business; save: SaveReview; disabled: boolean }>()
-defineEmits<{ materials: [] }>()
+defineEmits<{ materials: []; validate: [] }>()
 const tab = ref('经营概览')
 const mode = ref('全部来源')
 const selected = ref<Contract>()
@@ -51,13 +51,14 @@ async function adopt() {
 </script>
 <template>
   <section class="dd-stack business" aria-label="经营分析">
-    <ReviewTabs v-model="tab" secondary label="经营分析内容" :items="['经营概览','购销合同','经营发票','上下游','三方核验','综合核验']" />
+    <ReviewTabs v-model="tab" secondary label="经营分析内容" :items="['经营概览','购销合同','经营发票','上下游','三方核验']" />
     <p v-if="summary.invalid" class="dd-notice flag">{{ summary.invalid }} 组分配已因核实依据变化退出统计。
       <button class="text-button" @click="verify(undefined, '失效分配')">查看失效分配</button>
     </p>
     <div v-if="tab === '经营概览'" class="dd-stack">
       <div class="dd-card-title">
         <div><h2>购销与结算</h2><p class="muted small">仅按已提供材料核对 · 人民币元 · 全部期间</p></div>
+        <button class="text-button" @click="$emit('validate')">交叉校验</button>
         <button class="button" @click="$emit('materials')">补充材料</button>
       </div>
       <div class="figures">
@@ -178,14 +179,6 @@ async function adopt() {
         </div>
       </div>
     </template>
-    <BusinessList v-else v-slot="{rows}" kind="cross_checks" :record="record">
-      <article v-for="(r,i) in rows" :key="i" class="dd-card dd-stack">
-        <strong>{{ r.period }} · {{ r.label }}与{{ r.other }}</strong>
-        <p>{{ money(r.value) }} 元 / {{ money(r.other_value) }} 元</p>
-        <p v-if="r.reason" class="muted">{{ r.reason }}</p>
-        <p v-else>差额 {{ money(r.difference) }} 元</p>
-      </article>
-    </BusinessList>
     <AllocationEditor v-if="editing" :source="editing" :record="record" :disabled="disabled" :save="save" @close="editing=undefined" />
     <CaseDialog v-if="preview" wide title="核对经营凭证" @close="preview=undefined">
       <MaterialPreview :case-id="record.id" :material="preview.material" :locator="preview.locator" />

@@ -13,7 +13,6 @@ export interface Business {
   products: string[]
   warnings: string[]
   warning_count: number
-  check_count: number
   basis: Basis
   year: string
   years: string[]
@@ -69,16 +68,11 @@ export interface Source extends Fact {
   allocations: Part[]
   candidates: string[]
 }
-interface Check {
-  period: string; label: string; value: string; other: string
-  other_value: string | null; difference: string | null; reason: string
-}
 export interface Rows {
   contracts: Contract
   allocations: Source
   invoices: Invoice
   invalid: { source_id: string; number: string; other: string; reason: string; revision: number; allocations: Part[] }
-  cross_checks: Check
 }
 export type BusinessPatch = { review_actions: [
   { op: 'business.rank'; basis: Basis; year: string }

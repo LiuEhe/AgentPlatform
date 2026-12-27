@@ -1,6 +1,6 @@
 <script setup lang="ts" generic="K extends keyof Rows">
 import { ref, shallowRef, watchEffect } from 'vue'
-import { businessPage } from '../api'
+import { reviewPage } from '../api'
 import { errorMessage, type CaseView } from '../types'
 import type { Rows } from './types'
 const props = defineProps<{ record: CaseView; kind: K; source?: string; contract?: string; unassigned?: boolean; size?: number }>()
@@ -26,7 +26,7 @@ watchEffect(cleanup => {
   const { record, kind, contract, source, unassigned, size } = props
   const revision = record.revision
   void key.value
-  businessPage<Rows[K]>(record, { kind, page: page.value, size: size ?? 12, search: term.value,
+  reviewPage<Rows[K]>(record, { kind, page: page.value, size: size ?? 12, search: term.value,
     source_id: source || undefined, contract_id: contract || undefined, unassigned }, request.signal).then(data => {
     if (request.signal.aborted) return
     if (data.revision !== revision) { error.value = '案件已更新，请刷新后重新核对。'; return }

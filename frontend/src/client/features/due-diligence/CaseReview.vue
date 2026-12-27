@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import BasicPanel from './basic-diligence/BasicPanel.vue'
+import CrossValidationPanel from './cross-validation/CrossValidationPanel.vue'
 import CreditPanel from './credit-report/CreditPanel.vue'
 import CreditNotice from './credit-report/CreditNotice.vue'
 import FinancePanel from './finance/FinancePanel.vue'
@@ -48,13 +50,20 @@ function jump(index: number) {
 </script>
 <template>
   <section class="dd-stack" aria-label="草稿复核">
-    <ReviewTabs v-model="tab" label="复核内容" :items="['报告草稿', '财务概览', '税务分析', '流水分析', '经营分析','征信分析']" />
+    <ReviewTabs v-model="tab" label="复核内容" :items="['报告草稿', '基础尽调', '财务概览', '税务分析', '流水分析', '经营分析','征信分析','交叉校验']" />
+    <BasicPanel v-if="tab==='基础尽调'" :record="record" :disabled="disabled" :save="saveReview" @materials="emit('materials')" @jump="tab=$event" />
+    <CrossValidationPanel v-if="record.modules?.cross_validation" v-show="tab==='交叉校验'" :key="record.id" :active="tab==='交叉校验'" :record="record" :summary="record.modules.cross_validation" :disabled="disabled" :save="saveReview" @jump="tab=$event" @materials="emit('materials')" />
+    <p v-else-if="tab==='交叉校验'" class="dd-notice">请先识别材料，再进行交叉校验。<button class="text-button" @click="emit('materials')">返回材料</button></p>
     <CreditPanel v-if="tab==='征信分析'" :key="record.id" :record="record" :data="record.modules?.credit_report ?? {subjects:[],policy:{},slots:{},risk_counts:{},authorizations:[],notes:[],sections:[]}" :disabled="disabled" :save="saveReview" @materials="emit('materials')" />
-    <BusinessPanel v-if="tab === '经营分析' && record.modules?.business" :record="record" :summary="record.modules.business" :save="saveReview" :disabled="disabled" @materials="emit('materials')" />
+    <BusinessPanel @validate="tab='交叉校验'" v-if="tab === '经营分析' && record.modules?.business" :record="record" :summary="record.modules.business" :save="saveReview" :disabled="disabled" @materials="emit('materials')" />
     <BankPanel v-if="tab === '流水分析' && record.modules?.bank_flow" :flow="record.modules.bank_flow" :record="record" :save="saveReview" :disabled="disabled" @materials="emit('materials')" />
     <TaxPanel v-if="tab === '税务分析' && record.modules?.tax" :key="record.revision" :record="record" :saved="record.modules.tax" :save="saveReview" :disabled="disabled" @materials="emit('materials')" />
     <FinancePanel v-show="tab === '财务概览'" :record="record" :save="saveReview" :disabled="disabled" @materials="emit('materials')" />
     <div v-show="tab === '报告草稿'" class="dd-stack">
+    <div v-if="record.modules?.basic_diligence?.conflicts || record.modules?.cross_validation?.warnings.length" class="dd-notice dd-row">
+      <button v-if="record.modules.basic_diligence?.conflicts" class="text-button" @click="tab='基础尽调'">基础档案有 {{ record.modules.basic_diligence.conflicts }} 项冲突</button>
+      <button v-if="record.modules.cross_validation?.warnings.length" class="text-button" @click="tab='交叉校验'">交叉校验依据已变化，请重新核实</button>
+    </div>
     <CreditNotice :record="record" @review="tab='征信分析'" />
     <FinanceNotice :record="record" @review="tab = '财务概览'" />
     <BusinessNotice :record="record" @review="tab = '经营分析'" />

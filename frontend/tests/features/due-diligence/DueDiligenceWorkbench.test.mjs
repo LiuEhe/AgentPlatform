@@ -49,8 +49,8 @@ const button = text => wrapper.findAll('button').find(el => el.text().trim() ===
 
 test('the category picker shows disabled entries and omits mock credit', async () => {
   records = [blank('a', {
-    material_types: { M31: '授信申请与审批材料', M67: '用电信息', M05: '身份证' },
-    selectable_material_types: ['M05', 'M67'],
+    material_types: { M24: '项目类', M31: '授信申请与审批材料', M49: '司法及公共风险查询', M67: '用电信息', M05: '身份证' },
+    selectable_material_types: ['M05', 'M67','M31','M49'],
     materials: [{ id: 'm', file_name: '合成材料.pdf', suffix: 'pdf', size_bytes: 1000,
       included: true, status: 'pending', type_id: null }],
   })]
@@ -59,9 +59,9 @@ test('the category picker shows disabled entries and omits mock credit', async (
   const dialog = wrapper.get('dialog[open]')
   const choices = dialog.findAll('.dd-category-options button')
   expect(choices.map(choice => [choice.text(), choice.element.disabled])).toEqual([
-    ['身份证', false], ['用电信息', false], ['授信申请与审批材料', true],
+    ['身份证', false], ['用电信息', false], ['授信申请与审批材料', false], ['司法及公共风险查询', false], ['项目类',true],
   ])
-  await dialog.get('input').setValue('M31')
+  await dialog.get('input').setValue('M24')
   expect(dialog.get('.dd-category-options button').element.disabled).toBe(true)
   await dialog.get('[aria-label="关闭弹窗"]').trigger('click')
   expect(wrapper.text()).not.toContain('模拟征信')
