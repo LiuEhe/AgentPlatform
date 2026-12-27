@@ -104,8 +104,10 @@ def check(finance, flow, report, data, actions):
             mid = key(report["id"], row["id"], value, row["date"], row["category"])
             edit = actions.get(mid)
             refs = [row["id"]]
+            interest = None
             principal = None
             if edit:
+                interest = edit.get("interest")
                 principal = Decimal(edit["principal"])
             elif (
                 value < 0
@@ -123,6 +125,7 @@ def check(finance, flow, report, data, actions):
                 ]
                 if len(matches) == 1:
                     principal = Decimal(matches[0]["principal"])
+                    interest = matches[0]["interest"]
                     refs.append(matches[0]["id"])
             if principal is None:
                 incomplete = True
@@ -135,6 +138,7 @@ def check(finance, flow, report, data, actions):
                     amount=fmt(value),
                     category=row["category"],
                     principal=fmt(principal),
+                    interest=interest,
                     manual=bool(edit),
                     evidence_ids=refs,
                 )

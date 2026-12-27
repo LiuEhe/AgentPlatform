@@ -325,6 +325,11 @@ def recalculate(result, materials, previous, finance, flow):
         )
         if prior and prior.get("evaluation"):
             v["evaluation"] = prior["evaluation"]
+    # Keep the enterprise identifier server-side for the same authorized snapshot.
+    for subject in subjects:
+        if subject["eligible"] and subject["authorized"] and not subject["person"]:
+            sid = subject["id"]
+            detail[sid]["enterprise_code"] = people[sid]["identity"]
     result["credit_detail"] = detail
     result["modules"]["credit_report"] = dict(
         subjects=subjects,

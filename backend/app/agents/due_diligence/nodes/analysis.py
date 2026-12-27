@@ -6,7 +6,6 @@ import re
 from collections import defaultdict
 from decimal import Decimal
 
-from app.agents.due_diligence.calculations.financial import metric
 from app.agents.due_diligence.calculations.ledger import ledger
 from app.agents.due_diligence.calculations.reconciliation import compare
 from app.agents.due_diligence.credit import scoped_sources
@@ -106,48 +105,6 @@ def analyze(case, result, old, flow):
                 [issue["evidence_id"]],
             )
     for period in sorted({p for p, _ in lookup}, reverse=True):
-        for first, second, action in (
-            ("营业收入", "销项开票不含税金额", "请核实未开票收入、退款及跨期确认情况。"),
-            ("营业收入", "经营回款金额", "请核对含税口径、结算账户覆盖、应收账款及期后回款。"),
-            ("营业成本", "进项开票不含税金额", "请核实采购入库与成本结转期间。"),
-            ("营业成本", "经营支出金额", "请核实付款账期和支出用途。"),
-        ):
-            left, right = lookup.get((period, first)), lookup.get((period, second))
-            if left and right and second in {"经营回款金额", "经营支出金额"}:
-                ask(
-                    f"{period} {first}与{second}待核对",
-                    f"财报 {left['value']} 元，已核实流水 {right['value']} 元。"
-                    "请先对齐含税、账期与账户范围。",
-                    action,
-                    [*left["evidence_ids"], *right["evidence_ids"]],
-                )
-                continue
-            if left and right:
-                diff = Decimal(left["value"]) - Decimal(right["value"])
-                label = f"{first}与{second}差额"
-                m = metric(
-                    label,
-                    period,
-                    f"{first} − {second}，仅所提供明细，口径可能不同",
-                    "元",
-                    [left, right],
-                    diff,
-                )
-                metrics.append(m)
-                if diff:
-                    ask(
-                        f"{period} {label}",
-                        f"差额 {m['value']} 元，仅按所提供明细对照。",
-                        action,
-                        m["evidence_ids"],
-                    )
-            elif left and first == "营业收入" and period.isdigit():
-                ask(
-                    f"{period} 缺少可比的{second}",
-                    "当前资料不足以进行同期交叉核验。",
-                    action,
-                    left["evidence_ids"],
-                )
         for key in ("经营活动产生的现金流量净额", "净利润", "营业收入增长率"):
             m = lookup.get((period, key))
             if m and Decimal(m["value"]) < 0:
@@ -167,11 +124,9 @@ def analyze(case, result, old, flow):
                 d["evidence_ids"] + r["evidence_ids"],
             )
     compare(usable, metrics, ask)
-    from ..calculations.business_checks import cross_checks
     from ..subagents.business.schemas import RELATED
+    from ..subagents.cross_validation.graph.graph import CROSS
 
-    business["cross_checks"] = cross_checks(result, business, metrics)
-    business["summary"]["check_count"] = len(business["cross_checks"])
     for contract in business["contracts"]:
         if contract["warnings"]:
             ask(
@@ -182,6 +137,16 @@ def analyze(case, result, old, flow):
             )
     for m in metrics:
         m.setdefault("id", "m" + digest([m["period"], m["label"]])[:12])
+    checks = CROSS.invoke(
+        {"sources": dict(case=case, result=result, previous=old, flow=flow, metrics=metrics)}
+    )["output"]
+    result["modules"]["cross_validation"] = checks.pop("summary")
+    result.update(checks)
+    for name in ("basic_diligence", "cross_validation"):
+        current = result["modules"][name]
+        cached = old.get("modules", {}).get(name, {})
+        if cached.get("version") == current["version"] and cached.get("evaluation"):
+            current["evaluation"] = cached["evaluation"]
     confirmed = {
         k: v["value"]
         for k, v in result["fields"].items()
@@ -273,10 +238,10 @@ def analyze(case, result, old, flow):
         "财务经营状况整体评价", "营业收入$|增长率|净利润$|比率|负债率|周转天数|利率|现金流量净额"
     )
     section("分析主营业务收入与上年变化及原因", "营业收入")
-    section("对销售收入真实性的调查和判断", "营业收入$|开票|回款|差额")
+    section("对销售收入真实性的调查和判断", "营业收入$|开票|回款")
     section("需求合理性分析", "营业成本$|经营支出")
     section("第一还款来源评价", "净利润$|经营回款|现金流量净额")
-    section("风险分析", "负债率|增长率|比率|差额|净利润")
+    section("风险分析", "负债率|增长率|比率|净利润")
     result.update(
         analysis=dict(
             model_error=bool(same and old.get("analysis", {}).get("model_error")),

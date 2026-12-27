@@ -131,7 +131,9 @@ def test_reconciliation_reclassify_and_revoke():
     m = by_metric(result["analysis"])
     assert m["2025", "经营回款金额"] == "100.00"
     assert m["2025", "销项开票不含税金额"] == "170.00"
-    assert m["2025", "营业收入与销项开票不含税金额差额"] == "9830.00"
+    assert ("2025", "营业收入与销项开票不含税金额差额") not in m
+    check = next(r for r in result["validation_items"] if r["code"] == "B02")
+    assert check["status"] == "不可比" and check["difference"] is None
     assert result["analysis"]["monthly"][0]["income"] == "165.00"
 
     renewed = reviewed_case_result(

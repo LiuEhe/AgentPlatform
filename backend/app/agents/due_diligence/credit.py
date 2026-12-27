@@ -38,6 +38,8 @@ SELECTABLE_MATERIAL_TYPES = (
     "M09",
     "M03",
     "M04",
+    "M31",
+    "M49",
     "M67",
     "M68",
     "M69",
@@ -76,6 +78,7 @@ _DIRECT = {
     "M04": {
         "公司名称": "申请人名称",
         "统一社会信用代码": "统一社会信用代码",
+        "注册资本": "注册资本",
         "股东名称": "主要股东",
         "出资比例": "股权比例",
         "实际控制人": "实际控制人",
@@ -86,6 +89,11 @@ _DIRECT = {
     "M05": {"证件号码": "身份证号", "公民身份号码": "身份证号"},
     "M07": {"建筑面积": "建筑面积", "租赁期限": "租期", "用地面积": "用地面积"},
     "M31": {
+        "申请授信额度": "申请授信额度",
+        "申请利率": "利率_借款人申请",
+        "申请产品": "申请产品",
+        "申请期限": "期限_借款人申请",
+        "申请用途": "授信用途_借款人申请",
         "申请事项": "申请产品",
         "申请金额": "申请授信额度",
         "申请执行利率": "利率_借款人申请",
@@ -177,6 +185,18 @@ def extraction_labels(type_id, *, for_model=False):
 
 
 def extract_evidence(material_id, type_id, blocks, *, model_entries=(), company_name=""):
+    if professional_route(type_id) == "basic_diligence":
+        from .subagents.basic_diligence.extraction.documents import extract_basic
+
+        return extract_basic(
+            dict(
+                material_id=str(material_id),
+                type_id=type_id,
+                blocks=blocks,
+                model_entries=model_entries,
+                company_name=company_name,
+            )
+        )
     if professional_route(type_id) == "credit_report":
         from .subagents.credit_report.extraction.pages import header
 
@@ -279,7 +299,7 @@ def extract_fields(material_id, type_id, blocks, *, model_entries, company_name)
         quality = block.get("quality", "")
         if "\ufffd" in quote or len(subject_names) > 1 or quality == "partial":
             key = ""
-        identity = (index, label, value)
+        identity = (index, label, value, quote if type_id == "M04" else "")
         if identity in seen:
             continue
         seen.add(identity)
@@ -436,6 +456,17 @@ def review_sources(case, materials, previous):
             and normalize_name(e["subject"]) == normalize_name(case["company_name"])
         )
     ]
+    from .subagents.basic_diligence.graph.graph import BASIC
+    from .subagents.basic_diligence.schemas import TYPES as BASIC_TYPES
+
+    incomplete = {
+        i.get("material_id")
+        for i in check["issues"]
+        if i["code"] in {"MATERIAL_UNVERIFIED", "PARTIAL_MATERIAL", "MATERIAL_INCOMPLETE"}
+    }
+    eligible = [
+        e for e in eligible if e["type_id"] not in BASIC_TYPES or e["material_id"] not in incomplete
+    ]
     fields = {
         f["field_key"]: f
         for f in field_candidates(
@@ -449,7 +480,9 @@ def review_sources(case, materials, previous):
         "evidence": [{**e, "reviewable": e["id"] in scoped} for e in evidence],
         "issues": check["issues"],
         "overrides": dict(previous.get("overrides", {})),
+        "review_history": previous.get("review_history", []),
     }
+    result.update(BASIC.invoke({"sources": dict(result=result, previous=previous)})["archive"])
     return result
 
 
@@ -504,7 +537,11 @@ def summarize(case, result, previous, finance, materials, tax=None, flow=None, b
 
     decisions = previous.get("finance_decisions", {})
     selected = finance["report_scope"]
-    result.update(format_version=2, modules={"finance": finance}, finance_decisions=decisions)
+    result.update(
+        format_version=2,
+        modules={"finance": finance, "basic_diligence": result.pop("basic_summary")},
+        finance_decisions=decisions,
+    )
     result["finance_basis"] = finance_basis(finance_inputs(result, materials, previous))
     result["tax_decisions"] = previous.get("tax_decisions", {})
     tax = tax or recalculate_tax(result, materials, previous)

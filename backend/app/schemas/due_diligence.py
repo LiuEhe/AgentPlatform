@@ -195,7 +195,7 @@ class BusinessRank(RequestModel):
 
 
 class BusinessQuery(RequestModel):
-    kind: Literal["contracts", "invoices", "allocations", "invalid", "cross_checks"]
+    kind: Literal["contracts", "invoices", "allocations", "invalid"]
     revision: Revision
     page: int = Field(default=1, ge=1, le=10000000)
     size: int = Field(default=25, ge=1, le=100)
@@ -207,6 +207,45 @@ class BusinessQuery(RequestModel):
 
 CreditId = Annotated[str, Field(pattern=r"^[a-f0-9]{32}$")]
 CreditText = Annotated[str, Field(max_length=500, pattern=r"^[^\x00-\x08\x0b\x0c\x0e-\x1f]*$")]
+
+
+class DiligenceQuery(RequestModel):
+    kind: Literal[
+        "basic_shareholders",
+        "basic_identities",
+        "basic_judicial",
+        "basic_evidence",
+        "validation_items",
+        "validation_evidence",
+    ]
+    revision: Revision
+    id: CreditId | None = None
+    category: Literal["", "A", "B", "C", "D", "E", "F"] = ""
+    period: str = Field(default="", max_length=50)
+    status: Literal["", "一致", "存在差异", "待核实", "资料不足", "不可比"] = ""
+    review: Literal["", "未复核", "已核实", "待补件", "不适用", "已失效"] = ""
+    page: int = Field(default=1, ge=1, le=10000000)
+    size: int = Field(default=25, ge=1, le=100)
+
+
+class DiligenceReview(RequestModel):
+    op: Literal[
+        "basic.confirm_field",
+        "basic.correct_field",
+        "basic.bind_role",
+        "basic.review_judicial",
+        "basic.reset",
+        "validation.confirm",
+        "validation.request_material",
+        "validation.not_applicable",
+        "validation.reopen",
+    ]
+    id: CreditId
+    version: CreditId
+    evidence_id: BusinessId | None = None
+    value: CreditText = ""
+    reason: CreditText = ""
+    aligned: bool = False
 
 
 class CreditQuery(RequestModel):
@@ -299,6 +338,7 @@ class DraftUpdate(RequestModel):
         | BankClassify
         | BankLink
         | BusinessAllocate
+        | DiligenceReview
         | BusinessRank
         | CreditAction
     ] = Field(default_factory=list, max_length=1)

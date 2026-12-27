@@ -34,16 +34,24 @@ from app.agents.due_diligence.subagents.tax.schemas import TYPES as TAX_TYPES
 from app.nodes.document.parse import DocumentParseError
 from app.schemas.conversation_turn import ConversationTurnResources
 
+from ..subagents.basic_diligence.graph.graph import BASIC
 from ..subagents.credit_report.extraction.pages import detect
 from ..subagents.credit_report.graph.graph import evaluate as evaluate_credit
 from ..subagents.credit_report.graph.graph import recognize_reports
 from ..subagents.credit_report.schemas import TYPES as CREDIT_TYPES
+from ..subagents.review_guidance import guide
 
 FINANCE = build_finance_graph()
 TAX = build_tax_graph()
 BANK = build_bank_graph()
 BUSINESS = build_business_graph()
-PROFESSIONAL = {"business": BUSINESS, "finance": FINANCE, "tax": TAX, "bank_flow": BANK}
+PROFESSIONAL = {
+    "basic_diligence": BASIC,
+    "business": BUSINESS,
+    "finance": FINANCE,
+    "tax": TAX,
+    "bank_flow": BANK,
+}
 MAX_IN_FLIGHT_MATERIALS = 10
 
 
@@ -148,8 +156,8 @@ async def recognize(state: CreditState, runtime: Runtime[CreditContext]):
                                 blocks=blocks,
                                 model_entries=model_entries,
                                 **(
-                                    {"company_name": case["company_name"]}
-                                    if graph is BUSINESS
+                                    {"company_name": case.get("company_name", "")}
+                                    if graph in (BUSINESS, BASIC)
                                     else {}
                                 ),
                             )
@@ -169,6 +177,7 @@ async def recognize(state: CreditState, runtime: Runtime[CreditContext]):
                 complete = any(
                     item.get("field_key")
                     or item.get("credit")
+                    or (graph is BASIC and item.get("source_field"))
                     or item.get("contract")
                     or item.get("detail")
                     or item.get("tax")
@@ -301,12 +310,15 @@ async def investigate(state: CreditState, runtime: Runtime[CreditContext]):
             {"sources": sources}, config={"callbacks": []}, context=runtime.context
         )
         business = output["business"]
+    runtime.context.stage("正在归集基础档案并执行六类交叉校验")
     result = await asyncio.to_thread(
         summarize, case, result, previous, finance, materials, tax, flow, business
     )
     runtime.context.stage("正在更新分析段落")
     await enrich(result, runtime.context, analysis_only=action == "analyze")
     await evaluate_credit(result, runtime.context)
+    if action == "analyze":
+        await guide(result, runtime.context)
     return {"result": result, "completed_run_id": runtime.context.run_id}
 
 

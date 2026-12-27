@@ -425,6 +425,14 @@ class DueDiligenceStore:
     @staticmethod
     async def _store_analysis(conn, case_id, result):
         # Tax facts already live on their materials. Only retain the derived summary.
+        if "cross_validation" in result.get("modules", {}):
+            # Authorization and source visibility may change between reads.
+            modules = dict(result["modules"])
+            for name in ("basic_diligence", "cross_validation"):
+                modules[name] = {
+                    k: v for k, v in modules[name].items() if k in ("evaluation", "version")
+                }
+            result = {**result, "modules": modules}
         if "tax" in result.get("modules", {}):
             tax = {
                 key: result["modules"]["tax"][key]
@@ -459,7 +467,15 @@ class DueDiligenceStore:
             k: v
             for k, v in result.items()
             if k
-            not in {"details", "evidence", "scope_overrides", "business_review", "credit_detail"}
+            not in {
+                "details",
+                "evidence",
+                "scope_overrides",
+                "business_review",
+                "credit_detail",
+                "basic_details",
+                "validation_items",
+            }
         }
 
     async def save_draft(self, actor, case_id, payload, apply_edits, review_result):

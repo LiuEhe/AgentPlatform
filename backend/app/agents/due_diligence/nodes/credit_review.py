@@ -15,6 +15,8 @@ from app.agents.due_diligence.credit import (
 from app.agents.due_diligence.subagents.finance.schemas import TYPES
 from app.agents.due_diligence.subagents.tax.schemas import TYPES as TAX_TYPES
 
+from ..subagents.basic_diligence.schemas import REQUIRED
+
 OPERATING = {
     "M01",
     "M11",
@@ -40,13 +42,6 @@ CRITICAL = (
     "期限_借款人申请",
     "利率_借款人申请",
     "借款人涉诉情况",
-)
-REQUIRED = (
-    ("BORROWER_IDENTITY", "借款主体与经营资格", {"M03", "M35"}),
-    ("GOVERNANCE", "股权与实际控制人", {"M04", "M35"}),
-    ("REQUEST", "本次授信申请方案", {"M31"}),
-    ("CONTROLLER", "实际控制人身份证明", {"M05"}),
-    ("LITIGATION", "司法及公共风险查询", {"M49", "M61"}),
 )
 CONDITIONAL = (
     (

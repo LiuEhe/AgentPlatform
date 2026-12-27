@@ -14,6 +14,8 @@ from app.agents.due_diligence.prompts import CHARTER_EXTRACTION, MATERIAL_CLASSI
 from app.agents.due_diligence.subagents.finance.prompts import EXTRACT
 from app.agents.due_diligence.subagents.tax.prompts import EXTRACT as TAX_EXTRACT
 
+from ..subagents.basic_diligence.prompts import EXTRACTION
+
 logger = logging.getLogger(__name__)
 _MAX_BATCH_CHARS = 14_000
 _MAX_BLOCKS_PER_BATCH = 160
@@ -172,7 +174,11 @@ async def extract_material_fields(model, type_id, blocks):
     entries = []
     failed = False
     _, labels = extraction_labels(type_id, for_model=True)
-    instruction = _INSTRUCTIONS + (CHARTER_EXTRACTION if type_id == "M04" else "")
+    instruction = (
+        _INSTRUCTIONS
+        + EXTRACTION.get(type_id, "")
+        + (CHARTER_EXTRACTION if type_id == "M04" else "")
+    )
     if professional_route(type_id) == "finance":
         instruction += EXTRACT
         batches = _model_batches(blocks, finance=True)

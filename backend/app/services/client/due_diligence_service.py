@@ -34,16 +34,18 @@ from app.agents.due_diligence.subagents.finance.schemas import (
     PROFIT_ITEMS,
     statement_for,
 )
+from app.agents.due_diligence.subagents.review_basis import mask
 from app.agents.due_diligence.subagents.tax.nodes.analysis import public_summary
 from app.agents.due_diligence.subagents.tax.schemas import SLOT
 from app.core.errors import AppError
 from app.infrastructure.documents.due_diligence_report import PHOTOS
-from app.schemas.due_diligence import IMAGE_FORMATS, CreditAction
+from app.schemas.due_diligence import IMAGE_FORMATS, CreditAction, DiligenceReview
 from app.services.client.due_diligence_bank import apply_bank, query_transactions
 from app.services.client.due_diligence_business import apply_business, business_items
 from app.services.client.due_diligence_tax import apply_tax, review_items
 
 from .due_diligence_credit import apply_credit, credit_items
+from .due_diligence_review import append_findings, apply_review, review_page
 
 
 def as_wan(value):
@@ -85,6 +87,11 @@ def draft_view(case, slots):
                 conflicts[field] = f["alternatives"]
                 references[field] = f["evidence_ids"]
             continue
+        if key == "申请授信额度" and f.get("confirmed") and f["value"]:
+            amount = re.fullmatch(MONEY, f["value"])
+            if amount:
+                wan = Decimal(amount[1]) / (10000 if amount[2] == "元" else 1)
+                put(key, format(wan, "f"), "基础尽调", f["evidence_ids"])
         if key in values or not f["value"]:
             continue
         title, _, suffix = key.partition("（")
@@ -204,6 +211,11 @@ def draft_view(case, slots):
     credit = case.get("modules", {}).get("credit_report", {})
     for slot_name, line in credit.get("slots", {}).items():
         put(slot_name, line, "征信")
+    append_findings(case, put, values, references)
+    for e in case.get("evidence", []):
+        if e.get("type_id") == "M05":
+            e["value"] = "已隐藏" if e.get("source_field") == "住址" else mask(e["value"])
+            e["text"] = e["source_field"] + "：" + e["value"]
     final = {**values, **edits}
     supplements = [*credit.get("sections", []), *credit.get("notes", [])]
     if supplements and "风险分析" in slots:
@@ -228,7 +240,9 @@ def apply_draft(case, previous, materials, request, slots, user=None):
     result = reviewed_case_result(case, materials, previous)
     if request.review_actions:
         action = request.review_actions[0]
-        if isinstance(action, CreditAction):
+        if isinstance(action, DiligenceReview):
+            apply_review(action, result, previous, user, request.revision)
+        elif isinstance(action, CreditAction):
             apply_credit(action, result, materials, previous, user)
         elif action.op.startswith("business."):
             apply_business(action, result, previous, request.revision)
@@ -399,6 +413,9 @@ class DueDiligenceService:
 
     async def credit_items(self, actor, case_id, payload):
         return await credit_items(self.store, actor, case_id, payload)
+
+    async def review_page(self, actor, case_id, payload):
+        return await review_page(self.store, actor, case_id, payload)
 
     async def business_items(self, actor, case_id, payload):
         return await business_items(self.store, actor, case_id, payload)

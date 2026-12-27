@@ -314,6 +314,8 @@ def test_enabled_material_types_and_manager():
             "结婚证",
             "营业执照",
             "公司章程",
+            "授信申请与审批材料",
+            "司法及公共风险查询",
             "用电信息",
             "用水信息",
             "经营发票",
@@ -334,15 +336,15 @@ def test_enabled_material_types_and_manager():
             "财务报表附注",
             "现场调查影像",
         ]
-        assert "M31" in case["material_types"] and "M31" not in case["selectable_material_types"]
+        assert "M24" in case["material_types"] and "M24" not in case["selectable_material_types"]
         assert "credit_lookup" not in case
         material = {"file": ("调查报告.docx", _document("调查审批报告"))}
-        disabled = client.post(path + "/materials", files=material, data={"type_id": "M31"})
+        disabled = client.post(path + "/materials", files=material, data={"type_id": "M24"})
         assert disabled.status_code == 422
         uploaded = client.post(path + "/materials", files=material)
         assert uploaded.status_code == 201
         url = path + "/materials/" + uploaded.json()["id"]
-        assert client.patch(url, json={"revision": 1, "type_id": "M31"}).status_code == 422
+        assert client.patch(url, json={"revision": 1, "type_id": "M24"}).status_code == 422
         assert client.patch(url, json={"revision": 1, "type_id": "M39"}).status_code == 200
         changed = client.patch(
             path,
@@ -952,3 +954,114 @@ def test_financial_scope_review_and_word(monkeypatch, fake_model_factory):
         text = " ".join(doc.element.body.itertext())
         assert "8000" in text and "60.00%" in text and "20 万元" in text
         assert "12000" not in text
+
+
+def test_basic_validation_review_and_export(monkeypatch, fake_model_factory):
+    async def handler(schema, messages):
+        if schema.__name__ == "MaterialExtraction":
+            return schema(fields=[])
+        return schema(paragraphs=[])
+
+    monkeypatch.setattr("app.main.create_llm_service", lambda _: fake_model_factory(handler))
+    with TestClient(
+        create_app(Settings(_env_file=None, llm_api_key="test-key", llm_model="test-model"))
+    ) as client:
+        sid = _create_case(client)
+        path = f"{PREFIX}/{sid}"
+        docs = {
+            "M03": (
+                "营业执照\n"
+                "名称：示例制造有限公司\n"
+                "注册资本：1000万元\n"
+                "统一社会信用代码：91440101MA00000018"
+            ),
+            "M04": (
+                "公司章程\n"
+                "公司名称：示例制造有限公司\n"
+                "注册资本：800万元\n"
+                "股东名称：甲乙\n"
+                "出资比例：100%\n"
+                "认缴出资额：800万元\n"
+                "实际控制人：甲乙"
+            ),
+            "M05": "身份证\n姓名：甲乙\n公民身份号码：110101199001010017\n有效期限：长期",
+            "M31": (
+                "授信申请书\n"
+                "申请人名称：示例制造有限公司\n"
+                "申请金额：50万元\n"
+                "用途：原料采购\n"
+                "审批额度：80万元"
+            ),
+            "M49": (
+                "司法查询\n"
+                "查询主体：示例制造有限公司\n"
+                "查询范围：全国\n"
+                "查询日期：2025-11-30\n"
+                "查询结果：未发现涉诉"
+            ),
+        }
+        for kind, body in docs.items():
+            response = client.post(
+                path + "/materials",
+                files={"file": (kind + ".docx", _document(body))},
+                data={"type_id": kind},
+            )
+            assert response.status_code == 201, response.text
+        response = client.post(
+            path + "/runs",
+            json=dict(action="recognize", revision=len(docs), client_request_id=str(uuid4())),
+        )
+        outcome = await_result(client, sid, response)
+        assert outcome["status"] == "succeeded", outcome
+        view = client.get(path).json()
+
+        def page(kind, **filters):
+            response = client.post(
+                path + "/review-items", json=dict(kind=kind, revision=view["revision"], **filters)
+            )
+            assert response.status_code == 200, response.text
+            return response.json()["items"]
+
+        def save(action, item, **extras):
+            payload = dict(
+                op=action, id=item["id"], version=item["version"], reason="已比照原件", **extras
+            )
+            return client.patch(
+                path + "/draft", json=dict(revision=view["revision"], review_actions=[payload])
+            )
+
+        assert len(page("validation_items", size=100)) == 30
+        assert "110101199001010017" not in str(view["modules"])
+        assert "110101199001010017" not in str(page("basic_evidence"))
+        assert page("basic_shareholders")[0]["股东名称"] == "甲乙"
+        assert page("basic_judicial")
+        facts = view["modules"]["basic_diligence"]["fields"]
+        capital = next(f for f in facts if f["key"] == "注册资本")
+        assert capital["conflict"] and not capital["value"]
+        chosen = next(r for r in capital["options"] if r["value"] == "1000万元")
+        assert (
+            save(
+                "basic.confirm_field", dict(capital, version="a" * 32), evidence_id=chosen["id"]
+            ).status_code
+            == 409
+        )
+        response = save("basic.confirm_field", capital, evidence_id=chosen["id"])
+        assert response.status_code == 200, response.text
+        view = response.json()
+        assert view["draft"]["values"]["注册资本"] == "1000万元"
+        check = next(r for r in page("validation_items", category="F") if r["code"] == "F01")
+        assert check["difference"] == "-47500.00" and check["rate"] == "-9.50"
+        assert page("validation_evidence", id=check["id"])
+        response = save("validation.confirm", check)
+        assert response.status_code == 200, response.text
+        view = response.json()
+        assert "已比照原件" in view["draft"]["values"]["需求合理性分析"]
+        output = client.post(
+            path + "/reports", json=dict(revision=view["revision"], client_request_id=str(uuid4()))
+        )
+        assert output.status_code == 200
+        xml = Document(BytesIO(output.content)).element.xml
+        assert "已比照原件" in xml and "-47500.00" in xml and "-9.50%" in xml
+        response = save("validation.reopen", check)
+        assert response.status_code == 200, response.text
+        assert "已比照原件" not in response.json()["draft"]["values"].get("需求合理性分析", "")
